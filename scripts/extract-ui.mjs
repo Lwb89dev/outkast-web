@@ -17,6 +17,12 @@ function add(value) {
   )
     return;
   if (/(?:=>|\\d|querySelector|\.js$|^--|^\{|\}\)$)/.test(s)) return;
+  // Code-ish literals that are not UI copy: key names, CSS class lists, media queries, ISO/date templates.
+  if (
+    /^(?:Arrow\w+|End|Esc|Home|NFD|NOT|AND|OR|Ctrl K|ISO-639-1|T00:00:00Z|\(min-width.*|svg, .*|[a-z]+(?:-[a-z]+)* [a-z-]*-[a-z-]*(?: [a-z-]+)*|[a-z]+-[a-z]+(?: [a-z-]+)+|\{\d+\}(?: \{\d+\})+)$/.test(s) &&
+    !["Home"].includes(s)
+  )
+    return;
   if (!/[\sàèéìòù…?!]/.test(s) && !/^[A-ZÀ-Ú]/.test(s)) return;
   if (
     /^(?:[.:#<?]|\(prefers|0 10px|AbortError|NotAllowedError|InvalidStateError|A$)/.test(
