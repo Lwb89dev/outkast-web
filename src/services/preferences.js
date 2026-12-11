@@ -23,7 +23,14 @@ export function sanitizePreferences(input = {}) {
     zapPresets: (Array.isArray(input.zapPresets) ? input.zapPresets : String(input.zapPresets || "21,100,500,1000").split(/[,\s]+/)).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0 && n <= 1000000).slice(0, 8),
     articleLanguage: /^(all|[a-z]{2})$/.test(input.articleLanguage || "") ? input.articleLanguage : "all",
     customFeeds: (Array.isArray(input.customFeeds) ? input.customFeeds : []).filter((v) => v && typeof v.name === "string" && typeof v.query === "string").slice(0, 20).map((v) => ({ name: v.name.slice(0, 60), query: v.query.slice(0, 500) })),
-    mediaServers: terms(input.mediaServers).map((url) => publicNetworkUrl(url)).filter(Boolean).slice(0, 4),
+    mediaServers: [...new Set((Array.isArray(input.mediaServers) ? input.mediaServers : String(input.mediaServers || "").split(/[,\n]/)).map((url) => {
+      const safe = publicNetworkUrl(String(url).trim());
+      if (!safe) return null;
+      const parsed = new URL(safe);
+      if (parsed.search || parsed.hash) return null;
+      parsed.pathname = parsed.pathname.replace(/\/?$/, "/");
+      return parsed.href;
+    }).filter(Boolean))].slice(0, 4),
     nip05Verification: input.nip05Verification !== false, developerMode: input.developerMode === true,
   };
 }
