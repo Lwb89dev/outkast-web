@@ -1,6 +1,7 @@
 import { BoundedMap, BoundedSet } from "../lib/bounded-collections.js";
 import { getEventHash, nip59 } from "nostr-tools";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+import { eventWithinLimits } from "../lib/event-verification.js";
 import { createPager } from "./pager.js";
 import { secureRelay } from "./relay-directory.js";
 
@@ -30,6 +31,7 @@ export function validateRumor(seal, rumor, recipient) {
     !Array.isArray(rumor.tags)
   )
     throw new Error("Messaggio non valido.");
+  if (!eventWithinLimits(rumor)) throw new Error("Messaggio fuori dai limiti consentiti.");
   if (rumor.id !== getEventHash(rumor))
     throw new Error("Identificatore del messaggio non valido.");
   const participants = new Set([
@@ -296,7 +298,8 @@ export function createMessaging({
       for (const id of [...failed.keys()]) {
         if (!current(token, identity)) return;
         failed.delete(id);
-        await enqueue(wrapped.get(id), token, identity);
+        const event = wrapped.get(id);
+        if (event) await enqueue(event, token, identity);
       }
     },
     markRead(peer) {

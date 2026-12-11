@@ -80,6 +80,7 @@ function geohash(value) {
 const distance = (a,b) => { const r = Math.PI / 180, dLat=(b[0]-a[0])*r, dLon=(b[1]-a[1])*r; return 6371*2*Math.asin(Math.min(1,Math.sqrt(Math.sin(dLat/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dLon/2)**2))); };
 export async function compileSearch(query, { kinds = [1], resolvePerson, getEvent = async () => null,
   getList = async () => { throw new Error("Lista non disponibile."); }, getProfile = () => ({}), counts = () => ({}),
+  getParentEvent = () => null,
   verified = () => false, follows = () => new Set(), trusted = () => new Set(), now = () => Date.now()/1000,
 } = {}) {
   const { ast, atoms } = parseSearch(query);
@@ -108,14 +109,19 @@ export async function compileSearch(query, { kinds = [1], resolvePerson, getEven
   }
   function match(a,e) {
     const value = a.value.toLowerCase(), text = e.content.toLowerCase(), tags = e.tags;
-    const refs = (name) => tags.filter((t) => t[0] === name).map((t) => t[1]);
+    const refs = (name) => tags.filter((t) => t[0] === name && typeof t[1] === "string").map((t) => t[1]);
     const media = tags.filter((t) => t[0] === "imeta").flat().join(" ") + " " + text;
     const c = counts(e.id);
     switch(a.op) {
       case "text": return (text + " " + tags.filter((t) => ["title","name","summary","description"].includes(t[0])).map((t) => t[1]).join(" ")).includes(value);
       case "hashtag": return refs("t").some((t) => t.toLowerCase() === value);
       case "from": return e.pubkey === a.resolved;
-      case "to": return !!parentId(e) && refs("p").includes(a.resolved);
+      case "to": {
+        const parent = parentId(e);
+        if (!parent) return false;
+        const author = getParentEvent(parent)?.pubkey || tags.find((t) => t[0] === "e" && t[1] === parent)?.[4] || (refs("p").length === 1 ? refs("p")[0] : null);
+        return author === a.resolved;
+      }
       case "mentions": return refs("p").includes(a.resolved);
       case "id": return e.id === a.resolved;
       case "since": case "since_time": return e.created_at >= a.resolved;

@@ -158,6 +158,11 @@ export function createProfiles({
     profiles,
     events,
     ingest,
+    clear() {
+      clearTimeout(persistTimer); persistTimer = null;
+      events.clear(); profiles.clear(); misses.clear(); fetched.clear();
+      try { storage?.removeItem("outkast-public-profiles-v1"); storage?.removeItem("outkast-public-profiles-v2"); } catch {}
+    },
     close() {
       clearTimeout(timer);
       clearTimeout(persistTimer);

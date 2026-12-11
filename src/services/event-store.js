@@ -1,4 +1,5 @@
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+import { pollDefinition } from "./social-content.js";
 export function eventAddress(e) {
   if (e.kind === 0 || e.kind === 3 || (e.kind >= 10000 && e.kind < 20000))
     return `${e.kind}:${e.pubkey}:`;
@@ -81,6 +82,9 @@ export function createEventStore({
     },
     put(event) {
       if (events.has(event.id) || !verifyEvent(event)) return false;
+      if (event.kind === 1068) {
+        try { pollDefinition(event); } catch { return false; }
+      }
       events.set(event.id, event);
       const size = JSON.stringify(event).length;
       sizes.set(event.id, size);
