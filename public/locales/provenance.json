@@ -1,0 +1,16 @@
+{
+  "method": "local machine translation with manual UI overrides",
+  "source": "it",
+  "m2m100": {
+    "model": "gn64/M2M100_418M_CTranslate2",
+    "revision": "18e406c615ef2991fa74d53734bf66b0a6b10cb4",
+    "originalRevision": "55c2e61bbf05dfb8d7abccdc3fae6fc8512fd636",
+    "license": "MIT"
+  },
+  "maltese": {
+    "model": "Helsinki-NLP/opus-mt-en-mt",
+    "revision": "c0ce1eed30f6c419955730df41faffb3f0b1119c",
+    "license": "Apache-2.0"
+  },
+  "review": "Machine-generated baseline; native-speaker review remains advisable."
+}

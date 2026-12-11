@@ -1,0 +1,151 @@
+import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+export function proofOfWork(event) {
+  if (!/^[a-f0-9]{64}$/.test(event.id || "")) return 0;
+  const nonce = event.tags?.find((t) => t[0] === "nonce");
+  if (!nonce || !/^\d+$/.test(nonce[1] || "") || !/^\d+$/.test(nonce[2] || ""))
+    return 0;
+  const target = Number(nonce[2]);
+  if (
+    !Number.isInteger(target) ||
+    target < 1 ||
+    target > 256 ||
+    !verifyEvent(event)
+  )
+    return 0;
+  let bits = 0;
+  for (const ch of event.id) {
+    const n = parseInt(ch, 16);
+    if (n === 0) bits += 4;
+    else {
+      bits += Math.clz32(n) - 28;
+      break;
+    }
+  }
+  return bits >= target ? target : 0;
+}
+export function spamAssessment(
+  event,
+  { trusted = false, minimumPow = 0 } = {},
+) {
+  if (trusted) return { hidden: false, score: 0, pow: proofOfWork(event) };
+  const text = event.content || "",
+    pow = proofOfWork(event);
+  let score = 0;
+  if ((text.match(/[\u200b-\u200f\u2060\ufeff]/g) || []).length >= 5)
+    score += 60;
+  if (
+    new Set(event.tags.filter((t) => t[0] === "p").map((t) => t[1])).size >= 12
+  )
+    score += 70;
+  if (
+    new Set(event.tags.filter((t) => t[0] === "t").map((t) => t[1])).size >= 12
+  )
+    score += 60;
+  if ((text.match(/https?:\/\//g) || []).length >= 8) score += 50;
+  if (/(.)\1{29,}/u.test(text)) score += 50;
+  if (
+    /(?:airdrop|double your|guaranteed profit|send.{0,30}(?:bitcoin|btc).{0,30}(?:receive|back))/i.test(
+      text,
+    )
+  )
+    score += 55;
+  score -= pow >= 16 ? 45 : pow >= 12 ? 25 : 0;
+  return { hidden: score >= 60 || pow < minimumPow, score, pow };
+}
+export function engagement(events, id, trusted, owner) {
+  const sets = { likes: new Set(), replies: new Set(), reposts: new Set() };
+  for (const e of events) {
+    if (
+      e.pubkey === owner ||
+      (trusted && !trusted.has(e.pubkey)) ||
+      e.tags.filter((t) => t[0] === "e").at(-1)?.[1] !== id
+    )
+      continue;
+    if (e.kind === 7 && e.content !== "-") sets.likes.add(e.pubkey);
+    if (e.kind === 1) sets.replies.add(e.pubkey);
+    if (e.kind === 6) sets.reposts.add(e.pubkey);
+  }
+  return sets.likes.size + sets.replies.size * 3 + sets.reposts.size * 2;
+}
+export function rankFeed(
+  notes,
+  {
+    mode = "global",
+    identity = null,
+    follows = new Set(),
+    graph = { second: new Set(), trusted: new Set(), endorsements: new Map() },
+    wot = true,
+    minimumPow = 0,
+    events = [],
+    now = Math.floor(Date.now() / 1000),
+  } = {},
+) {
+  const seen = new Set(),
+    perAuthor = new Map(),
+    content = new Set();
+  // Build once per ranking pass, rather than scan the complete interaction
+  // history for every candidate note.
+  const byTarget = new Map();
+  for (const event of events) {
+    if (![1, 6, 7].includes(event.kind)) continue;
+    const id = event.tags.filter((t) => t[0] === "e").at(-1)?.[1];
+    if (!id) continue;
+    if (!byTarget.has(id)) byTarget.set(id, []);
+    byTarget.get(id).push(event);
+  }
+  const scored = notes
+    .filter((e) => {
+      if (e.created_at > now + 300 || seen.has(e.id)) return false;
+      seen.add(e.id);
+      if (mode === "following" && !follows.has(e.pubkey)) return false;
+      if (mode === "wot" && !graph.second.has(e.pubkey)) return false;
+      if (identity && wot && !graph.trusted.has(e.pubkey)) return false;
+      if (
+        spamAssessment(e, {
+          trusted: e.pubkey === identity || follows.has(e.pubkey),
+          minimumPow,
+        }).hidden
+      )
+        return false;
+      if (mode === "trending" && now - e.created_at > 48 * 3600) return false;
+      return true;
+    })
+    .map((e) => {
+      const activity = engagement(
+        byTarget.get(e.id) || [],
+        e.id,
+        identity && wot ? graph.trusted : null,
+        e.pubkey,
+      );
+      const age = Math.max(0, (now - e.created_at) / 3600);
+      const affinity =
+        e.pubkey === identity
+          ? 3
+          : follows.has(e.pubkey)
+            ? 2
+            : Math.min(2, (graph.endorsements.get(e.pubkey)?.size || 0) * 0.5);
+      const score =
+        mode === "trending"
+          ? activity / Math.pow(age + 2, 1.35)
+          : (1 + affinity + Math.log2(1 + activity) * 2) /
+            Math.pow(age + 2, 0.85);
+      return { e, score, activity };
+    })
+    .filter((x) => mode !== "trending" || x.activity > 0)
+    .sort((a, b) =>
+      mode === "following" || mode === "wot"
+        ? b.e.created_at - a.e.created_at
+        : b.score - a.score || b.e.created_at - a.e.created_at,
+    );
+  return scored
+    .filter(({ e }) => {
+      if (mode !== "trending") return true;
+      const signature = e.content.trim().toLowerCase().replace(/\s+/g, " ");
+      if (content.has(signature) || (perAuthor.get(e.pubkey) || 0) >= 2)
+        return false;
+      content.add(signature);
+      perAuthor.set(e.pubkey, (perAuthor.get(e.pubkey) || 0) + 1);
+      return true;
+    })
+    .map((x) => x.e);
+}

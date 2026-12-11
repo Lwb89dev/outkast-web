@@ -1,0 +1,79 @@
+# Performance e sicurezza — 11 dicembre 2026
+
+Interventi e collaudi locali. Nessun deploy, pubblicazione su relay reali o pagamento.
+
+## Misura ripetibile
+
+`e2e/performance.spec.js` consegna 160 note firmate da quattro autori agli stessi relay simulati, in Chromium con CPU rallentata di quattro volte. Il feed monta le prime 40 schede. La suite usa un solo worker per evitare che altri test browser contendano la CPU durante la misura.
+
+| Misura | Prima | Dopo |
+| --- | ---: | ---: |
+| Somma dei blocchi oltre 50 ms | 12.043 ms | 70 ms |
+| Singolo task più lungo | 12.068 ms | 68 ms |
+| Intervallo massimo fra frame | 12.133 ms | 250 ms |
+| Mutazioni childList nel feed | 6.335 | 344 |
+| Durata osservata, inclusa attesa finale di 1.200 ms | 13.802 ms | 2.341 ms |
+
+Il tempo di blocco diminuisce di circa il 99,4% in questo carico sintetico. La somma considera solo la parte di ogni task che supera 50 ms. Non è una misura sul campo dei Core Web Vitals né una garanzia per ogni dispositivo o relay. Restano frame lunghi durante il montaggio iniziale: non viene dichiarato un rendering costante a 60 fps. I JSON sono prodotti sotto `artifacts/performance-*.json`, cartella esclusa dal versionamento.
+
+## Cause corrette
+
+- Rendering raggruppato per frame, invece di una ricostruzione per ogni evento e callback dello store.
+- Schede identificate da ID e revisione: vengono analizzate e montate soltanto quelle cambiate. Menu, media e composer conservano il proprio DOM.
+- Interazioni indicizzate per nota; ranking costruito con un indice dei riferimenti, invece di una scansione completa per candidato.
+- Traduzione e arricchimento dei pulsanti limitati ai sottorami modificati. Conteggi e attributi invariati non vengono riscritti.
+- Verifica e consegna WebSocket distribuite in intervalli di circa 6 ms che cedono il controllo al browser e preservano l’ordine di EVENT, EOSE e OK.
+- Persistenza profili e aggiornamenti del grafo di fiducia raggruppati. Le liste già ammesse al grafo non vengono riverificate a ogni contatto ricevuto.
+- Recupero cancellazioni in gruppi stabili: una nuova nota non riapre tutti i gruppi esistenti.
+- Ubuntu Sans variabile convertito localmente in WOFF2 con fontTools 4.61.1 e Brotli 1.2.1: circa 562 KiB complessivi, rispetto a circa 1,8 MiB dei TTF. Originali e licenza restano nel repository.
+- Ridotti blur e ombre ripetuti sulle schede. Animazioni locali e rispetto del movimento ridotto conservati.
+
+## Leggibilità e conversazioni
+
+Pulsanti principali da 16 px, note da 17–18 px, metadati da 14 px e navigazione desktop da 19 px. Su schermi stretti filtri e azioni si dispongono su più righe. Le aree touch principali controllate restano di almeno 44 px. Riferimento consultato: [token di Nostrich](https://github.com/nostrichOS/nostrich-client/blob/main/packages/ui/src/tokens.ts). Font e palette restano OUTKAST.
+
+Clic sul corpo o attivazione da tastiera aprono la conversazione. Link, media, selezione del testo e pulsanti mantengono le proprie azioni. La vista presenta antenati disponibili, nota selezionata e rami delle sue risposte, anche quando gli eventi legacy non dichiarano la radice. Il composer resta tra nota selezionata e commenti; pubblicare da questa vista genera una risposta NIP-10. Il ritorno usa la cronologia e conserva la posizione del feed. I rami grandi possono essere aperti separatamente; dati assenti dai relay scelti non vengono inventati.
+
+## Budget del client
+
+| Ingresso o struttura | Limite attuale |
+| --- | --- |
+| Frame relay | 256 Ki caratteri; coda 1.024 frame o 4 MiB stimati in UTF-16; 2.000 messaggi/s per socket |
+| Superamento budget relay | Chiusura 1009, svuotamento coda e sospensione locale di 30 s; nessun ACK mancante viene presentato come successo |
+| Evento prima dell’hash | Contenuto e valori tag complessivi fino a 128 Ki caratteri, 2.000 tag, 32 valori per tag; interi e data controllati |
+| Store pubblico | 6.000 eventi o 8 Mi caratteri serializzati; 1.024 tombstone separate |
+| Feed | 2.000 note in memoria; prime 40 montate inizialmente, altre su richiesta |
+| Statistiche e query | 6.000 interazioni; query fino a 10.000 eventi o 8 Mi caratteri |
+| Sottoscrizioni pubbliche | Massimo 192; rotazione dopo 4.000 eventi per contenere la deduplicazione interna di nostr-tools |
+| Tracciamento relay | 10.000 ID; massimo quattro relay pubblici scelti dall’utente |
+| Profili | 800 in memoria; fino a 200 eventi firmati e 2 Mi caratteri persistiti |
+| WoT | 1.000 liste o 8 Mi caratteri; fino a 20.000 candidati e 5.000 contatti di secondo livello |
+| Thread | 64 antenati, 32 livelli di risposte, 1.000 ID; riferimenti in gruppi da 100 |
+| JSON esterno | 256 KiB letti in streaming, timeout 10 s; upload Blossom fino a 120 s |
+| Avatar | Quattro richieste concorrenti, timeout 10 s, massimo 2 MiB ciascuno, formati raster ammessi |
+| Zap | Quattro lavori concorrenti, 64 pendenti; cache provider 256 e risultati/errori fino a 1.000 ciascuno |
+| Inbox cifrata | Coda di decifratura 100; cache messaggi/wrap 2.000, deduplicazione 4.000 e fallimenti 500 |
+
+Sono budget applicativi, non nuovi limiti Nostr. Eventi o liste molto grandi possono essere esclusi. Cache e tombstone hanno memoria finita; i risultati restano parziali e legati ai relay consultati. JavaScript non impedisce al browser di ricevere inizialmente un pacchetto ostile e non sostituisce le difese di rete.
+
+## Privacy e validazione
+
+Gli avatar remoti e la verifica automatica degli zap sono disattivati inizialmente. Dal menu del profilo si può caricare una singola immagine; dal menu Altro si possono verificare le ricevute della singola nota. Le impostazioni consentono i rispettivi automatismi. Il testo chiarisce che i server contattati vedono l’IP. Gli zap non verificati non vengono conteggiati.
+
+Gli avatar usano CORS, senza credenziali o referrer, senza redirect, e vengono visualizzati tramite Blob locale. Se un host non consente CORS o restituisce un tipo non ammesso, resta l’iniziale. I Blob vengono revocati quando le immagini escono dal DOM. JSON NIP-05, provider Lightning e risposte Blossom usano la stessa politica di credenziali, redirect, timeout e dimensione massima. URL con credenziali, host locali, IP letterali e principali domini Google vengono rifiutati per queste connessioni e per i relay. Il controllo sintattico dei nomi non può escludere DNS rebinding o nomi pubblici che risolvono a indirizzi privati: servono anche controlli del browser/rete. Le immagini non rendono anonimi dopo il consenso.
+
+Profili malformati ridotti a campi stringa limitati, anche nei percorsi di ricerca e Lightning. Hash e firme verificati senza ereditare il Symbol di verifica da copie modificate. NWC usa un pool dedicato che chiude i relay al distacco; token e chiavi restano in memoria. All’uscita vengono eliminate le sessioni; un ripristino dalla back-forward cache ricarica l’interfaccia. La shell offline conserva solo asset propri e la revisione comprende font, logo e cataloghi.
+
+## Server statico e DDoS
+
+`deploy/nginx.conf` è un modello locale per la sola directory `dist`, su `127.0.0.1`. Nessun API, proxy, relay o caricamento file viene esposto. Serve percorsi ammessi, nega sorgenti, dotfile e mappe, accetta GET/HEAD e applica header CSP, anti-framing, no-referrer, nosniff e restrizioni delle funzionalità browser. Nessun access log con IP, URL o parametri viene scritto. Asset con hash possono essere conservati; shell, service worker, font e cataloghi vengono rivalidati.
+
+Limiti iniziali: 10 richieste/s per IP con burst 120, 64 richieste/connessioni attive per IP e 256 per origine; header, corpo, keepalive e timeout sono limitati. Vanno dimensionati con traffico reale e utenti dietro NAT. Dietro un terminatore TLS bisogna configurare esclusivamente gli indirizzi proxy attendibili per ricavare l’IP reale: altrimenti il proxy condivide il budget di tutti gli utenti. Non abilitare fiducia generica in `X-Forwarded-For`.
+
+Collaudo con Nginx OSS 1.30.9 compilato in `/tmp` dai [sorgenti ufficiali](https://nginx.org/en/download.html), senza installazione di sistema o porta pubblica. SHA-256 dell’archivio consultato: `ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039`. Controllati sintassi, file vietati, metodi, header, installazione reale della PWA e raffica locale di 170 richieste con risposte 429. I [limiti richieste](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) e [connessioni](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html) riducono abusi HTTP; non proteggono da saturazione della banda. TLS, firewall, aggiornamenti del sistema e mitigazione volumetrica del provider richiedono il successivo lavoro su Contabo.
+
+## Verifiche e margini residui
+
+65 test Node e 14 prove Chromium passati; `npm audit` non segnala vulnerabilità note nelle dipendenze installate, comprese quelle di sviluppo. Le prove includono il payload Primal #253, firme modificate, limiti di memoria, cancellazioni legate all’autore, code WebSocket, stream JSON eccessivi, redirect avatar, consenso, lingue, PoW, PWA e thread legacy. Il controllo Nginx è aggiuntivo.
+
+Non è un audit indipendente o una dimostrazione di assenza di vulnerabilità sconosciute. Restano prove con signer/wallet/relay reali e dispositivi mobili, revisione madrelingua delle traduzioni e verifiche del server prima del deploy. Il bundle iniziale comprende ancora crittografia, Markdown e RPC; la build segnala un chunk oltre 500 kB. Non è stata introdotta una divisione arbitraria che rischi di rompere i flussi offline.

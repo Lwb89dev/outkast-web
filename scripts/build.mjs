@@ -1,0 +1,45 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+const build = spawnSync(
+  process.execPath,
+  ["node_modules/vite/bin/vite.js", "build"],
+  { stdio: "inherit" },
+);
+if (build.status !== 0) process.exit(build.status || 1);
+let html = readFileSync("dist/index.html", "utf8");
+const policy =
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https:; media-src 'self' https:; connect-src 'self' https: wss:; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'";
+html = html.replace(
+  "<head>",
+  '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">',
+);
+writeFileSync("dist/index.html", html);
+const assets = [
+  ...html.matchAll(/(?:src|href)="(\/assets\/[^"?]+\.(?:js|css))"/g),
+].map((m) => m[1]);
+const shell = [
+  ...new Set([
+    "/",
+    "/index.html",
+    "/logo.png",
+    "/fonts/ubuntu-sans-variable.woff2",
+    "/fonts/ubuntu-sans-italic-variable.woff2",
+    "/manifest.webmanifest",
+    ...assets,
+    ...readdirSync("dist/assets")
+      .filter((f) => /\.(js|css)$/.test(f))
+      .map((f) => "/assets/" + f),
+    ...readdirSync("dist/locales")
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => "/locales/" + f),
+  ]),
+];
+const hash = createHash("sha256").update(html);
+for (const path of shell.filter((p) => p !== "/"))
+  hash.update(path).update(readFileSync("dist" + path));
+const revision = hash.digest("hex").slice(0, 16);
+const worker = readFileSync("public/sw.js", "utf8")
+  .replace("__REVISION__", revision)
+  .replace("__SHELL_FILES__", JSON.stringify(shell));
+writeFileSync("dist/sw.js", worker);
