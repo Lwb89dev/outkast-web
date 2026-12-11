@@ -13,23 +13,51 @@ export function escapeHtml(s) {
       ],
   );
 }
-let contentProfiles = () => null, requestProfile = () => {};
-export function configureContent(options) { contentProfiles = options.getProfile; requestProfile = options.requestProfile; }
-export function renderMedia(url, type = "image/png", alt = "Immagine della nota") {
+let contentProfiles = () => null, requestProfile = () => {}, contentEvent = () => null, requestEvent = () => {};
+export function configureContent(options) {
+  contentProfiles = options.getProfile; requestProfile = options.requestProfile;
+  contentEvent = options.getEvent || contentEvent; requestEvent = options.requestEvent || requestEvent;
+}
+// References that resolve to a note this client has already received render as a quote card.
+export function quotedIds(event) {
+  const ids = new Set((event?.tags || []).filter((t) => t[0] === "q" && /^[a-f0-9]{64}$/.test(t[1] || "")).map((t) => t[1]));
+  for (const match of String(event?.content || "").matchAll(/(?:nostr:)?(nevent1|note1)[023456789acdefghjklmnpqrstuvwxyz]+/g)) {
+    try {
+      const decoded = nip19.decode(match[0].replace(/^nostr:/, ""));
+      ids.add(decoded.type === "note" ? decoded.data : decoded.data.id);
+    } catch {}
+  }
+  return [...ids].slice(0, 2);
+}
+const clampRatio = (w, h) => Math.min(21 / 9, Math.max(3 / 4, w / h));
+function ratioOf(dim) {
+  const match = /^(\d{2,5})x(\d{2,5})$/.exec(dim || "");
+  return match ? clampRatio(Number(match[1]), Number(match[2])) : null;
+}
+export function renderMedia(url, type = "image/png", alt = "Immagine della nota", { dim = "" } = {}) {
   const safe = publicNetworkUrl(url);
   if (!safe) return "";
-  if (/^image\/(png|jpeg|gif|webp|avif)$/.test(type))
-    return `<img class="note-media" data-avatar-src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
-  if (/^video\/(mp4|webm)$/.test(type)) return `<video class="note-media" src="${escapeHtml(safe)}" controls preload="none" referrerpolicy="no-referrer"></video>`;
+  if (/^image\/(png|jpeg|gif|webp|avif)$/.test(type)) {
+    const ratio = ratioOf(dim);
+    // Reserve the frame before the bytes arrive so the feed never jumps.
+    return `<button type="button" class="media-frame" data-lightbox ${ratio ? `style="--ar:${ratio.toFixed(4)}"` : ""} aria-label="${escapeHtml(alt)} · Ingrandisci"><img class="note-media" data-avatar-src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="media-fallback">Immagine non disponibile</span></button>`;
+  }
+  if (/^video\/(mp4|webm)$/.test(type)) return `<video class="note-media" src="${escapeHtml(safe)}" controls preload="none" playsinline referrerpolicy="no-referrer"></video>`;
   if (/^audio\/(mpeg|ogg|webm|wav)$/.test(type)) return `<audio class="note-media" src="${escapeHtml(safe)}" controls preload="none"></audio>`;
   return "";
+}
+function quoteCard(id) {
+  const quoted = contentEvent(id);
+  if (!quoted || quoted.kind !== 1) return "";
+  const excerpt = String(quoted.content).replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
+  return `<a class="quote-card" href="${routeHash("thread", id)}"><strong data-user-content data-profile-name="${quoted.pubkey}">${escapeHtml(profileName(quoted.pubkey, contentProfiles(quoted.pubkey)))}</strong><span class="quote-text" data-user-content>${escapeHtml(excerpt) || "…"}</span></a>`;
 }
 export function renderText(text, { event = null } = {}) {
   const metadata = new Map((event?.tags || []).filter((t) => t[0] === "imeta").slice(0, 8).map((tag) => {
     const fields = Object.fromEntries(tag.slice(1).map((value) => { const i = value.indexOf(" "); return [value.slice(0, i), value.slice(i + 1)]; }));
-    return [fields.url, fields.m];
+    return [fields.url, { type: fields.m, dim: fields.dim }];
   }));
-  const mediaSeen = new Set();
+  const mediaSeen = new Set(), pictures = [], players = [], cards = [];
   const markup = text
     .split(
       /(https?:\/\/[^\s<>]+|(?:nostr:)?(?:nevent|note|npub|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]+)/g,
@@ -53,6 +81,11 @@ export function renderText(text, { event = null } = {}) {
                 ? decoded.data.pubkey
                 : decoded.data.id;
           if (isProfile) requestProfile(id);
+          else if (cards.length < 2) {
+            const card = quoteCard(id);
+            if (card) { if (!cards.includes(card)) cards.push(card); return ""; }
+            requestEvent(id);
+          }
           return `<a class="nostr-reference" href="${routeHash(isProfile ? "profile" : "thread", id)}" ${isProfile ? `data-profile-name="${id}" data-user-content` : ""}>${isProfile ? escapeHtml(profileName(id, contentProfiles(id))) : "Nota citata"}</a>`;
         } catch {
           return escapeHtml(part);
@@ -64,16 +97,19 @@ export function renderText(text, { event = null } = {}) {
       const safe = escapeHtml(href);
       const extension = url.pathname.split(".").pop().toLowerCase();
       const types = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", ogg: "audio/ogg" };
-      const type = metadata.get(href) || metadata.get(part) || types[extension] || (/\/[a-f0-9]{64}$/i.test(url.pathname) ? "image/png" : null);
+      const meta = metadata.get(href) || metadata.get(part) || {};
+      const type = meta.type || types[extension] || (/\/[a-f0-9]{64}$/i.test(url.pathname) ? "image/png" : null);
       if (type && mediaSeen.size < 8 && !mediaSeen.has(href)) {
         mediaSeen.add(href);
-        const media = renderMedia(href, type);
-        if (media) return media;
+        const media = renderMedia(href, type, undefined, { dim: meta.dim });
+        if (media) { (type.startsWith("image/") ? pictures : players).push(media); return ""; }
       }
       return `<a href="${safe}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(part)}</a>`;
     })
     .join("");
-  return sensitiveContent(markup, event);
+  const attachments = (pictures.length > 1 ? `<span class="note-gallery" data-n="${pictures.length}">${pictures.join("")}</span>` : pictures.join("")) + players.join("");
+  const tail = attachments + cards.join("");
+  return sensitiveContent((tail ? markup.trimEnd() : markup) + tail, event);
 }
 
 export function nostrHref(value) {

@@ -1,3 +1,7 @@
+import "../ui/appearance.js";
+import { timeMarkup, startTimeUpdates } from "../ui/time.js";
+import { createOrbit } from "../ui/orbit.js";
+import { initLightbox } from "../ui/lightbox.js";
 import { pollCard, createFeedPolls } from "../ui/poll-card.js";
 import { compileSearch } from "../services/advanced-search.js";
 import { mountSearchControls } from "../ui/search-controls.js";
@@ -41,7 +45,7 @@ import { mineEventLocally } from "../services/mining.js";
 import { updateFeed } from "../ui/feed.js";
 import { guardedWebSocket } from "../services/guarded-socket.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
-import { renderShell, noteActions } from "../ui/shell.js";
+import { renderShell, noteActions, noteMenu } from "../ui/shell.js";
 import { createInterface } from "../ui/interface.js";
 import { icon, labelButton } from "../ui/icons.js";
 import { createPublisher } from "../services/publisher.js";
@@ -77,7 +81,7 @@ import { parseRoute, routeHash } from "../lib/routes.js";
 import { SimplePool, nip19 } from "nostr-tools";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import "../../style.css";
-import { renderText, configureContent } from "../lib/content.js";
+import { renderText, configureContent, quotedIds } from "../lib/content.js";
 import { mergePublicList } from "../lib/lists.js";
 import { createMessaging, publicKey } from "../services/messaging.js";
 import { createNwc } from "../services/nwc.js";
@@ -171,7 +175,33 @@ const profileCache = createProfiles({
   onChange: profileChanged,
 });
 profiles = profileCache.profiles;
-configureContent({ getProfile: (key) => profiles.get(key), requestProfile: (key) => profileCache.request(key) });
+// Quoted notes: resolved from what we already hold; missing ones are fetched in one small batch.
+const askedQuotes = new Set(), pendingQuotes = new Set();
+let quoteTimer;
+async function flushQuotes() {
+  const ids = [...pendingQuotes].slice(0, 40);
+  ids.forEach((id) => pendingQuotes.delete(id));
+  if (!ids.length) return;
+  try {
+    const events = await pool.querySync(relays, { ids, limit: ids.length });
+    let found = false;
+    for (const e of events) if (e.kind === 1 && store.put(e)) { found = true; fetchProfile(e.pubkey); }
+    if (found) drawNotes();
+  } catch {}
+  if (pendingQuotes.size) quoteTimer = setTimeout(flushQuotes, 400);
+}
+configureContent({
+  getProfile: (key) => profiles.get(key),
+  requestProfile: (key) => profileCache.request(key),
+  getEvent: (id) => store.get(id),
+  requestEvent: (id) => {
+    if (askedQuotes.has(id) || askedQuotes.size > 600) return;
+    askedQuotes.add(id);
+    pendingQuotes.add(id);
+    clearTimeout(quoteTimer);
+    quoteTimer = setTimeout(flushQuotes, 250);
+  },
+});
 const resolvePerson = createPersonResolver({ getProfiles: () => profiles, discover: profileDiscovery,
   ingest: ({ pubkey, profile }) => profiles.set(pubkey, cleanProfile(profile)),
 });
@@ -293,6 +323,7 @@ app.innerHTML = renderShell();
 const content = document.querySelector("#content");
 initIdentityBadges((identifier, key) => profileDiscovery.verify(identifier, key));
 initSensitiveContent();
+initLightbox();
 content.addEventListener("click", (event) => {
   const note = event.target.closest(".note[data-note-id]:not(.notification-item)");
   if (
@@ -348,6 +379,28 @@ const cards = createProfileCards({
 const interfaceUI = createInterface({
   getIdentity: () => pubkey,
   getProfile: () => profileKey,
+  getProfileData: (key) => profiles.get(key),
+  onBack: () => goBack(),
+});
+startTimeUpdates();
+let relaysReady = false;
+const orbit = createOrbit({
+  getNotes: () => notes,
+  getView: () => selected,
+  getFollows: () => follows,
+  getIdentity: () => pubkey,
+  getProfile: (key) => profiles.get(key),
+  getProfileKey: () => profileKey,
+  getThreadIds: () => thread.ids,
+  isHidden: (n) => muted.has(n.pubkey) || blocked.has(n.pubkey) || removed.has(n.id) || hiddenByPreferences(n),
+  relayState: () => ({
+    ready: relaysReady,
+    offline: navigator.onLine === false,
+    online: [...pool.listConnectionStatus().values()].filter(Boolean).length,
+    total: relays.length,
+  }),
+  onSearch: openSearch,
+  onProfile: openProfile,
 });
 const thread = createThreadLoader({
   pool,
@@ -419,6 +472,9 @@ function escape(s) {
 }
 function render() {
   interfaceUI.page(selected);
+  orbit.render();
+  if (!["global", "following", "wot", "trending"].includes(selected))
+    document.querySelector("#header-tabs").textContent = "";
   cards.close();
   if (selected !== "profile") profileGraph.stop();
   if (selected !== "thread") thread.stop();
@@ -506,28 +562,8 @@ function render() {
     renderExplore();
     return;
   }
-  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">${selected === "discover" ? "EXPLORE THE NETWORK" : "CONVERSAZIONI APERTE"}</span><h2>${selected === "following" ? "Dalla tua rete" : "Il tuo feed"}</h2></div><div class="feed-tab">${selected === "following" ? "Seguiti" : "Globale"} <span>●</span></div></div><div class="composer"><div class="avatar me"><img src="/logo.png" alt="OUTKAST"></div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="feed-label"><span>NOTE RECENTI</span><span>DALLA RETE NOSTR</span></div><div id="feed"></div>`;
+  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="feed"></div>`;
   composer.bind();
-  if (selected === "global") {
-    const control = document.createElement("label");
-    control.className = "feed-relay";
-    control.innerHTML =
-      'Esplora relay <select id="feed-relay"><option value="">Tutti i relay configurati</option>' +
-      relays
-        .map(
-          (url) =>
-            `<option value="${escape(url)}" ${url === feedRelay ? "selected" : ""}>${escape(url)}</option>`,
-        )
-        .join("") +
-      "</select>";
-    document.querySelector(".feed-head").after(control);
-    document.querySelector("#feed-relay").onchange = (e) => {
-      feedRelay = e.target.value;
-      visibleLimit = 40;
-      startGlobalFeed();
-      drawNotes();
-    };
-  }
   mountFeedControls();
   drawNotes();
 }
@@ -540,6 +576,24 @@ function drawNotes() {
   });
 }
 let pendingThreadFocus = null;
+const collapsedBranches = new Set();
+const THREAD_DEPTH_LIMIT = 4;
+// Hide collapsed branches and anything past the nesting limit ("continue the conversation").
+function visibleThreadRows(layout) {
+  const children = new Map();
+  for (const row of layout)
+    if (row.parent) children.set(row.parent, (children.get(row.parent) || 0) + 1);
+  const rows = [];
+  let hideBelow = Infinity;
+  for (const row of layout) {
+    if (row.depth > hideBelow) continue;
+    hideBelow = Infinity;
+    if (row.depth > THREAD_DEPTH_LIMIT) continue;
+    rows.push({ ...row, replies: children.get(row.event.id) || 0 });
+    if (row.relation === "reply" && collapsedBranches.has(row.event.id)) hideBelow = row.depth;
+  }
+  return rows;
+}
 function drawNotesNow() {
   const feed = document.querySelector("#feed");
   if (!feed) return;
@@ -550,10 +604,11 @@ function drawNotesNow() {
           threadId,
         )
       : [];
-  const tree = new Map(layout.map((row) => [row.event.id, row]));
+  const visibleRows = selected === "thread" ? visibleThreadRows(layout) : [];
+  const tree = new Map(visibleRows.map((row) => [row.event.id, row]));
   let candidates =
     selected === "thread"
-      ? layout.map((row) => row.event)
+      ? visibleRows.map((row) => row.event)
       : [...notes.values()].sort((a, b) => b.created_at - a.created_at);
   if (["global", "following", "wot", "trending"].includes(selected))
     candidates = rankFeed(candidates, {
@@ -604,24 +659,56 @@ function drawNotesNow() {
           privacyRevision(),
           tree.get(n.id)?.depth,
           tree.get(n.id)?.relation,
+          tree.get(n.id)?.replies,
+          collapsedBranches.has(n.id),
+          quotedIds(n).map((id) => (store.get(id) ? 1 : 0)).join(""),
         ]),
         render: () => {
           const p = profiles.get(n.pubkey) || {};
-          const name =
-            (typeof p.display_name === "string" && p.display_name) ||
-            (typeof p.name === "string" && p.name) ||
-            "Utente Nostr";
-          const date = new Date(n.created_at * 1000);
           const branch = tree.get(n.id);
+          const deleted = store.isDeleted(n);
+          const own = n.pubkey === pubkey;
+          const parentName = (id) => {
+            const parent = notes.get(id);
+            return profileName(parent?.pubkey || n.pubkey, profiles.get(parent?.pubkey));
+          };
           const context =
             branch?.relation === "selected"
               ? '<div class="thread-label">Nota selezionata</div>'
               : branch?.relation === "ancestor"
-                ? '<div class="thread-label">Contesto della conversazione</div>'
-                : branch?.parent
-                  ? `<div class="thread-context"><button type="button" data-thread="${branch.parent}">In risposta a <span data-user-content>${escape(profileName(notes.get(branch.parent)?.pubkey || n.pubkey, profiles.get(notes.get(branch.parent)?.pubkey)))}</span></button></div>`
-                  : "";
-          return `<article class="note ${branch ? "thread-note thread-level-" + Math.min(branch.depth, 4) + (branch.relation === "selected" ? " thread-selected" : "") : ""}" data-note-id="${n.id}" ${branch ? `data-thread-depth="${branch.depth}"` : ""} tabindex="0" aria-label="Apri conversazione">${avatar(n.pubkey, p)}<div class="note-body">${context}<div class="note-top"><button class="profile-link" data-user-content data-profile="${n.pubkey}">${identityLabel(n.pubkey, p)}</button><span>· ${escape(date.toLocaleString(getLocale(), { dateStyle: "short", timeStyle: "short" }))}</span></div><div class="handle">${escape(p.name ? "@" + p.name : "")} ${selected === "thread" && n.id === threadId ? "· Nota selezionata" : ""}${selected === "thread" && parentId(n) ? " · Risposta" : ""}</div>${n.kind === 1068 ? pollCard(n) : `<p data-user-content>${store.isDeleted(n) ? "Nota eliminata dall’autore" : renderText(n.content, { event: n })}</p>`}<div class="note-counts" data-counts="${n.id}" aria-live="polite"></div>${noteActions(n, { followed: follows.has(n.pubkey), saved: bookmarks.has(n.id), own: n.pubkey === pubkey })}</div></article>`;
+                ? ""
+                : selected !== "thread" && branch?.parent
+                  ? `<div class="thread-context"><button type="button" data-thread="${branch.parent}">${icon("reply", 13)}In risposta a <span data-user-content>${escape(parentName(branch.parent))}</span></button></div>`
+                  : selected !== "thread" && parentId(n)
+                    ? `<div class="thread-context"><button type="button" data-thread="${parentId(n)}">${icon("reply", 13)}Risposta</button></div>`
+                    : "";
+          const classes = ["note"];
+          if (branch) {
+            classes.push("thread-note", "thread-level-" + Math.min(branch.depth, THREAD_DEPTH_LIMIT));
+            if (branch.relation === "selected") classes.push("thread-selected");
+            if (branch.relation === "ancestor") classes.push("thread-ancestor");
+            if (branch.relation === "selected" || branch.relation === "reply") if (branch.replies) classes.push("has-replies");
+          }
+          const body = n.kind === 1068
+            ? pollCard(n)
+            : deleted
+              ? '<p class="note-deleted" data-user-content>Nota eliminata dall’autore</p>'
+              : `<p data-user-content>${renderText(n.content, { event: n })}</p>`;
+          const collapse = branch?.relation === "reply" && branch.replies
+            ? `<button type="button" class="note-collapse" data-collapse="${n.id}" aria-expanded="${!collapsedBranches.has(n.id)}">${icon("chevronDown", 14)}<span>${collapsedBranches.has(n.id) ? branch.replies + " risposte nascoste" : "Comprimi risposte"}</span></button>`
+            : "";
+          const deeper = branch?.depth === THREAD_DEPTH_LIMIT && branch.replies && !collapsedBranches.has(n.id)
+            ? `<button type="button" class="note-deeper" data-thread="${n.id}">Continua la conversazione ${icon("chevronRight", 14)}</button>`
+            : "";
+          return `<article class="${classes.join(" ")}" data-note-id="${n.id}" ${branch ? `data-thread-depth="${branch.depth}"` : ""} tabindex="0" aria-label="Apri conversazione">`
+            + `<div class="note-rail">${avatar(n.pubkey, p)}</div>`
+            + `<div class="note-body">${context}`
+            + `<div class="note-head"><div class="note-who"><button class="profile-link" data-user-content data-profile="${n.pubkey}">${identityLabel(n.pubkey, p)}</button><div class="note-meta"><span class="handle" data-user-content>${escape(typeof p.name === "string" && p.name ? "@" + p.name : "")}</span>${timeMarkup(n.created_at)}</div></div>${noteMenu(n, { followed: follows.has(n.pubkey), own })}</div>`
+            + body
+            + `<div class="note-counts" data-counts="${n.id}" aria-live="polite"></div>`
+            + noteActions(n, { saved: bookmarks.has(n.id) })
+            + collapse + deeper
+            + `</div></article>`;
         },
       }))
     : `<div class="empty feed-empty"><strong>${pubkey && wotEnabled ? "Nessuna nota nella rete fidata." : selected === "trending" ? "Nessuna tendenza verificata al momento." : "Qui iniziano le conversazioni."}</strong><p>${pubkey && wotEnabled ? "Segui alcune persone per costruire la tua rete. Il filtro non viene disattivato automaticamente." : "Le note arriveranno dai relay selezionati."}</p><button type="button" data-go="discover">Esplora Nostr</button></div>`;
@@ -727,6 +814,27 @@ function drawNotesNow() {
   feed
     .querySelectorAll("[data-thread]")
     .forEach((b) => (b.onclick = () => openThread(b.dataset.thread)));
+  feed.querySelectorAll("[data-copy-note]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const note = notes.get(b.dataset.copyNote);
+        try {
+          const id = nip19.neventEncode({ id: b.dataset.copyNote, author: note?.pubkey });
+          await navigator.clipboard.writeText(id);
+          message("Identificativo della nota copiato.");
+        } catch {
+          message("Copia non disponibile in questo browser.");
+        }
+      }),
+  );
+  feed.querySelectorAll("[data-collapse]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const id = b.dataset.collapse;
+        collapsedBranches.has(id) ? collapsedBranches.delete(id) : collapsedBranches.add(id);
+        drawNotes();
+      }),
+  );
   feed.querySelectorAll("[data-bookmark]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -815,39 +923,45 @@ function updateStats() {
     updateStatsNow();
   });
 }
+const compact = (n) => (n > 0 ? new Intl.NumberFormat(getLocale(), { notation: "compact", maximumFractionDigits: 1 }).format(n) : "");
 function updateStatsNow() {
   document.querySelectorAll("[data-counts]").forEach((el) => {
-    const counts = stats.counts(el.dataset.counts);
-    const zaps = zapValidator.total({ eventId: el.dataset.counts });
+    const id = el.dataset.counts;
+    const counts = stats.counts(id);
+    const zaps = zapValidator.total({ eventId: id });
     const text = `${counts.replies} risposte · ${counts.reactions} reazioni · ${counts.reposts} repost · ${zaps.sats} sat verificati`;
     if (el.dataset.countsText !== text) {
       el.dataset.countsText = text;
       el.textContent = text;
     }
+    const note = el.closest(".note");
+    if (!note) return;
+    const setCount = (key, value) => {
+      const node = note.querySelector(`[data-count-for="${key}"]`);
+      const label = compact(value);
+      if (node && node.textContent !== label) node.textContent = label;
+    };
+    setCount("reply", counts.replies);
+    setCount("like", counts.reactions);
+    setCount("repost", counts.reposts);
+    setCount("zap", zaps.sats);
+    const zap = note.querySelector(".act-zap");
+    if (zap) zap.dataset.state = zaps.sats > 0 ? "confirmed" : "idle";
     for (const [field, kind] of [
       ["like", 7],
       ["repost", 6],
     ]) {
-      const button = document.querySelector(
-        `[data-${field}="${el.dataset.counts}"]`,
-      );
-      if (button) {
-        const active = !!stats.own(el.dataset.counts, pubkey, kind).length;
-        if (button.getAttribute("aria-pressed") === String(active)) continue;
-        button.setAttribute("aria-pressed", String(active));
-        button.title = active
-          ? kind === 7
-            ? "Annulla mi piace"
-            : "Annulla repost"
-          : kind === 7
-            ? "Mi piace"
-            : "Ripubblica";
-        labelButton(
-          button,
-          kind === 7 ? "like" : "repost",
-          kind === 7 ? "Mi piace" : "Repost",
-        );
-      }
+      const button = note.querySelector(`.act-${field}`);
+      if (!button) continue;
+      const active = !!stats.own(id, pubkey, kind).length;
+      if (button.getAttribute("aria-pressed") === String(active)) continue;
+      button.setAttribute("aria-pressed", String(active));
+      button.title = active
+        ? kind === 7 ? "Annulla mi piace" : "Annulla repost"
+        : kind === 7 ? "Mi piace" : "Ripubblica";
+      const label = button.querySelector(".button-label");
+      if (label) label.textContent = button.title;
+      if (active) interfaceUI.animate(button.querySelector("svg"), [{ transform: "scale(.7)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 260 });
     }
   });
 }
@@ -1059,14 +1173,8 @@ function startGlobalFeed() {
         receiveNote(e);
       },
       oneose() {
-        const online = [...pool.listConnectionStatus().values()].filter(
-          Boolean,
-        ).length;
-        document.querySelector("#relay-status").textContent = online
-          ? "Relay connessi"
-          : "Nessun relay raggiungibile";
-        document.querySelector("#relay-count").textContent =
-          online + "/" + relays.length;
+        relaysReady = true;
+        orbit.render();
       },
     },
   );
@@ -1229,6 +1337,7 @@ function receiveNote(e) {
     notes.set(e.id, e);
     if (notes.size > 2000) notes.delete(notes.keys().next().value);
     fetchProfile(e.pubkey);
+    orbit.record(e.created_at);
     drawNotes();
   }
 }
@@ -1236,11 +1345,18 @@ async function fetchProfile(key) {
   return profileCache.request(key);
 }
 function profileChanged(key, profile) {
-  if (key === pubkey) { document.querySelector("#login").dataset.userContent = ""; labelButton(document.querySelector("#login"), "logout", profileName(key, profile)); }
+  if (key === pubkey) {
+    document.querySelector("#login").dataset.userContent = "";
+    labelButton(document.querySelector("#login"), "logout", profileName(key, profile));
+    interfaceUI.syncAccount();
+    const me = document.querySelector(".composer .avatar.me");
+    if (me) me.innerHTML = composerAvatar();
+  }
   const event = profileCache.events.get(key);
   if (event) store.put(event);
   document.querySelectorAll(`[data-profile-name="${key}"]`).forEach((el) => { if (el.textContent !== profileName(key, profile)) el.textContent = profileName(key, profile); });
   cards?.refresh();
+  orbit.refresh();
   if (
     selected === "profile" &&
     profileKey === key &&
@@ -1276,9 +1392,9 @@ function renderExplore() {
     isThread = selected === "thread",
     isBookmarks = selected === "bookmarks";
   const p = profiles.get(profileKey) || {};
-  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">NOSTR</span><h2>${isProfile ? "Profilo" : isThread ? "Conversazione" : isBookmarks ? "Salvati" : "Scopri"}</h2></div></div>${
+  content.innerHTML = `${
     isProfile
-      ? `<div class="panel profile-panel">${profileDetails(profileKey, p)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p><div class="message-controls"><button data-profile-person="dm">Messaggio</button><button data-profile-person="block">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</button><button data-profile-person="mute">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</button></div>${typeof p.nip05 === "string" ? `<p>${escape(p.nip05)} <button id="verify-nip05">Verifica identificativo</button><span id="nip05-status" role="status"></span></p>` : ""}<button id="profile-zap">Invia zap</button><button id="profile-follow">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button></div>`
+      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p></div>`
       : isThread || isBookmarks
         ? `<p class="search-help">${isBookmarks ? "I segnalibri sono salvati solo in questo browser." : "Risposte trovate sui relay configurati."}</p>`
         : `<form id="search-form"><label>Tipo<select id="search-kind">${Object.entries(
@@ -1298,17 +1414,9 @@ function renderExplore() {
             .join(
               "",
             )}</select></label><input id="search-input" placeholder="Cerca nome, nome@dominio, #hashtag o riferimenti Nostr" value="${escape(searchTerm)}"><button>Cerca</button></form><p class="search-help">Ricerca NIP-50 sui relay configurati che la supportano, con filtro locale sui risultati. Puoi aprire anche profili ed eventi.</p>`
-  }<div class="composer"><div class="avatar me"><img src="/logo.png" alt="OUTKAST"></div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="search-results"></div><div class="feed-label"><span>NOTE</span></div><div id="feed"></div>`;
+  }<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="search-results"></div><div id="feed"></div>`;
   composer.bind();
   if (isThread) {
-    const back = document.createElement("button");
-    back.className = "thread-back";
-    back.innerHTML = icon("back") + "<span>Torna al feed</span>";
-    back.onclick = () => {
-      if (history.state?.outkastThread) history.back();
-      else document.querySelector('.nav[data-view="global"]').click();
-    };
-    content.querySelector(".feed-head").prepend(back);
     const hint = document.createElement("p");
     hint.className = "search-help";
     hint.textContent =
@@ -1362,7 +1470,8 @@ function renderExplore() {
       ?.addEventListener("click", async (e) => {
         const key = profileKey,
           value = p.nip05;
-        e.target.disabled = true;
+        const trigger = e.currentTarget;
+        trigger.disabled = true;
         const valid = await profileDiscovery.verify(value, key);
         if (selected === "profile" && profileKey === key) {
           const status = document.querySelector("#nip05-status");
@@ -1370,7 +1479,7 @@ function renderExplore() {
             status.textContent = valid
               ? " Identificativo corrispondente alla chiave"
               : " Non verificato o non raggiungibile";
-          e.target.disabled = false;
+          trigger.disabled = false;
         }
       });
   } else if (!isThread && !isBookmarks) {
@@ -1459,6 +1568,21 @@ function renderExplore() {
     };
   }
   drawNotes();
+}
+function openSearch(query) {
+  selected = "discover";
+  searchTerm = query;
+  socialId = "";
+  setRoute("discover");
+  render();
+  const input = document.querySelector("#search-input");
+  if (!input) return;
+  input.value = query;
+  document.querySelector("#search-form")?.requestSubmit();
+}
+function goBack() {
+  if (history.state?.outkastThread || history.length > 1) history.back();
+  else document.querySelector('.nav[data-view="global"]').click();
 }
 function openProfile(key, hints = []) {
   if (!/^[a-f0-9]{64}$/.test(key)) return;
@@ -1551,6 +1675,7 @@ function openThread(id) {
       "",
       location.href,
     );
+  if (threadId !== id) collapsedBranches.clear();
   threadId = id;
   pendingThreadFocus = id;
   visibleLimit = 40;
@@ -2427,11 +2552,8 @@ async function reconnectReaders() {
     social.open(selected, socialId);
   drawRelayDiagnostics();
 }
-window.addEventListener("online", reconnectReaders);
-window.addEventListener("offline", () => {
-  document.querySelector("#relay-status").textContent =
-    "Offline: i dati già caricati restano disponibili.";
-});
+window.addEventListener("online", () => { reconnectReaders(); orbit.render(); });
+window.addEventListener("offline", () => orbit.render());
 
 function contentRef(event) {
   return [30023, 34550].includes(event.kind)
@@ -2581,34 +2703,47 @@ function scheduleFeedRefresh() {
     if (["global", "trending", "discover"].includes(selected)) { drawNotes(); drawSearchResults(); }
   }, 180);
 }
+function composerAvatar() {
+  if (!pubkey) return '<img src="/logo.png" alt="">';
+  return avatar(pubkey, profiles.get(pubkey), { interactive: false });
+}
+// Feed modes live in the sticky header; the secondary controls open from one popover.
 function mountFeedControls() {
-  if (!["global", "following", "wot", "trending"].includes(selected)) return;
-  const panel = document.createElement("section");
-  panel.className = "feed-controls";
-  panel.innerHTML = `<div class="feed-mode-tabs" role="group" aria-label="Ordine del feed">${[
+  const tabs = document.querySelector("#header-tabs");
+  if (!["global", "following", "wot", "trending"].includes(selected)) {
+    tabs.textContent = "";
+    return;
+  }
+  const relayOptions = relays
+    .map((url) => `<option value="${escape(url)}" ${url === feedRelay ? "selected" : ""}>${escape(url)}</option>`)
+    .join("");
+  tabs.innerHTML = `<div class="feed-tabs" role="group" aria-label="Ordine del feed">${[
     ["global", "Per te"],
     ["following", "Seguiti"],
     ["wot", "Amici di amici"],
     ["trending", "Tendenze"],
   ]
-    .map(
-      ([mode, label]) =>
-        `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`,
-    )
-    .join(
-      "",
-    )}</div><div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Amici di amici sono cronologici. Tendenze considera le ultime 48 ore, esclude duplicati e limita ogni autore a due note. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details>`;
-  content.querySelector(".feed-head")?.after(panel);
-  panel.querySelectorAll("[data-feed-mode]").forEach(
+    .map(([mode, label]) => `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`)
+    .join("")}<span class="tab-indicator" aria-hidden="true"></span></div><details class="feed-config"><summary class="icon-button" aria-label="Impostazioni del feed" title="Impostazioni del feed">${icon("sliders", 20)}</summary><div class="feed-config-panel float"><h3>Feed</h3>${selected === "global" ? `<label class="feed-relay">Esplora relay<select id="feed-relay"><option value="">Tutti i relay configurati</option>${relayOptions}</select></label>` : ""}<div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Amici di amici sono cronologici. Tendenze considera le ultime 48 ore, esclude duplicati e limita ogni autore a due note. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details></div></details>`;
+  tabs.querySelectorAll("[data-feed-mode]").forEach(
     (b) =>
       (b.onclick = () => {
+        if (selected === b.dataset.feedMode) return;
         selected = b.dataset.feedMode;
         visibleLimit = 40;
         setRoute(selected);
         render();
       }),
   );
-  panel.querySelector("#wot-toggle").onclick = () => {
+  const relaySelect = tabs.querySelector("#feed-relay");
+  if (relaySelect)
+    relaySelect.onchange = (e) => {
+      feedRelay = e.target.value;
+      visibleLimit = 40;
+      startGlobalFeed();
+      drawNotes();
+    };
+  tabs.querySelector("#wot-toggle").onclick = () => {
     wotEnabled = !wotEnabled;
     localStorage.setItem(
       "outkast-wot:" + (pubkey || "guest"),
@@ -2617,6 +2752,7 @@ function mountFeedControls() {
     render();
   };
   drawTrustStatus();
+  interfaceUI.placeIndicator();
   const actions = document.querySelector(".compose-actions");
   if (actions && !document.querySelector("#cancel-mining")) {
     const status = document.createElement("span");

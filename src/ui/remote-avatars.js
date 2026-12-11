@@ -24,7 +24,7 @@ export function initAvatarLoading() {
       };
       const timer = setTimeout(() => { img.removeAttribute("src"); finish(true); }, 15000);
       active.set(img, () => { img.removeAttribute("src"); finish(); });
-      img.addEventListener("load", () => finish(), { once: true });
+      img.addEventListener("load", () => { img.dataset.loaded = "true"; finish(); }, { once: true });
       img.addEventListener("error", () => finish(true), { once: true });
       img.referrerPolicy = "no-referrer"; img.src = url;
     }

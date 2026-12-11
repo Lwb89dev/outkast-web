@@ -1,11 +1,26 @@
 import { icon, labelButton } from "./icons.js";
 import { destinations } from "./shell.js";
+import { getAppearance, setAppearance, toggleTheme, resolvedTheme } from "./appearance.js";
+import { profileName, avatarUrl } from "../services/profiles.js";
+import { avatarAllowed } from "../services/privacy.js";
 
-export function createInterface({ getIdentity, getProfile }) {
+// Views whose contextual panel would have nothing to say: Orbit collapses instead of filling.
+const NO_ORBIT = new Set(["messages", "settings", "relays", "nwc"]);
+const WIDE = new Set(["messages"]);
+// Detail views get a back arrow in the header (history.back when the app opened them).
+const BACK_VIEWS = new Set(["thread", "profile", "article", "poll", "community"]);
+// Views that restore their own scroll position (thread back-navigation); set by main.js.
+export const pageSkipScroll = new Set();
+
+export function createInterface({ getIdentity, getProfile, getProfileData = () => null, onBack = () => {} }) {
   const content = document.querySelector("#content");
   const orbit = document.querySelector("#orbit-dialog");
+  const layout = document.querySelector(".layout");
+  const header = document.querySelector(".app-header");
   let current = null;
+  let currentView = "global";
   const reduced = () =>
+    getAppearance().motion === "reduced" ||
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const motions = new WeakMap();
   function animate(element, frames, options = {}) {
@@ -18,7 +33,7 @@ export function createInterface({ getIdentity, getProfile }) {
       return;
     motions.get(element)?.cancel();
     const animation = element.animate(frames, {
-      duration: 230,
+      duration: 210,
       easing: "cubic-bezier(.2,.8,.2,1)",
       ...options,
     });
@@ -49,10 +64,26 @@ export function createInterface({ getIdentity, getProfile }) {
     afterOrbit(() => {
       document.querySelector(`.nav[data-view="${view}"]`)?.click();
       if (focus) content.focus({ preventScroll: true });
-      if (view === "discover")
-        document.querySelector("#search-input")?.focus({ preventScroll: true });
       window.scrollTo?.({ top: 0, behavior: reduced() ? "instant" : "smooth" });
     });
+  }
+  function openComposer() {
+    afterOrbit(() => {
+      if (!document.querySelector("#note")) go("global", false);
+      const input = document.querySelector("#note");
+      const guestComposer = input?.closest(".guest-composer");
+      if (guestComposer) guestComposer.open = true;
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView?.({
+        block: "center",
+        behavior: reduced() ? "instant" : "smooth",
+      });
+    });
+  }
+  function closeComposing() {
+    delete document.body.dataset.composing;
+    const input = document.querySelector("#note");
+    if (input && document.activeElement === input) input.blur();
   }
   document.addEventListener("click", (event) => {
     if (event.target.closest(".skip-link")) {
@@ -69,40 +100,50 @@ export function createInterface({ getIdentity, getProfile }) {
       event.preventDefault();
       go(link.dataset.go);
     }
-    if (event.target.closest("[data-compose]")) {
-      afterOrbit(() => {
-        if (!document.querySelector("#note")) go("global", false);
-        const input = document.querySelector("#note");
-        const guestComposer = input?.closest(".guest-composer");
-        if (guestComposer) guestComposer.open = true;
-        input?.focus({ preventScroll: true });
-        input?.scrollIntoView?.({
-          block: "center",
-          behavior: reduced() ? "instant" : "smooth",
-        });
-      });
-    }
-    // Native details keeps keyboard semantics; close note menus after a choice/outside click.
-    document.querySelectorAll(".note-more[open]").forEach((menu) => {
-      if (!menu.contains(event.target) || event.target.closest("button"))
+    if (event.target.closest("[data-palette]"))
+      window.dispatchEvent(new CustomEvent("outkast-palette"));
+    if (event.target.closest("[data-compose]")) openComposer();
+    if (event.target.closest(".composer-close")) closeComposing();
+    // Native details keeps keyboard semantics; close menus after a choice/outside click.
+    document.querySelectorAll(".note-more[open], .feed-config[open]").forEach((menu) => {
+      if (!menu.contains(event.target) || event.target.closest(".note-menu button"))
         menu.open = false;
     });
     const button = event.target.closest("button");
-    if (button && !button.disabled)
-      animate(
-        button,
-        [{ transform: "scale(.96)" }, { transform: "scale(1)" }],
-        { duration: 160 },
-      );
+    if (button && !button.disabled && !button.closest(".sensitive-media"))
+      animate(button, [{ transform: "scale(.96)" }, { transform: "scale(1)" }], { duration: 140 });
   });
+
+  // --- Keyboard: N compose, Ctrl/Cmd+K search, Escape dismiss ----------------------------------
+  const typing = (target) =>
+    target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || "");
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape")
-      document.querySelectorAll(".note-more[open]").forEach((menu) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      window.dispatchEvent(new CustomEvent("outkast-palette"));
+      return;
+    }
+    if (event.key === "Escape") {
+      const open = document.querySelectorAll(".note-more[open], .feed-config[open]");
+      open.forEach((menu) => {
         menu.open = false;
         menu.querySelector("summary")?.focus();
       });
+      if (!open.length && document.body.dataset.composing) closeComposing();
+      else if (!open.length && document.activeElement?.id === "note") document.activeElement.blur();
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (typing(event.target) || document.querySelector("dialog[open]")) return;
+    if (event.key.toLowerCase() === "n") {
+      event.preventDefault();
+      openComposer();
+    }
   });
+
   document.querySelector("#open-orbit").onclick = () => orbit.showModal();
+  document.querySelector("#header-back").onclick = () => onBack();
   document.querySelector("#close-orbit").onclick = closeOrbit;
   orbit.addEventListener("click", (event) => {
     if (event.target !== orbit) return;
@@ -115,66 +156,127 @@ export function createInterface({ getIdentity, getProfile }) {
     )
       closeOrbit();
   });
-  let theme = "dark";
-  try {
-    theme =
-      localStorage.getItem("outkast-ui-theme") === "light" ? "light" : "dark";
-  } catch {}
-  function applyTheme() {
-    document.documentElement.dataset.theme = theme;
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.content = theme === "light" ? "#F4F2EE" : "#101114";
+
+  // --- Theme toggles (rail + sheet). Full appearance lives in Settings. -----------------------------
+  function paintThemeToggles() {
+    const light = resolvedTheme() === "light";
     document.querySelectorAll(".theme-toggle").forEach((button) => {
-      button.setAttribute(
-        "aria-label",
-        theme === "dark" ? "Attiva tema chiaro" : "Attiva tema scuro",
-      );
+      button.setAttribute("aria-label", light ? "Attiva tema scuro" : "Attiva tema chiaro");
       button.title = button.getAttribute("aria-label");
-      if (button.classList.contains("icon-button"))
-        button.innerHTML = icon(theme === "dark" ? "sun" : "moon");
-      else
-        labelButton(
-          button,
-          theme === "dark" ? "sun" : "moon",
-          theme === "dark" ? "Tema chiaro" : "Tema scuro",
-        );
+      if (button.classList.contains("icon-button")) button.innerHTML = icon(light ? "moon" : "sun");
+      else labelButton(button, light ? "moon" : "sun", light ? "Tema scuro" : "Tema chiaro");
     });
   }
-  const ambient = document.querySelector(".intro-art");
-  let ambientMotion;
-  function syncAmbient() {
-    const visible = !document.querySelector(".intro").hidden;
-    if (reduced() || !visible) {
-      ambientMotion?.cancel();
-      ambientMotion = null;
+  paintThemeToggles();
+  document.querySelectorAll(".theme-toggle").forEach((button) => (button.onclick = toggleTheme));
+  window.addEventListener("outkast-appearance", () => {
+    paintThemeToggles();
+    syncLayout();
+  });
+
+  // --- Layout: rail + Orbit mirror viewport, view and user preference ------------------------------------
+  const railToggle = document.querySelector(".rail-toggle");
+  const reopen = document.querySelector("#orbit-reopen");
+  const mqWide = window.matchMedia?.("(min-width: 1200px)");
+  const mqDesktop = window.matchMedia?.("(min-width: 900px)");
+  function syncLayout(view = currentView) {
+    currentView = view;
+    const pref = getAppearance();
+    const wide = mqWide ? mqWide.matches : true;
+    const rail = pref.rail === "auto" ? (wide ? "expanded" : "collapsed") : pref.rail;
+    layout.dataset.rail = rail;
+    const wants = !NO_ORBIT.has(view);
+    layout.dataset.orbit = wide && wants && pref.orbit === "on" ? "on" : "off";
+    layout.dataset.wide = String(WIDE.has(view));
+    if (reopen) reopen.hidden = !(wide && wants && pref.orbit === "off");
+    if (railToggle) {
+      const collapsed = rail === "collapsed";
+      const label = collapsed ? "Espandi navigazione" : "Comprimi navigazione";
+      railToggle.setAttribute("aria-expanded", String(!collapsed));
+      railToggle.setAttribute("aria-label", label);
+      railToggle.title = label;
+      if (railToggle.dataset.state !== rail) {
+        railToggle.dataset.state = rail;
+        railToggle.innerHTML = icon(collapsed ? "panelOpen" : "panelClose", 20);
+      }
+    }
+  }
+  mqWide?.addEventListener?.("change", () => syncLayout());
+  mqDesktop?.addEventListener?.("change", () => syncLayout());
+  railToggle?.addEventListener("click", () =>
+    setAppearance({ rail: layout.dataset.rail === "collapsed" ? "expanded" : "collapsed" }),
+  );
+  document.querySelector(".orbit-hide")?.addEventListener("click", () => setAppearance({ orbit: "off" }));
+  reopen?.addEventListener("click", () => setAppearance({ orbit: "on" }));
+
+  // Sticky header: expose its height (anchors, new-notes pill) and mark when content scrolls under it.
+  if (header && window.ResizeObserver) {
+    new ResizeObserver(() =>
+      document.documentElement.style.setProperty("--header-sticky", Math.ceil(header.getBoundingClientRect().height) + "px"),
+    ).observe(header);
+  }
+  let scrollFrame = 0;
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        header.toggleAttribute("data-stuck", window.scrollY > 8);
+      });
+    },
+    { passive: true },
+  );
+
+  // --- Feed tab indicator: one element glides under the active tab ----------------------------------
+  function placeIndicator() {
+    const tabs = document.querySelector(".feed-tabs");
+    const indicator = tabs?.querySelector(".tab-indicator");
+    if (!tabs || !indicator) return;
+    const active = tabs.querySelector('button[aria-pressed="true"]');
+    if (!active) {
+      indicator.style.opacity = "0";
       return;
     }
-    if (
-      ambient?.animate &&
-      (!ambientMotion || ambientMotion.playState === "idle")
-    )
-      ambientMotion = ambient.animate(
-        [
-          { translate: "0 -3px" },
-          { translate: "0 4px" },
-          { translate: "0 -3px" },
-        ],
-        { duration: 7000, iterations: Infinity, easing: "ease-in-out" },
-      );
+    indicator.style.opacity = "1";
+    indicator.style.setProperty("--tab-x", active.offsetLeft + 14 + "px");
+    indicator.style.setProperty("--tab-w", String(Math.max(0, active.offsetWidth - 28)));
   }
-  window
-    .matchMedia?.("(prefers-reduced-motion: reduce)")
-    .addEventListener?.("change", syncAmbient);
-  applyTheme();
-  document.querySelectorAll(".theme-toggle").forEach((button) => {
-    button.onclick = () => {
-      theme = theme === "dark" ? "light" : "dark";
-      try {
-        localStorage.setItem("outkast-ui-theme", theme);
-      } catch {}
-      applyTheme();
-    };
-  });
+  window.addEventListener("resize", () => requestAnimationFrame(placeIndicator));
+
+  // --- Account chip ------------------------------------------------------------------------------------
+  function syncAccount() {
+    const key = getIdentity();
+    const name = document.querySelector("#account-name");
+    const status = document.querySelector("#account-status");
+    const dot = document.querySelector("#account-dot");
+    const holder = document.querySelector("#account-avatar");
+    if (!name) return;
+    const profile = key ? getProfileData(key) : null;
+    const label = key ? profileName(key, profile) : "Ospite";
+    if (name.textContent !== label) name.textContent = label;
+    name.toggleAttribute("data-user-content", !!key);
+    const state = key ? "Connesso" : "Non connesso";
+    if (status.textContent !== state) status.textContent = state;
+    dot.classList.toggle("on", !!key);
+    const picture = key && avatarAllowed(key) ? avatarUrl(profile?.picture) : "";
+    const signature = key + "|" + label + "|" + picture;
+    if (holder.dataset.signature !== signature) {
+      holder.dataset.signature = signature;
+      holder.textContent = "";
+      const letter = document.createElement("span");
+      letter.textContent = key ? label.slice(0, 1).toUpperCase() : "?";
+      holder.append(letter);
+      if (picture) {
+        const img = document.createElement("img");
+        img.dataset.avatarSrc = picture;
+        img.alt = "";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        holder.append(img);
+      }
+    }
+  }
 
   function enhance(root = document) {
     const find = (selector) => [
@@ -192,12 +294,26 @@ export function createInterface({ getIdentity, getProfile }) {
       composer.before(wrapper);
       wrapper.append(summary, composer);
     }
+    if (composer && !composer.querySelector(".composer-plus")) {
+      const plus = document.createElement("button");
+      plus.type = "button";
+      plus.className = "composer-plus";
+      plus.dataset.compose = "";
+      plus.setAttribute("aria-label", "Scrivi una nota");
+      plus.innerHTML = icon("plus", 20);
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "icon-button composer-close";
+      close.setAttribute("aria-label", "Chiudi");
+      close.innerHTML = icon("close", 22);
+      composer.append(plus, close);
+    }
     find("#content button, dialog:not(#orbit-dialog) button").forEach(
       (button) => {
         if (
-          button.closest(".note-actions") ||
+          button.closest(".note-actions, .note-menu, .feed-tabs, .chat-tabs, .conversation") ||
           button.classList.contains("profile-link") ||
-          button.querySelector("svg")
+          button.querySelector("svg, [data-user-content]")
         )
           return;
         const label = button.textContent.trim();
@@ -248,6 +364,7 @@ export function createInterface({ getIdentity, getProfile }) {
       getIdentity() ? "logout" : "login",
       login.textContent.trim(),
     );
+    login.dataset.signed = String(!!getIdentity());
     const loginTitle = getIdentity()
       ? "Disconnetti questa identità"
       : "Connetti con un’estensione Nostr";
@@ -257,6 +374,8 @@ export function createInterface({ getIdentity, getProfile }) {
         document.getElementById(badge.dataset.badge)?.textContent || "";
       if (badge.textContent !== text) badge.textContent = text;
     });
+    syncAccount();
+    placeIndicator();
     document.querySelectorAll("dialog[open]").forEach((dialog) => {
       if (dialog.dataset.uiOpen) return;
       dialog.dataset.uiOpen = "true";
@@ -267,10 +386,6 @@ export function createInterface({ getIdentity, getProfile }) {
         const heading = dialog.querySelector("h2, h3");
         dialog.setAttribute("aria-label", heading?.textContent || "Opzioni");
       }
-      animate(dialog, [
-        { opacity: 0, transform: "translateY(12px) scale(.985)" },
-        { opacity: 1, transform: "translateY(0) scale(1)" },
-      ]);
       dialog.addEventListener(
         "close",
         () => {
@@ -280,6 +395,18 @@ export function createInterface({ getIdentity, getProfile }) {
       );
     });
   }
+  // Full-screen composing on phones follows focus; draft text is saved by the composer on every input.
+  document.addEventListener("focusin", (event) => {
+    if (event.target.id === "note" && !(mqDesktop?.matches ?? true))
+      document.body.dataset.composing = "true";
+  });
+  document.addEventListener("focusout", (event) => {
+    if (event.target.id !== "note") return;
+    setTimeout(() => {
+      if (!document.activeElement?.closest?.(".composer")) delete document.body.dataset.composing;
+    }, 60);
+  });
+
   let queued = false;
   const roots = new Set();
   const observer = new MutationObserver((records) => {
@@ -304,8 +431,9 @@ export function createInterface({ getIdentity, getProfile }) {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["open"],
+    attributeFilter: ["open", "aria-pressed"],
   });
+  syncLayout();
   return {
     page(view) {
       const parent =
@@ -313,7 +441,7 @@ export function createInterface({ getIdentity, getProfile }) {
           wot: "global",
           trending: "global",
           article: "articles",
-          poll: "polls",
+          poll: "articles",
           community: "communities",
           profile: getProfile?.() === getIdentity() ? "me" : "discover",
           thread: "global",
@@ -336,7 +464,8 @@ export function createInterface({ getIdentity, getProfile }) {
       document.querySelector(".intro").hidden =
         view !== "global" || !!getIdentity();
       document.querySelector("#remote-login").hidden = !!getIdentity();
-      syncAmbient();
+      syncLayout(view);
+      document.querySelector("#header-back").hidden = !BACK_VIEWS.has(view);
       document
         .querySelectorAll(".nav, .mobile-dock [data-go], .orbit-destination")
         .forEach((button) => {
@@ -345,16 +474,25 @@ export function createInterface({ getIdentity, getProfile }) {
           if (active) button.setAttribute("aria-current", "page");
           else button.removeAttribute("aria-current");
         });
+      // The ambient lamp follows the active destination (desktop rail only).
+      const activeNav = document.querySelector(".sidebar .nav.active");
+      if (activeNav) {
+        // Keep a destination hidden behind "Altro" discoverable: open the group that contains it.
+        const more = activeNav.closest(".rail-more");
+        if (more && !more.open) more.open = true;
+        const rect = activeNav.getBoundingClientRect();
+        if (rect.height)
+          document.documentElement.style.setProperty("--nav-glow-y", Math.round(rect.top + rect.height / 2) + "px");
+      }
       if (current !== view) {
-        if (current !== null)
+        if (current !== null && !pageSkipScroll.has(view))
           window.scrollTo?.({
             top: 0,
             behavior: reduced() ? "instant" : "smooth",
           });
         current = view;
-        // Keep interactive content out of animated layers during modal navigation.
         animate(document.querySelector("#page-title"), [
-          { opacity: 0.35, transform: "translateY(7px)" },
+          { opacity: 0.35, transform: "translateY(6px)" },
           { opacity: 1, transform: "translateY(0)" },
         ]);
       }
@@ -370,5 +508,10 @@ export function createInterface({ getIdentity, getProfile }) {
       );
     },
     enhance,
+    animate,
+    syncLayout,
+    syncAccount,
+    placeIndicator,
+    closeComposing,
   };
 }
