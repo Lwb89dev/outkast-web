@@ -41,6 +41,7 @@ function apply() {
   const root = globalThis.document?.documentElement;
   if (root) {
     root.style.setProperty("--content-size", current.textSize + "px");
+    root.style.setProperty("--content-scale", String(current.textSize / 16));
     root.style.setProperty("--badge-a", current.badgeColor);
     root.style.setProperty("--badge-b", current.badgeMode === "gradient" ? current.badgeColorB : current.badgeColor);
     root.dataset.sensitive = current.nsfw;

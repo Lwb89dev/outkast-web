@@ -65,7 +65,8 @@
   --fs-xs: 0.75rem; /* 12 — metadata */
   --fs-sm: 0.8125rem; /* 13 */
   --fs-base: 0.9375rem; /* 15 — UI */
-  --fs-note: 1.0625rem; /* 17 — note body, comfortable */
+  --content-scale: 1.0625; /* set by the text-size preference (px / 16); default 17px */
+  --fs-note: calc(var(--content-scale) * 1rem); /* note body */
   --fs-title: 1.375rem; /* 22 — section headings */
   --lh-note: 1.6;
 
@@ -236,7 +237,7 @@
 
 /* --- Density ------------------------------------------------------------------ */
 :root[data-density="compact"] {
-  --fs-note: 0.96875rem; /* 15.5 */
+  --fs-note: calc(var(--content-scale) * 0.92rem);
   --lh-note: 1.5;
   --note-pad-y: 0.75rem;
   --note-gap: 0.625rem;
