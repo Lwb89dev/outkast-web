@@ -2,6 +2,7 @@ import MarkdownIt from "markdown-it";
 import createDOMPurify from "dompurify";
 import { safeWebUrl } from "./safe-url.js";
 import { escapeHtml, nostrHref, renderMedia } from "./content.js";
+import { privacyEnabled } from "../services/privacy.js";
 const md = new MarkdownIt({
   html: false,
   linkify: false,
@@ -20,7 +21,12 @@ md.renderer.rules.link_open = (tokens, index) => {
 md.renderer.rules.image = (tokens, index) => {
   const token = tokens[index],
     url = safeWebUrl(token.attrGet("src"));
-  return url ? renderMedia(url, "image/png", token.content || "Immagine") : escapeHtml(token.content);
+  if (!url) return escapeHtml(token.content);
+  // With "Carica le immagini delle note" off, an image is just a link.
+  return (
+    (privacyEnabled("media") && renderMedia(url, "image/png", token.content || "Immagine")) ||
+    `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(token.content || "Immagine")}</a>`
+  );
 };
 export function renderMarkdown(text, domWindow = globalThis.window) {
   const clean = createDOMPurify(domWindow);

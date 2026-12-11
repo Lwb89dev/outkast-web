@@ -1,6 +1,7 @@
 import { nip19 } from "nostr-tools";
 import { emptyDraft, readDraft, buildNote } from "../services/drafts.js";
 import { uploadMedia, blossomServer } from "../services/blossom.js";
+import { preferredMediaServer } from "../services/settings-schema.js";
 
 export function createComposer({
   getIdentity,
@@ -160,7 +161,7 @@ export function createComposer({
       sensitive.querySelector("input").onchange = (e) => { draft.sensitive = e.target.checked; save(); };
       const server = document.querySelector("#blossom-server");
       try {
-        server.value = storage.getItem("outkast-blossom-server") || "";
+        server.value = storage.getItem("outkast-blossom-server") || preferredMediaServer(storage) || "";
       } catch {}
       server.onchange = () => {
         try {

@@ -1,6 +1,7 @@
-import { nip19 } from "nostr-tools";
 import { escapeHtml } from "../lib/content.js";
 import { requestZap } from "../services/zaps.js";
+import { zapDefaults } from "../services/settings-schema.js";
+import { profileName } from "../services/profiles.js";
 export function openZapDialog({
   recipient,
   note,
@@ -11,9 +12,14 @@ export function openZapDialog({
   nwc,
   onPaid = () => {},
 }) {
+  // Amount and quick amounts come from Settings → Preferences; the recipient is shown by name, never by key.
+  const defaults = zapDefaults();
+  const presets = defaults.presets.length
+    ? `<div class="choice-row zap-presets" role="group" aria-label="Importi rapidi">${defaults.presets.map((sats) => `<button type="button" data-zap-preset="${Number(sats)}">${Number(sats)}</button>`).join("")}</div>`
+    : "";
   const dialog = document.createElement("dialog");
   dialog.className = "zap-dialog";
-  dialog.innerHTML = `<form id="zap-form" class="settings-form"><h3>Invia uno zap</h3><p>${escapeHtml(nip19.npubEncode(recipient))}</p><label>Satoshi<input name="sats" type="number" min="1" step="1" value="21" required></label><label>Commento<input name="comment" maxlength="280"></label><button>Prepara fattura</button></form><section id="zap-preview" hidden></section><p id="zap-status" role="status"></p><button id="zap-close">Chiudi</button>`;
+  dialog.innerHTML = `<form id="zap-form" class="settings-form"><h3>Invia uno zap</h3><p id="zap-recipient" class="zap-recipient" data-user-content>${escapeHtml(profileName(recipient, null))}</p>${presets}<label>Satoshi<input name="sats" type="number" min="1" step="1" value="${defaults.amount}" required></label><label>Commento<input name="comment" maxlength="280"></label><button>Prepara fattura</button></form><section id="zap-preview" hidden></section><p id="zap-status" role="status"></p><button id="zap-close">Chiudi</button>`;
   document.body.append(dialog);
   dialog.showModal();
   const abort = new AbortController();
@@ -27,6 +33,18 @@ export function openZapDialog({
     preview.hidden = true;
   };
   dialog.querySelector("#zap-form").oninput = cancel;
+  dialog.querySelectorAll("[data-zap-preset]").forEach((button) => {
+    button.onclick = () => {
+      dialog.querySelector('input[name="sats"]').value = button.dataset.zapPreset;
+      cancel();
+    };
+  });
+  Promise.resolve(getProfile(recipient))
+    .then((profile) => {
+      const label = dialog.querySelector("#zap-recipient");
+      if (label?.isConnected) label.textContent = profileName(recipient, profile);
+    })
+    .catch(() => {});
   dialog.querySelector("#zap-close").onclick = () => dialog.close();
   dialog.onclose = () => {
     abort.abort();

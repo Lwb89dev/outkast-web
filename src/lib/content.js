@@ -1,3 +1,4 @@
+import { privacyEnabled } from "../services/privacy.js";
 import { publicNetworkUrl } from "./safe-url.js";
 import { profileName } from "../services/profiles.js";
 import { sensitiveContent } from "./sensitive.js";
@@ -99,7 +100,7 @@ export function renderText(text, { event = null } = {}) {
       const types = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", ogg: "audio/ogg" };
       const meta = metadata.get(href) || metadata.get(part) || {};
       const type = meta.type || types[extension] || (/\/[a-f0-9]{64}$/i.test(url.pathname) ? "image/png" : null);
-      if (type && mediaSeen.size < 8 && !mediaSeen.has(href)) {
+      if (type && mediaSeen.size < 8 && !mediaSeen.has(href) && privacyEnabled("media")) {
         mediaSeen.add(href);
         const media = renderMedia(href, type, undefined, { dim: meta.dim });
         if (media) { (type.startsWith("image/") ? pictures : players).push(media); return ""; }

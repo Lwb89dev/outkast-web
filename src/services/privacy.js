@@ -2,7 +2,8 @@ let revision = 0;
 const allowedAvatars = new Set();
 export function privacyEnabled(name) {
   try {
-    if (name === "avatars") return globalThis.localStorage?.getItem("outkast-privacy:avatars") !== "false";
+    // Pictures load by default; the person can switch either kind off.
+    if (name === "avatars" || name === "media") return globalThis.localStorage?.getItem("outkast-privacy:" + name) !== "false";
     return (
       globalThis.localStorage?.getItem("outkast-privacy:" + name) === "true"
     );
@@ -11,7 +12,7 @@ export function privacyEnabled(name) {
   }
 }
 export function setPrivacy(name, enabled) {
-  if (!["avatars", "zap-verification"].includes(name)) return;
+  if (!["avatars", "media", "zap-verification"].includes(name)) return;
   try {
     globalThis.localStorage?.setItem(
       "outkast-privacy:" + name,

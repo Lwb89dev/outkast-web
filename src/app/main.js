@@ -10,7 +10,7 @@ import { mountSearchControls } from "../ui/search-controls.js";
 import { createMessagesPage } from "./messages-page.js";
 import { createPersonResolver } from "../services/people.js";
 import { createNotificationsPage } from "./notifications-page.js";
-import { loadPreferences, hiddenByPreferences } from "../services/preferences.js";
+import { getPreferences, loadPreferences, hiddenByPreferences } from "../services/preferences.js";
 import { identityLabel, initIdentityBadges, verifiedIdentity } from "../ui/identity.js";
 import { initSensitiveContent } from "../lib/sensitive.js";
 import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
@@ -52,6 +52,8 @@ import { icon, labelButton } from "../ui/icons.js";
 import { createPublisher } from "../services/publisher.js";
 import { createRelayAccess } from "../services/relay-access.js";
 import { createPager } from "../services/pager.js";
+import { includeNotification } from "../services/notification-policy.js";
+import { createBookmarkManager } from "../services/bookmark-manager.js";
 import { createNotificationState } from "../services/notification-state.js";
 import { createZapValidator } from "../services/zap-receipts.js";
 import { createProfileDiscovery } from "../services/profile-discovery.js";
@@ -400,6 +402,25 @@ const orbit = createOrbit({
   }),
   onSearch: openSearch,
   onProfile: openProfile,
+});
+const bookmarkManager = createBookmarkManager({
+  pool,
+  getRelays: () => relays,
+  getIdentity: () => pubkey,
+  getSigner: () => getSigner(),
+  getSession: () => signerEpoch,
+  publish: (template) => publishTemplate(template),
+  onLocalChange: (id, saved, visibility) => {
+    if (saved) {
+      bookmarks.add(id);
+      visibility === "private" ? privateBookmarks.add(id) : privateBookmarks.delete(id);
+    } else {
+      bookmarks.delete(id);
+      privateBookmarks.delete(id);
+    }
+    persistAccountList("bookmarks", bookmarks);
+    drawNotes();
+  },
 });
 const palette = createPalette({
   getProfiles: () => profiles,
@@ -850,9 +871,23 @@ function drawNotesNow() {
     (b) =>
       (b.onclick = () => {
         const id = b.dataset.bookmark;
-        bookmarks.has(id) ? bookmarks.delete(id) : bookmarks.add(id);
-        persistAccountList("bookmarks", bookmarks);
-        drawNotes();
+        const saved = !bookmarks.has(id);
+        // Settings → Preferences decides where a new bookmark lives. Local never touches the network;
+        // private is encrypted to the person's own key; public is a standard NIP-51 entry.
+        const visibility = pubkey ? getPreferences().bookmarksVisibility : "local";
+        if (visibility === "local") {
+          saved ? bookmarks.add(id) : bookmarks.delete(id);
+          privateBookmarks.delete(id);
+          persistAccountList("bookmarks", bookmarks);
+          drawNotes();
+          return;
+        }
+        b.disabled = true;
+        bookmarkManager
+          .set(id, { saved, visibility })
+          .then(() => message(saved ? (visibility === "private" ? "Salvata in privato." : "Salvata tra i segnalibri pubblici.") : "Segnalibro rimosso."))
+          .catch((err) => message(err.message))
+          .finally(() => { b.disabled = false; });
       }),
   );
   feed
@@ -1049,6 +1084,7 @@ document.querySelector("#login").onclick = async () => {
     notificationPager = null;
     notifications.clear();
     notificationsPage.reset();
+    messagesPage.reset();
     notificationState.load();
     chatPeer = null;
     remoteSession.logout();
@@ -1883,6 +1919,7 @@ function notificationItems() {
       !store.isDeleted(e) &&
       !muted.has(e.pubkey) &&
       !blocked.has(e.pubkey) &&
+      includeNotification(e, pubkey) &&
       (e.kind !== 9735 || zapValidator.valid.has(e.id)),
   );
 }
@@ -2410,7 +2447,7 @@ store.subscribe((batch) => {
   });
 });
 window.addEventListener("outkast-nip05", () => { if (selected === "discover") { drawNotes(); drawSearchResults(); } });
-window.addEventListener("outkast-preferences", () => { drawNotes(); social.refresh?.(); if (selected === "notifications") notificationsPage.refresh(); });
+window.addEventListener("outkast-preferences", () => { drawNotes(); social.refresh?.(); updateBadges(); if (selected === "notifications") notificationsPage.refresh(); });
 window.addEventListener("outkast-privacy", () => {
   drawNotes();
   cards.refresh();

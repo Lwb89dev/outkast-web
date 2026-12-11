@@ -268,11 +268,13 @@ export function privacySection({ message, privacy, onClearProfiles }) {
     panel(
       "Connessioni esterne",
       "Le immagini vengono caricate automaticamente dai server che le ospitano: quei server vedono il tuo indirizzo IP. Qui scegli cosa può contattare OUTKAST.",
-      toggle("privacy-avatars", "Carica le immagini dei profili", "Foto profilo e copertine dai server degli autori.", privacy.enabled("avatars")) +
+      toggle("privacy-media", "Carica le immagini delle note", "Foto, video e audio allegati alle note, direttamente dai server che li ospitano. Disattivato, restano semplici link.", privacy.enabled("media")) +
+        toggle("privacy-avatars", "Carica le immagini dei profili", "Foto profilo e copertine dai server degli autori.", privacy.enabled("avatars")) +
         toggle("privacy-zaps", "Verifica gli zap contattando i provider Lightning", "Gli zap non verificati non vengono conteggiati. Puoi verificare una nota dal suo menu.", privacy.enabled("zap-verification")) +
         toggle("pref-nip05Verification", "Verifica automaticamente gli identificativi NIP-05", "Contatta il dominio dell’identificativo per mostrare il badge.", prefs.nip05Verification),
     ),
   );
+  connections.querySelector("#privacy-media").addEventListener("change", (e) => privacy.set("media", e.target.checked));
   connections.querySelector("#privacy-avatars").addEventListener("change", (e) => privacy.set("avatars", e.target.checked));
   connections.querySelector("#privacy-zaps").addEventListener("change", (e) => privacy.set("zap-verification", e.target.checked));
   connections.querySelector("#pref-nip05Verification").addEventListener("change", (e) => save(message, "nip05Verification", e.target.checked));

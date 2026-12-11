@@ -200,3 +200,39 @@ test("every page and settings tab runs under the strict CSP without a single vio
   expect(await page.evaluate(() => window.__csp)).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("the zap dialog names the recipient (never a key) and uses the amounts from Settings", async ({ page }) => {
+  await richClient(page, { port: "" });
+  await page.locator("#feed [data-zap]").first().click();
+  const dialog = page.locator("dialog.zap-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("#zap-recipient")).toHaveText("ABH3PO");
+  expect(await dialog.innerText()).not.toMatch(NPUB);
+  await expect(dialog.locator('input[name="sats"]')).toHaveValue("21");
+  const presets = dialog.locator("[data-zap-preset]");
+  expect(await presets.count()).toBeGreaterThan(1);
+  await presets.nth(1).click();
+  await expect(dialog.locator('input[name="sats"]')).toHaveValue(await presets.nth(1).getAttribute("data-zap-preset"));
+});
+
+test("new bookmarks follow the chosen visibility: local stays offline, private is encrypted, public is a plain NIP-51 entry", async ({ page }) => {
+  await richClient(page, { port: "" });
+  // The same event is sent to every relay: count distinct events.
+  const published = () => page.evaluate(() => [...new Map(window.__visualPublished.filter((e) => e.kind === 10003).map((e) => [e.id, e])).values()]);
+  const firstNote = () => page.locator("#feed .note [data-bookmark]").first();
+  // Default is local: nothing leaves the browser.
+  await firstNote().click();
+  expect(await published()).toHaveLength(0);
+  await firstNote().click();
+  await page.locator(".sidebar .rail-more > summary").click();
+  await page.locator('.sidebar .nav[data-view="settings"]').click();
+  await page.locator("#settings-tab-preferences").click();
+  await page.locator('[data-setting="bookmarksVisibility"] [data-value="private"]').click();
+  await page.locator('.sidebar .nav[data-view="global"]').click();
+  const id = await page.locator("#feed .note").first().getAttribute("data-note-id");
+  await firstNote().click();
+  await expect.poll(async () => (await published()).length).toBe(1);
+  const [event] = await published();
+  expect(event.tags.some((t) => t[0] === "e" && t[1] === id)).toBe(false); // not in the clear
+  expect(event.content.length).toBeGreaterThan(10); // encrypted payload
+});

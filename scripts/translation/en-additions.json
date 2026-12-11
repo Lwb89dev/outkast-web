@@ -321,5 +321,11 @@
   "— Annulla risposta": "— Cancel reply",
   "↳ nota citata": "↳ quoted note",
   "Tipo di contenuto": "Content type",
-  "Tipo di notifica": "Notification type"
+  "Tipo di notifica": "Notification type",
+  "Carica le immagini delle note": "Load note images",
+  "Foto, video e audio allegati alle note, direttamente dai server che li ospitano. Disattivato, restano semplici link.": "Photos, video and audio attached to notes, straight from the servers that host them. When off, they stay plain links.",
+  "Connetti con un signer remoto": "Connect with a remote signer",
+  "Salvata in privato.": "Saved privately.",
+  "Salvata tra i segnalibri pubblici.": "Saved to your public bookmarks.",
+  "Segnalibro rimosso.": "Bookmark removed."
 }

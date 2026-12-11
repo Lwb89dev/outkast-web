@@ -86,11 +86,13 @@ test("profile pictures load by default and the Privacy setting switches them off
   await page.locator("#settings-tab-privacy").click();
   await expect(page.locator("#privacy-avatars")).toBeChecked();
   await page.locator("#privacy-avatars").uncheck();
-  const before = requests.length;
+  const avatarRequests = () => requests.filter((url) => url.startsWith("https://avatars.example/")).length;
+  const before = avatarRequests();
   await page.locator('.nav[data-view="global"]').click();
   await expect(page.locator("[data-avatar-image]")).toHaveCount(0);
   await expect(page.locator("[data-avatar-key]").first()).toBeVisible();
-  expect(requests.length).toBe(before);
+  await page.waitForTimeout(400);
+  expect(avatarRequests()).toBe(before);
   expect(errors).toEqual([]);
 });
 
