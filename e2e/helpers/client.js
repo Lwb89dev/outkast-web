@@ -135,7 +135,11 @@ export async function isolatedClient(page, options = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (request) => {
-    if (!request.url().startsWith("http://localhost:4175"))
+    if (
+      !request
+        .url()
+        .startsWith(`http://localhost:${process.env.OUTKAST_E2E_PORT || 4175}`)
+    )
       requests.push(request.url());
   });
   await page.route(/^https:\/\//, (route) => {
