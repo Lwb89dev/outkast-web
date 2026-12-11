@@ -1,0 +1,306 @@
+/* ==========================================================================
+   OUTKAST — Underground Glass · design tokens
+   Layers: primitives → semantic tokens → themes → modes (transparency, density).
+   Only semantic tokens (no --ink-*, --ember-*) are used by components.
+   ========================================================================== */
+
+/* --- Fonts: self-hosted, variable, unicode-range subsetted (OFL-1.1) ------- */
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist-cyrillic-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist-cyrillic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist-latin-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/geist-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/fonts/space-grotesk-latin-ext.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("/fonts/space-grotesk-latin.woff2") format("woff2");
+  font-weight: 300 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Registered so the ambient light that follows the active destination can glide. */
+@property --nav-glow-y {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 210px;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* --- Type ---------------------------------------------------------------- */
+  --font-ui: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Space Grotesk", "Geist", ui-sans-serif, system-ui, sans-serif;
+  --text-scale: 1; /* user text-size preference multiplies the whole rem scale */
+  --fs-xs: 0.75rem; /* 12 — metadata */
+  --fs-sm: 0.8125rem; /* 13 */
+  --fs-base: 0.9375rem; /* 15 — UI */
+  --fs-note: 1.0625rem; /* 17 — note body, comfortable */
+  --fs-title: 1.375rem; /* 22 — section headings */
+  --lh-note: 1.6;
+
+  /* --- Space / shape ------------------------------------------------------- */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 22px;
+  --r-panel: 28px;
+  --r-pill: 999px;
+  --tap: 44px; /* minimum touch target */
+  --note-pad-y: 1.125rem;
+  --note-gap: 0.875rem;
+
+  /* --- Layout -------------------------------------------------------------- */
+  --nav-w: 244px;
+  --nav-w-collapsed: 76px;
+  --main-w: 760px;
+  --orbit-w: 322px;
+  --gutter: 24px;
+  --header-h: 64px;
+
+  /* --- Motion -------------------------------------------------------------- */
+  --dur-now: 100ms;
+  --dur-fast: 150ms;
+  --dur-menu: 210ms;
+  --dur-layout: 260ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  /* --- Ember (brand energy) ------------------------------------------------ */
+  --ember: #ff6338; /* fills, indicators */
+  --ember-hi: #ff916b; /* text/links on dark, highlights */
+  --ember-lo: #b83d1b; /* pressed */
+  --on-ember: #1a0a05; /* text on ember fill (≥ 6:1) */
+  --ember-text: #ff916b; /* ember used as readable text on the surface */
+  --ember-wash: rgba(255, 99, 56, 0.13);
+  --ember-wash-strong: rgba(255, 99, 56, 0.24);
+  --edge-lit: rgba(255, 145, 107, 0.22); /* illuminated edge */
+
+  /* --- Surfaces: five elevation levels --------------------------------------
+     L0 application background · L1 primary reading surface (open, no box)
+     L2 navigation + contextual panels · L3 floating menus/composer · L4 modals */
+  --bg: #090a0b;
+  --bg-elevated: #111315;
+  --surface: #17191c;
+  --surface-2: #1f2226;
+  --e1: transparent;
+  --e2: rgba(28, 30, 34, 0.62);
+  --e3: rgba(38, 40, 45, 0.76);
+  --e4: #1b1d21;
+  --e2-solid: #141618;
+  --e3-solid: #1d2024;
+  --glass-blur: 22px;
+  --glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 36%);
+  --shadow-2: 0 18px 50px rgba(0, 0, 0, 0.38);
+  --shadow-3: 0 20px 60px rgba(0, 0, 0, 0.5), 0 2px 10px rgba(0, 0, 0, 0.4);
+  --shadow-4: 0 30px 90px rgba(0, 0, 0, 0.62);
+  --scrim: rgba(5, 6, 7, 0.72);
+
+  /* --- Text & lines ---------------------------------------------------------- */
+  --text: #f2f1ee;
+  --text-2: #a6a7ac;
+  --text-3: #777b82; /* decorative only — below AA on glass */
+  --muted: #8b8f97; /* smallest readable secondary text (≥ 4.5:1 on all dark surfaces) */
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --hover: rgba(255, 255, 255, 0.05);
+  --press: rgba(255, 255, 255, 0.09);
+
+  /* --- Status ---------------------------------------------------------------- */
+  --success: #65c995;
+  --danger: #ff8a80;
+  --warning: #f2c14e;
+
+  /* --- Ambient light (static; positioned, never animated) ---------------------- */
+  --light-1: radial-gradient(60vw 60vh at -8% var(--nav-glow-y), rgba(255, 99, 56, 0.17), transparent 70%);
+  --light-2: radial-gradient(46vw 52vh at 104% 108%, rgba(255, 99, 56, 0.13), transparent 70%);
+  --light-3: radial-gradient(70vw 38vh at 50% -14%, rgba(255, 150, 110, 0.05), transparent 70%);
+  --grain-opacity: 0.035;
+
+  /* Legacy aliases kept so inline/legacy rules keep resolving. */
+  --surface-high: var(--surface-2);
+  --line-soft: var(--line);
+  --accent: var(--ember);
+  --on-accent: var(--on-ember);
+  --accent-soft: var(--ember-wash);
+  --link: var(--ember-hi);
+  --shadow: var(--shadow-3);
+
+  font-size: calc(16px * var(--text-scale));
+}
+
+/* --- Larger monitors: scale the whole rem system instead of stranding space ---- */
+@media (min-width: 1760px) {
+  :root {
+    --nav-w: 256px;
+    --main-w: 800px;
+    --orbit-w: 344px;
+  }
+}
+@media (min-width: 2200px) {
+  :root {
+    font-size: calc(18px * var(--text-scale));
+  }
+}
+
+/* --- Light: warm paper + smoked glass, not an inverted dark ------------------ */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ember-text: #b8381a; /* AA on paper */
+  --ember-wash: rgba(214, 74, 38, 0.1);
+  --ember-wash-strong: rgba(214, 74, 38, 0.18);
+  --edge-lit: rgba(214, 74, 38, 0.3);
+  --bg: #f3f0ea;
+  --bg-elevated: #f8f5ef;
+  --surface: #fbf9f5;
+  --surface-2: #ece8e0;
+  --e2: rgba(252, 250, 246, 0.72);
+  --e3: rgba(255, 253, 249, 0.88);
+  --e4: #fffdf9;
+  --e2-solid: #f8f5ef;
+  --e3-solid: #fffdf9;
+  --glass-sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0) 40%);
+  --shadow-2: 0 14px 40px rgba(60, 40, 20, 0.1);
+  --shadow-3: 0 18px 50px rgba(60, 40, 20, 0.16), 0 2px 8px rgba(60, 40, 20, 0.08);
+  --shadow-4: 0 30px 80px rgba(60, 40, 20, 0.22);
+  --scrim: rgba(40, 30, 20, 0.45);
+  --text: #1c1a18;
+  --text-2: #55524d;
+  --text-3: #8a857d;
+  --muted: #6b675f;
+  --line: rgba(40, 30, 20, 0.11);
+  --line-strong: rgba(40, 30, 20, 0.22);
+  --hover: rgba(40, 30, 20, 0.05);
+  --press: rgba(40, 30, 20, 0.09);
+  --success: #1f7a47;
+  --danger: #b3261e;
+  --warning: #8a5a00;
+  --light-1: radial-gradient(60vw 60vh at -8% var(--nav-glow-y), rgba(255, 120, 70, 0.2), transparent 70%);
+  --light-2: radial-gradient(46vw 52vh at 104% 108%, rgba(255, 120, 70, 0.14), transparent 70%);
+  --light-3: radial-gradient(70vw 38vh at 50% -14%, rgba(255, 255, 255, 0.7), transparent 70%);
+  --grain-opacity: 0.05;
+}
+
+/* --- OLED: true black, less light, hairlines do the separating ---------------- */
+:root[data-theme="oled"] {
+  --bg: #000;
+  --bg-elevated: #070707;
+  --surface: #0d0d0e;
+  --surface-2: #151516;
+  --e2: rgba(14, 14, 15, 0.74);
+  --e3: rgba(22, 22, 24, 0.86);
+  --e4: #0f0f10;
+  --e2-solid: #0a0a0b;
+  --e3-solid: #121213;
+  --line: rgba(255, 255, 255, 0.09);
+  --light-1: radial-gradient(50vw 50vh at -8% var(--nav-glow-y), rgba(255, 99, 56, 0.1), transparent 70%);
+  --light-2: radial-gradient(40vw 44vh at 104% 108%, rgba(255, 99, 56, 0.07), transparent 70%);
+  --light-3: none;
+  --grain-opacity: 0;
+}
+
+/* --- Density ------------------------------------------------------------------ */
+:root[data-density="compact"] {
+  --fs-note: 0.96875rem; /* 15.5 */
+  --lh-note: 1.5;
+  --note-pad-y: 0.75rem;
+  --note-gap: 0.625rem;
+}
+
+/* --- Transparency / effects: solid fallbacks. Never rely on blur for legibility. - */
+:root[data-effects="reduced"],
+:root[data-transparency="reduced"] {
+  --glass-blur: 0px;
+  --e2: var(--e2-solid);
+  --e3: var(--e3-solid);
+  --glass-sheen: none;
+  --grain-opacity: 0;
+  --light-3: none;
+}
+:root[data-effects="reduced"] {
+  --light-1: none;
+  --light-2: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-blur: 0px;
+    --e2: var(--e2-solid);
+    --e3: var(--e3-solid);
+    --glass-sheen: none;
+    --grain-opacity: 0;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --e2: var(--e2-solid);
+    --e3: var(--e3-solid);
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--text-2);
+    --line: var(--line-strong);
+    --e2: var(--e2-solid);
+    --e3: var(--e3-solid);
+    --glass-blur: 0px;
+  }
+}
+
+/* --- Motion preferences ---------------------------------------------------------- */
+:root[data-motion="reduced"] {
+  --dur-now: 0ms;
+  --dur-fast: 0ms;
+  --dur-menu: 0ms;
+  --dur-layout: 0ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-now: 0ms;
+    --dur-fast: 0ms;
+    --dur-menu: 0ms;
+    --dur-layout: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
