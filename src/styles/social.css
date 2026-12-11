@@ -264,3 +264,46 @@ div.community-cover.community-cover-empty {
   gap: 6px;
   margin-top: 8px;
 }
+
+/* Article rows: the whole row opens; the button stays as the keyboard/AT target. */
+.social-card {
+  position: relative;
+  cursor: pointer;
+}
+.social-card:hover {
+  background: linear-gradient(90deg, transparent, var(--hover) 12%, var(--hover) 88%, transparent);
+}
+.social-card .message-controls {
+  margin: 6px 0 0 -8px;
+}
+.social-card .message-controls button {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--ember-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.social-card .message-controls button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.social-card .message-controls button:focus-visible {
+  outline: none;
+}
+.social-card:has(.message-controls button:focus-visible) {
+  outline: 2px solid var(--ember-hi);
+  outline-offset: -2px;
+  border-radius: var(--r-md);
+}
+.social-byline {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.social-byline time::before {
+  content: "";
+}

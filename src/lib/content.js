@@ -40,7 +40,7 @@ export function renderMedia(url, type = "image/png", alt = "Immagine della nota"
   if (/^image\/(png|jpeg|gif|webp|avif)$/.test(type)) {
     const ratio = ratioOf(dim);
     // Reserve the frame before the bytes arrive so the feed never jumps.
-    return `<button type="button" class="media-frame" data-lightbox ${ratio ? `style="--ar:${ratio.toFixed(4)}"` : ""} aria-label="${escapeHtml(alt)} · Ingrandisci"><img class="note-media" data-avatar-src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="media-fallback">Immagine non disponibile</span></button>`;
+    return `<button type="button" class="media-frame" data-lightbox ${ratio ? `data-ar="${ratio.toFixed(4)}"` : ""} aria-label="${escapeHtml(alt)} · Ingrandisci"><img class="note-media" data-avatar-src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="media-fallback">Immagine non disponibile</span></button>`;
   }
   if (/^video\/(mp4|webm)$/.test(type)) return `<video class="note-media" src="${escapeHtml(safe)}" controls preload="none" playsinline referrerpolicy="no-referrer"></video>`;
   if (/^audio\/(mpeg|ogg|webm|wav)$/.test(type)) return `<audio class="note-media" src="${escapeHtml(safe)}" controls preload="none"></audio>`;
