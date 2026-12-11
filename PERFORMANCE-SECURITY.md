@@ -25,7 +25,7 @@ Il tempo di blocco diminuisce di circa il 99,4% in questo carico sintetico. La s
 - Verifica e consegna WebSocket distribuite in intervalli di circa 6 ms che cedono il controllo al browser e preservano l’ordine di EVENT, EOSE e OK.
 - Persistenza profili e aggiornamenti del grafo di fiducia raggruppati. Le liste già ammesse al grafo non vengono riverificate a ogni contatto ricevuto.
 - Recupero cancellazioni in gruppi stabili: una nuova nota non riapre tutti i gruppi esistenti.
-- Ubuntu Sans variabile convertito localmente in WOFF2 con fontTools 4.61.1 e Brotli 1.2.1: circa 562 KiB complessivi, rispetto a circa 1,8 MiB dei TTF. Originali e licenza restano nel repository.
+- Geist e Space Grotesk (OFL-1.1) variabili, già in WOFF2 e suddivisi per `unicode-range`: circa 132 KiB complessivi, rispetto a circa 572 KiB di Ubuntu Sans nella versione precedente. Un browser scarica solo i sottoinsiemi che la pagina usa davvero (il latino basta per l’italiano e l’inglese). Licenze in `public/fonts/LICENSE.txt`.
 - Ridotti blur e ombre ripetuti sulle schede. Animazioni locali e rispetto del movimento ridotto conservati.
 
 ## Leggibilità e conversazioni

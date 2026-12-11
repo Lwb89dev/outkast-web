@@ -544,10 +544,11 @@ function render() {
   }
   if (selected === "relays") {
     content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">THE NETWORK</span><h2>Relay</h2></div></div><div class="empty">Scegli dove leggere e pubblicare. Le connessioni che aggiungi qui vengono salvate in questo browser.</div><form id="relay-form"><input id="relay-input" placeholder="wss://relay.example" required><button>Aggiungi</button></form><div id="relay-list"></div>`;
+    const connected = [...pool.listConnectionStatus()].filter(([, up]) => up).map(([url]) => url.replace(/\/$/, ""));
     document.querySelector("#relay-list").innerHTML = relays
       .map(
         (url, i) =>
-          `<p>${escape(url)} <button data-remove-relay="${i}">Rimuovi</button></p>`,
+          `<div class="relay-row"><span class="relay-dot" data-online="${connected.includes(url.replace(/\/$/, ""))}" role="img" aria-label="${connected.includes(url.replace(/\/$/, "")) ? "Online" : "Non connesso"}"></span><span class="relay-url" data-user-content>${escape(url)}</span><button type="button" data-remove-relay="${i}" aria-label="Rimuovi ${escape(url)}">Rimuovi</button></div>`,
       )
       .join("");
     document.querySelector("#relay-form").onsubmit = (e) => {

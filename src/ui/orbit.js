@@ -115,7 +115,12 @@ export function createOrbit({
         s.append(ul);
         out.push(s);
       }
-      const people = activePeople();
+      // A row without a name yet would read "Utente Nostr": ask for the profile and show the row once known.
+      const people = activePeople().filter(([key]) => {
+        if (getProfile(key)) return true;
+        requestProfile(key);
+        return false;
+      });
       if (people.length) {
         const s = section("Voci attive");
         const ul = el("ul", "orbit-list");

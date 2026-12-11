@@ -69,6 +69,49 @@
 .settings-form select {
   width: 100%;
 }
+#relay-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: 18px;
+}
+.relay-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 4px 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.relay-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: var(--fs-sm);
+}
+.relay-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.relay-dot[data-online="true"] {
+  background: var(--success);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 18%, transparent);
+}
+.relay-row button {
+  min-height: 36px;
+  padding-inline: 12px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+}
+.relay-row button:hover {
+  color: var(--danger);
+}
 #relay-form {
   display: flex;
   flex-wrap: wrap;

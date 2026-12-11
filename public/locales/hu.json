@@ -661,6 +661,7 @@
   "Rimuovi dai salvati": "Távolítsa el a megmentett",
   "Rimuovi dalle ricerche recenti": "Remove from recent searches",
   "Rimuovi feed": "Remove feed",
+  "Rimuovi {4}": "Remove {4}",
   "Riporta aspetto del testo, filtri, zap, feed salvati e badge ai valori iniziali. Non tocca identità, relay o liste.": "Resets text appearance, filters, zaps, saved feeds and badge to their defaults. It does not touch your identity, relays or lists.",
   "Ripristina": "Restore",
   "Ripristina le preferenze": "Restore preferences",
