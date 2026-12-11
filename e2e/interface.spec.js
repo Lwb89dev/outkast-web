@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { isolatedClient } from "./helpers/client.js";
+import { isolatedClient, goTo } from "./helpers/client.js";
 
 async function noOverflow(page) {
   expect(
@@ -67,7 +67,6 @@ test("desktop: readable controls, navigation, composer and remote signer", async
   for (const view of [
     "discover",
     "articles",
-    "polls",
     "communities",
     "bookmarks",
     "notifications",
@@ -77,15 +76,14 @@ test("desktop: readable controls, navigation, composer and remote signer", async
     "relays",
     "global",
   ]) {
-    await page.locator(`.nav[data-view="${view}"]`).click();
+    await goTo(page, view);
     await noOverflow(page);
     await accessible(page);
-    await expect(page.locator(`.nav[data-view="${view}"]`)).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expect(
+      page.locator(`.sidebar .nav[data-view="${view}"]`),
+    ).toHaveAttribute("aria-current", "page");
   }
-  await page.locator('.nav[data-view="settings"]').click();
+  await goTo(page, "settings");
   await screenshot(page, "artifacts/ui-settings.png");
   await accessible(page);
   await page.locator(".theme-toggle").first().click();
@@ -147,7 +145,9 @@ test("reduced motion disables JavaScript animations and keyboard reaches navigat
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await isolatedClient(page);
-  await page.locator('.nav[data-view="articles"]').focus();
+  await page.locator(".rail-more > summary").focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(page.locator("#page-title")).toHaveText("Articoli");
   const route = page.url();
@@ -168,7 +168,6 @@ test("all sections fit narrow phones, tablets and smaller desktop windows", asyn
   for (const view of [
     "discover",
     "articles",
-    "polls",
     "communities",
     "bookmarks",
     "notifications",
@@ -185,17 +184,13 @@ test("all sections fit narrow phones, tablets and smaller desktop windows", asyn
   await accessible(page);
   for (const width of [768, 1024, 1200]) {
     await page.setViewportSize({ width, height: 800 });
-    if (width <= 850) {
-      await page.locator("#open-orbit").click();
-      await page.locator('#orbit-dialog [data-go="settings"]').click();
-    } else await page.locator('.nav[data-view="settings"]').click();
+    await goTo(page, "settings");
     await noOverflow(page);
     if (width === 1024)
       await expect(page.locator(".sidebar .theme-toggle")).toBeVisible();
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator("#open-orbit").click();
-  await page.locator('#orbit-dialog [data-go="articles"]').click();
+  await goTo(page, "articles");
   // Regression: controls must remain clickable after modal navigation and reflow.
   await page
     .getByRole("button", { name: "Crea articolo", exact: true })
@@ -228,7 +223,10 @@ test("avatars, follower graph, hover actions, WoT and blocking stay usable", asy
   await accessible(page);
   await screenshot(page, "artifacts/ui-profile-hover.png", false);
   await page.locator('[data-person-action="dm"]').click();
-  await expect(page.locator("#chat-peer")).toHaveValue(/^npub1/);
+  // The conversation opens on the person, shown by name: raw public keys are never displayed.
+  await expect(page.locator("#messages-app")).toBeVisible();
+  await expect(page.locator("#messages-app .chat-stage")).toContainText("Marco");
+  await expect(page.locator("#messages-app")).not.toContainText("npub1");
   await page.locator('.nav[data-view="me"]').click();
   await expect(page.locator("#follower-count")).toHaveText("1+");
   await expect(page.locator("#following-count")).toHaveText("1");
@@ -239,7 +237,8 @@ test("avatars, follower graph, hover actions, WoT and blocking stay usable", asy
   await page.locator(`[data-avatar-key="${authors[1]}"]`).hover();
   await page.locator('[data-person-action="block"]').click();
   await expect(page.locator("#feed .note")).toHaveCount(0);
-  await page.locator('.nav[data-view="settings"]').click();
+  await goTo(page, "settings");
+  await page.locator("#settings-tab-filters").click();
   await expect(page.locator("#blocked-people")).toContainText("Marco");
   await page.locator("[data-unblock]").click();
   await expect(page.locator("#blocked-people")).toContainText(
@@ -271,7 +270,8 @@ test("real worker PoW publishes the exact note, supports cancel, and sounds can 
   expect(published.pubkey).toBe(pubkey);
   expect(published.tags.find((t) => t[0] === "nonce")[2]).toBe("8");
   expect(published.id.startsWith("00")).toBe(true);
-  await page.locator('.nav[data-view="settings"]').click();
+  await goTo(page, "settings");
+  await page.locator("#settings-tab-preferences").click();
   await page.locator("#settings-outgoing-pow").selectOption("20");
   await page.locator("#settings-sounds").uncheck();
   expect(
@@ -299,7 +299,7 @@ test("language changes are local, preserve user text and survive navigation and 
   page,
 }) => {
   await isolatedClient(page, { contacts: true });
-  await page.locator('.nav[data-view="settings"]').click();
+  await goTo(page, "settings");
   await page.locator("#language-choice").selectOption("de");
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
   await expect(page.locator("#page-title")).toHaveText("Einstellungen");
@@ -360,7 +360,7 @@ test("the installed offline shell includes worker and locale catalogs, with no p
   ).toBe(27);
   expect(
     paths.every((path) =>
-      /^\/(?:$|index\.html$|logo\.png$|manifest\.webmanifest$|assets\/|fonts\/|locales\/)/.test(
+      /^\/(?:$|index\.html$|logo\.png$|grain\.png$|manifest\.webmanifest$|assets\/|fonts\/|locales\/)/.test(
         path,
       ),
     ),

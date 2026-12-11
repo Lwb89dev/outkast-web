@@ -176,6 +176,8 @@ main {
 .rail-more nav {
   margin-top: 4px;
   padding-left: 8px;
+}
+.rail-more[open] nav {
   animation: menu-in var(--dur-menu) var(--ease);
 }
 .rail-more .nav {
@@ -524,6 +526,8 @@ main {
   width: min(360px, calc(100vw - 32px));
   padding: 18px;
   border-radius: var(--r-lg);
+}
+.feed-config[open] > .feed-config-panel {
   animation: menu-in var(--dur-menu) var(--ease);
 }
 .feed-config-panel h3 {

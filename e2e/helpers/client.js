@@ -292,3 +292,21 @@ export async function isolatedClient(page, options = {}) {
     threadNotes: threadNotes.map((e) => e.id),
   };
 }
+
+// Opens a destination the way a person would: the rail on wide screens (expanding "Altro" when the
+// item lives there) or the Orbit sheet on phones.
+export async function goTo(page, view) {
+  const rail = page.locator(`.sidebar .nav[data-view="${view}"]`);
+  if (await page.locator(".sidebar").isVisible()) {
+    if (!(await rail.isVisible())) await page.locator(".rail-more > summary").click();
+    await rail.click();
+    return;
+  }
+  const dock = page.locator(`.mobile-dock [data-go="${view}"]`);
+  if (await dock.isVisible()) return dock.click();
+  // Detail pages swap the Orbit trigger for a back arrow.
+  if (!(await page.locator("#open-orbit").isVisible()))
+    await page.locator("#header-back").click();
+  await page.locator("#open-orbit").click();
+  await page.locator(`#orbit-dialog [data-go="${view}"]`).click();
+}

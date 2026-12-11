@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { isolatedClient } from "./helpers/client.js";
+import { isolatedClient, goTo } from "./helpers/client.js";
 
 test("click and keyboard open a complete reply tree, including legacy branches", async ({
   page,
@@ -28,7 +28,7 @@ test("click and keyboard open a complete reply tree, including legacy branches",
     fullPage: true,
     animations: "disabled",
   });
-  await page.locator(".thread-back").click();
+  await page.locator("#header-back").click();
   await expect(page).not.toHaveURL(/thread/);
   await expect(page.locator(".thread-note")).toHaveCount(0);
   await page.locator(`[data-note-id="${id}"]`).focus();
@@ -67,49 +67,30 @@ test("click and keyboard open a complete reply tree, including legacy branches",
   expect(errors).toEqual([]);
 });
 
-test("avatars require consent and image redirects cannot leak requests", async ({
+test("profile pictures load by default and the Privacy setting switches them off", async ({
   page,
 }) => {
   const { requests, errors } = await isolatedClient(page, {
     avatars: true,
     privateAvatars: true,
   });
-  await expect(page.locator("[data-avatar-image]")).toHaveCount(0);
-  expect(requests).toEqual([]);
-  await page.locator("[data-avatar-key]").first().hover();
-  await page
-    .getByRole("button", { name: "Carica immagine del profilo", exact: true })
-    .click();
-  await expect
-    .poll(
-      () =>
-        requests.filter((url) => url.startsWith("https://avatars.example/"))
-          .length,
-    )
-    .toBeGreaterThan(0);
-  await expect(page.locator("[data-avatar-image]").first()).toHaveAttribute(
-    "src",
-    /^blob:/,
-  );
-  await page.mouse.move(0, 0);
-  await page.locator('.nav[data-view="settings"]').click();
-  await page.locator("#privacy-avatars").check();
-  await page.route(/^https:\/\/avatars\.example\//, (route) =>
-    route.fulfill({
-      status: 302,
-      headers: {
-        location: "https://redirect-target.example/tracker",
-        "Access-Control-Allow-Origin": "*",
-      },
-    }),
-  );
+  // No "load picture" button: pictures simply appear, from public HTTPS hosts only.
+  await expect(page.locator("[data-avatar-image]").first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Carica immagine del profilo" }),
+  ).toHaveCount(0);
+  expect(
+    requests.some((url) => url.startsWith("https://avatars.example/")),
+  ).toBe(true);
+  await goTo(page, "settings");
+  await page.locator("#settings-tab-privacy").click();
+  await expect(page.locator("#privacy-avatars")).toBeChecked();
+  await page.locator("#privacy-avatars").uncheck();
+  const before = requests.length;
   await page.locator('.nav[data-view="global"]').click();
-  await expect
-    .poll(() => page.locator("[data-avatar-image][hidden]").count())
-    .toBeGreaterThan(0);
-  expect(requests.some((url) => url.includes("redirect-target.example"))).toBe(
-    false,
-  );
+  await expect(page.locator("[data-avatar-image]")).toHaveCount(0);
+  await expect(page.locator("[data-avatar-key]").first()).toBeVisible();
+  expect(requests.length).toBe(before);
   expect(errors).toEqual([]);
 });
 
@@ -125,7 +106,7 @@ test("oversized relay frames disconnect safely while local navigation still work
       ),
     )
     .toBeGreaterThan(0);
-  await page.locator('.nav[data-view="settings"]').click();
+  await goTo(page, "settings");
   await expect(page.locator("#page-title")).toHaveText("Impostazioni");
   expect(errors).toEqual([]);
 });

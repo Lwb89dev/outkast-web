@@ -537,6 +537,8 @@ audio.note-media {
   backdrop-filter: blur(var(--glass-blur)) saturate(1.3);
   border: 1px solid var(--edge-lit);
   box-shadow: var(--shadow-3);
+}
+details[open] > .note-menu {
   animation: menu-in var(--dur-menu) var(--ease);
 }
 .note-menu > button {
@@ -1015,6 +1017,8 @@ audio.note-media {
     border-radius: 26px 26px 0 0;
     border-bottom: 0;
     background: var(--e4);
+  }
+  .note-more[open] > .note-menu {
     animation: sheet-in-up var(--dur-layout) var(--ease);
   }
   .note-menu::before {
