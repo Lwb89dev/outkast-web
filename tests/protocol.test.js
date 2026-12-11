@@ -170,15 +170,54 @@ test("NWC correlates and decrypts wallet confirmation without spending funds", a
   assert.equal(client.connected, false);
 });
 
-test("note links escape HTML and do not load remote media automatically", async () => {
+test("note text escapes HTML and remote media goes through the validated lazy loader", async () => {
   const { renderText } = await import("../src/lib/content.js");
   const output = renderText(
     "<script>alert(1)</script> https://example.org/a.png",
   );
   assert.ok(!output.includes("<script>"));
   assert.ok(output.includes("&lt;script&gt;"));
-  assert.ok(!output.includes("<img"));
-  assert.ok(output.includes("data-media="));
+  // Media renders automatically (no "load media" step) but never issues a request at render time:
+  // the src is assigned later by the viewport-aware loader, without a referrer.
+  assert.ok(output.includes('class="media-frame"'));
+  assert.match(output, /<img class="note-media" data-avatar-src="https:\/\/example\.org\/a\.png"/);
+  assert.ok(!/<img[^>]*\ssrc=/.test(output));
+  assert.ok(output.includes('referrerpolicy="no-referrer"'));
+  assert.ok(!output.includes("data-media="));
+  // Hosts that are not on the public network are never rendered as media.
+  const local = renderText("http://127.0.0.1/a.png https://192.168.1.4/b.png https://localhost/c.png");
+  assert.ok(!local.includes("<img"));
+});
+
+test("several images become one gallery; sizes from imeta reserve space; videos stay opt-in", async () => {
+  const { renderText } = await import("../src/lib/content.js");
+  const gallery = renderText("a https://example.org/1.png https://example.org/2.jpg https://example.org/3.webp");
+  assert.match(gallery, /class="note-gallery" data-n="3"/);
+  assert.equal(gallery.match(/class="media-frame"/g).length, 3);
+  const sized = renderText("https://example.org/x.png", {
+    event: { tags: [["imeta", "url https://example.org/x.png", "m image/png", "dim 1200x800"]] },
+  });
+  assert.match(sized, /--ar:1\.5000/);
+  const video = renderText("https://example.org/v.mp4");
+  assert.match(video, /<video class="note-media"[^>]*preload="none"/);
+  assert.ok(!/\sautoplay/.test(video));
+});
+
+test("quoted notes become cards only when the note is already known", async () => {
+  const { renderText, configureContent } = await import("../src/lib/content.js");
+  const { nip19 } = await import("nostr-tools");
+  const id = "ab".repeat(32), author = "cd".repeat(32);
+  const reference = "nostr:" + nip19.neventEncode({ id });
+  const asked = [];
+  configureContent({ getProfile: () => ({ name: "Quoted <b>" }), requestProfile() {}, getEvent: () => null, requestEvent: (value) => asked.push(value) });
+  assert.ok(!renderText("see " + reference).includes("quote-card"));
+  assert.deepEqual(asked, [id]);
+  configureContent({ getProfile: () => ({ name: "Quoted <b>" }), requestProfile() {}, requestEvent() {},
+    getEvent: () => ({ id, kind: 1, pubkey: author, content: "hello <i>world</i> https://x.example/y" }) });
+  const card = renderText("see " + reference);
+  assert.match(card, /class="quote-card"/);
+  assert.ok(!card.includes("<i>") && !card.includes("<b>"), "quoted text and names are escaped");
+  assert.ok(!card.includes("https://x.example"), "links are stripped from excerpts");
 });
 
 test("public list merge preserves private ciphertext and unknown tags", async () => {
