@@ -3,7 +3,7 @@
 // locally, relays are an in-page mock and the signer is a local stub. No network is used.
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
-import { finalizeEvent, getPublicKey, nip19 } from "nostr-tools";
+import { finalizeEvent, getPublicKey, nip19, nip44, nip59 } from "nostr-tools";
 
 export const FIXED_NOW = Date.UTC(2026, 11, 11, 20, 0, 0); // 2026-12-11T20:00:00Z
 const NOW = FIXED_NOW / 1000;
@@ -155,9 +155,33 @@ export function buildFixture() {
   repost("abh3po", n.abh3po, NOW - 30);
   for (const who of ["nadia", "sofia", "contra"]) react(who, n.photo, NOW - 20);
 
+  // Notifications for the signed-in persona: reactions, a reply, a repost and a mention.
+  for (const [who, at] of [["sofia", 70], ["contra", 64], ["marco", 58], ["giulia", 41]]) react(who, n.mine, NOW - at * min);
+  repost("giulia", n.mine, NOW - 33 * min);
+  add("contra", 1, NOW - 27 * min, "Funziona anche da qui. Bel lavoro sul relay.", [["e", n.mine.id, "", "root"], ["e", n.mine.id, "", "reply"], ["p", pub.nadia]]);
+  add("pixelmonk", 1, NOW - 12 * min, "nostr:" + nip19.npubEncode(pub.nadia) + " grazie per il consiglio sulla luce, l'ho provato ieri.", [["p", pub.nadia]]);
+
+  add("nadia", 10050, NOW - 4000, "", [["relay", "wss://relay.damus.io"]]);
+  // Private conversations (NIP-17 gift wraps) addressed to / copied for the signed-in persona.
+  const dm = (from, to, text, at) => {
+    // One rumor (p = the real recipient), wrapped for the recipient and, when we sent it, a copy for us.
+    const rumor = nip59.createRumor({ kind: 14, created_at: at, tags: [["p", pub[to]]], content: text }, keys[from]);
+    for (const target of new Set([pub[to], pub[from]]))
+      if (target === pub.nadia) events.push(nip59.createWrap(nip59.createSeal(rumor, keys[from], target), target));
+  };
+  dm("marco", "nadia", "Ciao Nadia! Hai letto il pezzo di Sofia sulle chiavi?", NOW - 190 * min);
+  dm("nadia", "marco", "Sì, bellissimo. La parte sui relay come postini è perfetta.", NOW - 186 * min);
+  dm("marco", "nadia", "Domani ti passo la bozza della newsletter, mi dai un parere?", NOW - 22 * min);
+  dm("giulia", "nadia", "Ti ho mandato le note della riunione. Dimmi se manca qualcosa 🙏", NOW - 9 * min);
+  dm("ottavia", "nadia", "Ospite per la puntata di giovedì? Ti scrivo i dettagli appena li ho.", NOW - 4 * 3600);
+
   // Articles
-  add("sofia", 30023, NOW - 5 * 3600, "# Un altro modo di stare in rete\n\nUna conversazione alla volta. Questo è il primo capitolo di un lungo ragionamento sulla qualità dell'attenzione.\n\n## Perché i client contano\n\nLa differenza tra un protocollo e un luogo la fa l'interfaccia.", [["d", "stare-in-rete"], ["title", "Un altro modo di stare in rete"], ["summary", "Perché i client contano quanto il protocollo, e come si progetta un luogo e non un pannello."], ["published_at", String(NOW - 5 * 3600)]]);
+  add("sofia", 30023, NOW - 5 * 3600, "# Un altro modo di stare in rete\n\nUna conversazione alla volta. Questo è il primo capitolo di un lungo ragionamento sulla qualità dell'attenzione.\n\n## Perché i client contano\n\nLa differenza tra un protocollo e un luogo la fa l'interfaccia.", [["d", "stare-in-rete"], ["title", "Un altro modo di stare in rete"], ["image", m("cover-a.png")], ["summary", "Perché i client contano quanto il protocollo, e come si progetta un luogo e non un pannello."], ["published_at", String(NOW - 5 * 3600)]]);
   add("contra", 30023, NOW - 9 * 3600, "# Relay: piccole cose, grandi conseguenze\n\nNote dal campo.", [["d", "relay-piccoli"], ["title", "Relay: piccole cose, grandi conseguenze"], ["summary", "Appunti operativi su chi gestisce un relay indipendente."]]);
+  // Communities (NIP-72): cover, name, description, moderators.
+  add("contra", 34550, NOW - 20 * 3600, "", [["d", "relay-gestori"], ["name", "Relay gestori"], ["description", "Chi tiene in piedi relay indipendenti: backup, costi, moderazione senza dittatori e qualche battuta sul lunedì mattina."], ["image", m("cover-b.png")], ["p", pub.contra, "", "moderator"]]);
+  add("pixelmonk", 34550, NOW - 30 * 3600, "", [["d", "pellicola"], ["name", "Pellicola & luce"], ["description", "Fotografia analogica, scansioni e silenzio."], ["image", m("cover-a.png")], ["p", pub.pixelmonk, "", "moderator"]]);
+  add("ottavia", 34550, NOW - 40 * 3600, "", [["d", "radio-libere"], ["name", "Radio libere"], ["p", pub.ottavia, "", "moderator"]]);
   return { events, keys, pub, notes: n, quoted, nadiaKey: keys.nadia };
 }
 
@@ -175,6 +199,10 @@ export async function richClient(page, { port, login = true, theme, clock = true
     return route.abort();
   });
   await page.exposeFunction("__visualSign", (event) => finalizeEvent(event, fixture.nadiaKey));
+  await page.exposeFunction("__visualNip44", (op, peer, text) => {
+    const conversationKey = nip44.getConversationKey(fixture.nadiaKey, peer);
+    return op === "encrypt" ? nip44.encrypt(text, conversationKey) : nip44.decrypt(text, conversationKey);
+  });
   await page.addInitScript(
     ({ events, pubkey, theme }) => {
       try {
@@ -184,7 +212,7 @@ export async function richClient(page, { port, login = true, theme, clock = true
       } catch {}
       const store = new Map(events.map((e) => [e.id, e]));
       const matches = (filter, event) => {
-        if (event.kind === 1 && event.tags.some((t) => t[0] === "e") && !filter["#e"] && !filter.ids) return false;
+        if (event.kind === 1 && event.tags.some((t) => t[0] === "e") && !filter["#e"] && !filter["#p"] && !filter.ids) return false;
         if (filter.kinds && !filter.kinds.includes(event.kind)) return false;
         if (filter.authors && !filter.authors.includes(event.pubkey)) return false;
         if (filter.ids && !filter.ids.includes(event.id)) return false;
@@ -230,7 +258,11 @@ export async function richClient(page, { port, login = true, theme, clock = true
         close() { this.subscriptions.clear(); this.readyState = 3; this.onclose?.({ code: 1000, reason: "", wasClean: true }); }
       }
       window.WebSocket = Socket;
-      window.nostr = { getPublicKey: async () => pubkey, signEvent: (event) => window.__visualSign(event) };
+      window.nostr = {
+        getPublicKey: async () => pubkey,
+        signEvent: (event) => window.__visualSign(event),
+        nip44: { encrypt: (peer, text) => window.__visualNip44("encrypt", peer, text), decrypt: (peer, text) => window.__visualNip44("decrypt", peer, text) },
+      };
     },
     { events: fixture.events, pubkey: fixture.pub.nadia, theme },
   );

@@ -1,7 +1,9 @@
 import "../ui/appearance.js";
 import { timeMarkup, startTimeUpdates } from "../ui/time.js";
 import { createOrbit } from "../ui/orbit.js";
+import { appearanceSection, filtersSection, preferencesSection, privacySection, consoleSection, mediaSection } from "../ui/settings-sections.js";
 import { initLightbox } from "../ui/lightbox.js";
+import { createPalette } from "../ui/palette.js";
 import { pollCard, createFeedPolls } from "../ui/poll-card.js";
 import { compileSearch } from "../services/advanced-search.js";
 import { mountSearchControls } from "../ui/search-controls.js";
@@ -45,7 +47,7 @@ import { mineEventLocally } from "../services/mining.js";
 import { updateFeed } from "../ui/feed.js";
 import { guardedWebSocket } from "../services/guarded-socket.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
-import { renderShell, noteActions, noteMenu } from "../ui/shell.js";
+import { renderShell, noteActions, noteMenu, destinations } from "../ui/shell.js";
 import { createInterface } from "../ui/interface.js";
 import { icon, labelButton } from "../ui/icons.js";
 import { createPublisher } from "../services/publisher.js";
@@ -353,7 +355,7 @@ content.addEventListener("keydown", (event) => {
   openThread(event.target.dataset.noteId);
 });
 const notificationsPage = createNotificationsPage({ container: content, getIdentity: () => pubkey, getItems: notificationItems,
-  getProfile: (key) => profiles.get(key), getTarget: notificationTarget, getZap: (id) => zapValidator.valid.get(id),
+  getProfile: (key) => profiles.get(key), getTarget: notificationTarget, getZap: (id) => zapValidator.valid.get(id), getNote: (id) => store.get(id),
   isRead: (id) => notificationState.isRead(id), markRead: (items) => notificationState.mark(items), onChange: updateBadges,
   onProfile: openProfile, onOpen: (target) => { if (target) target.page === "thread" ? openEvent(target.id) : openSocial(target.page, target.id); },
   more: () => notificationPager?.more(), onError: message,
@@ -401,6 +403,19 @@ const orbit = createOrbit({
   }),
   onSearch: openSearch,
   onProfile: openProfile,
+});
+const palette = createPalette({
+  getProfiles: () => profiles,
+  getNotes: () => notes,
+  getFollows: () => follows,
+  pages: destinations.map(([id, iconName, label]) => [id, iconName, label]),
+  isHidden: (n) => muted.has(n.pubkey) || blocked.has(n.pubkey) || removed.has(n.id) || hiddenByPreferences(n),
+  onPage: (id) => document.querySelector(`.nav[data-view="${id}"]`)?.click(),
+  onProfile: (key) => openProfile(key),
+  onThread: (id) => openEvent(id),
+  onSearch: (query) => openSearch(query),
+  onArticle: (value, article) => openSocial(article ? "article" : "community", value),
+  resolveName: (identifier) => profileDiscovery.resolve(identifier),
 });
 const thread = createThreadLoader({
   pool,
@@ -1365,10 +1380,11 @@ function profileChanged(key, profile) {
     renderExplore();
   else if (
     selected === "settings" &&
+    settingsTab === "account" &&
     pubkey === key &&
     !document.querySelector("#profile-form")?.dataset.dirty
   )
-    renderSettings();
+    paintSettings();
   else if (selected === "messages") messagesPage.refresh();
   else drawNotes();
 }
@@ -1394,10 +1410,10 @@ function renderExplore() {
   const p = profiles.get(profileKey) || {};
   content.innerHTML = `${
     isProfile
-      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p></div>`
+      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p></div>`
       : isThread || isBookmarks
         ? `<p class="search-help">${isBookmarks ? "I segnalibri sono salvati solo in questo browser." : "Risposte trovate sui relay configurati."}</p>`
-        : `<form id="search-form"><label>Tipo<select id="search-kind">${Object.entries(
+        : `<form id="search-form" role="search"><label><span class="sr-only">Tipo</span><select id="search-kind">${Object.entries(
             {
               all: "Tutti",
               notes: "Note",
@@ -1451,9 +1467,16 @@ function renderExplore() {
     document.querySelector("#copy-profile-key").onclick = async () => {
       try { await navigator.clipboard.writeText(nip19.npubEncode(profileKey)); message("Identità pubblica copiata."); } catch { message("Copia non disponibile in questo browser."); }
     };
-    document.querySelector("#profile-follow").onclick = () =>
-      toggleFollow(profileKey);
-    document.querySelector("#profile-zap").onclick = () => zap(profileKey);
+    // Someone else's profile has follow/zap; your own has "Modifica profilo", which opens Settings → Account.
+    const follow = document.querySelector("#profile-follow");
+    if (follow) follow.onclick = () => toggleFollow(profileKey);
+    const zapButton = document.querySelector("#profile-zap");
+    if (zapButton) zapButton.onclick = () => zap(profileKey);
+    const edit = document.querySelector("#profile-edit");
+    if (edit) edit.onclick = () => {
+      settingsTab = "account";
+      document.querySelector('.nav[data-view="settings"]')?.click();
+    };
     document.querySelector("#profile-follows").onclick = () =>
       showConnections(profileKey, "following");
     document.querySelector("#profile-followers").onclick = () =>
@@ -1544,7 +1567,7 @@ function renderExplore() {
         });
       } catch(error) { message(error.message); return; }
       if (token !== searchGeneration || selected !== "discover") return;
-      searchTerm = q; searchPlan = plan;
+      searchTerm = q; searchPlan = plan; palette.remember(q);
       searchSub?.close(); searchPager?.reset(); searchResults.clear(); searchCandidateIds.clear();
       const receive = (event) => {
         if (token !== searchGeneration) return;
@@ -1610,61 +1633,140 @@ function openProfile(key, hints = []) {
   render();
 }
 
+let settingsTab = "appearance";
+const SETTINGS_TABS = [
+  ["appearance", "Aspetto"],
+  ["filters", "Filtri"],
+  ["preferences", "Preferenze"],
+  ["media", "Relay e media"],
+  ["privacy", "Privacy"],
+  ["account", "Account"],
+  ["console", "Console"],
+];
 function renderSettings() {
-  const profile = profiles.get(pubkey) || {};
-  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">YOUR ACCOUNT</span><h2>Impostazioni</h2></div></div>${pubkey ? `<div class="panel"><h3>Il tuo profilo</h3><p>Le modifiche vengono pubblicate sui relay con la tua estensione Nostr.</p><form id="profile-form" class="settings-form">${PROFILE_FIELDS.map(([key, label]) => `<label>${label}${key === "about" ? `<textarea name="${key}">${escape(typeof profile[key] === "string" ? profile[key] : "")}</textarea>` : `<input name="${key}" value="${escape(typeof profile[key] === "string" ? profile[key] : "")}">`}</label>`).join("")}<button>Salva profilo</button></form></div>` : '<div class="empty">Connetti la tua identità per modificare il profilo.</div>'}<div class="feed-head"><h2>Autori nascosti</h2></div><p class="search-help">Questa lista è salvata solo in questo browser.</p><div class="message-controls"><button id="import-mutes">Importa silenziati pubblici</button><button id="publish-mutes">Aggiungi alla lista pubblica Nostr</button><button id="manage-mutes">Gestisci pubblici e privati</button></div><p class="search-help">La pubblicazione rende visibili gli autori silenziati. Gli elementi privati delle liste esistenti vengono conservati.</p><div id="muted-list">${[...muted].map((key) => `<div class="muted-entry"><span>${escape(profileName(key, profiles.get(key)))}</span><button data-unmute="${key}">Mostra</button></div>`).join("") || '<div class="empty">Nessun autore nascosto.</div>'}</div>`;
-  document.querySelector("#manage-mutes").onclick = () =>
-    manageList(10000, "p");
-  document.querySelector("#import-mutes").onclick = () =>
-    syncList(10000, "p", muted, false);
-  document.querySelector("#publish-mutes").onclick = () =>
-    syncList(10000, "p", muted, true);
-  document.querySelectorAll("[data-unmute]").forEach(
+  content.innerHTML = `<div class="feed-mode-tabs settings-tabs" role="tablist" aria-label="Impostazioni">${SETTINGS_TABS.map(([id, label]) => `<button type="button" role="tab" id="settings-tab-${id}" data-settings-tab="${id}" aria-selected="${id === settingsTab}" aria-controls="settings-panel" tabindex="${id === settingsTab ? 0 : -1}">${label}</button>`).join("")}</div><div id="settings-panel" role="tabpanel" tabindex="-1"></div>`;
+  const tabs = content.querySelector(".settings-tabs");
+  const select = (id, focus = false) => {
+    settingsTab = id;
+    tabs.querySelectorAll("[role=tab]").forEach((tab) => {
+      const on = tab.dataset.settingsTab === id;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      if (on && focus) tab.focus();
+    });
+    paintSettings();
+  };
+  tabs.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-settings-tab]");
+    if (tab) select(tab.dataset.settingsTab);
+  });
+  tabs.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const ids = SETTINGS_TABS.map(([id]) => id);
+    const at = ids.indexOf(settingsTab);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? ids.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + ids.length) % ids.length;
+    e.preventDefault();
+    select(ids[next], true);
+  });
+  content.querySelector("#settings-panel").addEventListener("settings-reset", () => paintSettings());
+  paintSettings();
+}
+function paintSettings() {
+  const host = content.querySelector("#settings-panel");
+  if (!host) return;
+  host.replaceChildren();
+  const deps = { message };
+  if (settingsTab === "appearance") host.append(appearanceSection(deps));
+  else if (settingsTab === "filters") {
+    host.append(filtersSection(deps));
+    mountMutedPeople(host);
+  } else if (settingsTab === "preferences") {
+    host.append(preferencesSection(deps));
+    mountExperienceSettings(host);
+  } else if (settingsTab === "media") host.append(mediaSection(deps));
+  else if (settingsTab === "privacy")
+    host.append(
+      privacySection({
+        ...deps,
+        privacy: { enabled: privacyEnabled, set: (name, on) => {
+          setPrivacy(name, on);
+          if (name === "zap-verification" && on) for (const event of store.events.values()) if (event.kind === 9735) validateZap(event);
+        } },
+        onClearProfiles: () => { try { localStorage.removeItem("outkast-public-profiles-v2"); } catch {} },
+      }),
+    );
+  else if (settingsTab === "account") mountAccountSettings(host);
+  else
+    host.append(
+      consoleSection({
+        ...deps,
+        diagnostics: () => ({ store, pool, profiles, notesCount: notes.size }),
+      }),
+    );
+}
+function mountMutedPeople(host) {
+  const owner = pubkey || "guest";
+  const section = document.createElement("section");
+  section.className = "panel settings-card";
+  section.innerHTML = `<h3>Autori nascosti</h3><p class="settings-hint">Silenziare nasconde i contenuti pubblici di un autore senza bloccare i suoi messaggi. La lista è salvata in questo browser.</p><div class="message-controls"><button id="import-mutes">Importa silenziati pubblici</button><button id="publish-mutes">Aggiungi alla lista pubblica Nostr</button><button id="manage-mutes">Gestisci pubblici e privati</button></div><p class="settings-hint">La pubblicazione rende visibili gli autori silenziati. Gli elementi privati delle liste esistenti vengono conservati.</p><div id="muted-list">${[...muted].map((key) => `<div class="muted-entry"><span data-user-content>${escape(profileName(key, profiles.get(key)))}</span><button data-unmute="${key}">Mostra</button></div>`).join("") || '<div class="empty">Nessun autore nascosto.</div>'}</div><h3>Persone bloccate</h3><p class="settings-hint">Il blocco è locale a questa identità: nasconde contenuti e impedisce i DM in questo client.</p><div id="blocked-people">${[...blocked].map((key) => `<p><span data-user-content>${escape(profileName(key, profiles.get(key)))}</span> <button type="button" data-unblock="${key}">Sblocca</button></p>`).join("") || '<p class="settings-hint">Nessuna persona bloccata.</p>'}</div>`;
+  host.append(section);
+  section.querySelector("#manage-mutes").onclick = () => manageList(10000, "p");
+  section.querySelector("#import-mutes").onclick = () => syncList(10000, "p", muted, false);
+  section.querySelector("#publish-mutes").onclick = () => syncList(10000, "p", muted, true);
+  section.querySelectorAll("[data-unmute]").forEach(
     (b) =>
       (b.onclick = () => {
         muted.delete(b.dataset.unmute);
         persistAccountList("muted", muted);
-        renderSettings();
+        paintSettings();
       }),
   );
-  mountExperienceSettings();
-  const form = document.querySelector("#profile-form");
-  const initial = form ? Object.fromEntries(new FormData(form)) : {};
+  section.querySelectorAll("[data-unblock]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        blocked.delete(b.dataset.unblock);
+        localStorage.setItem("outkast-blocked:" + owner, JSON.stringify([...blocked]));
+        paintSettings();
+      }),
+  );
+}
+function mountAccountSettings(host) {
+  const profile = profiles.get(pubkey) || {};
+  const section = document.createElement("section");
+  section.className = "panel settings-card";
+  section.innerHTML = pubkey
+    ? `<h3>Il tuo profilo</h3><p class="settings-hint">Le modifiche vengono pubblicate sui relay con la tua estensione Nostr. Compila solo ciò che vuoi mostrare: tutti i campi sono pubblici.</p><form id="profile-form" class="settings-form">${PROFILE_FIELDS.map(([key, label]) => `<label>${label}${key === "about" ? `<textarea name="${key}">${escape(typeof profile[key] === "string" ? profile[key] : "")}</textarea>` : `<input name="${key}" value="${escape(typeof profile[key] === "string" ? profile[key] : "")}">`}</label>`).join("")}<button>Salva profilo</button></form>`
+    : '<h3>Il tuo profilo</h3><div class="empty">Connetti la tua identità per modificare il profilo.</div>';
+  host.append(section);
+  const form = section.querySelector("#profile-form");
+  if (!form) return;
+  const initial = Object.fromEntries(new FormData(form));
   const edited = new Set();
-  if (form)
-    form.oninput = (e) => {
-      if (e.target.name) edited.add(e.target.name);
-      form.dataset.dirty = "true";
-    };
-  if (form)
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      const identity = pubkey;
-      let current;
-      try {
-        const found = await pool.querySync(relays, {
-          kinds: [0],
-          authors: [identity],
-          limit: 1,
-        });
-        current = found.sort((a, b) => b.created_at - a.created_at)[0];
-        current = current ? JSON.parse(current.content) : {};
-      } catch {
-        return message("Impossibile recuperare il profilo attuale.");
-      }
-      if (pubkey !== identity) return;
-      const fields = Object.fromEntries(new FormData(form));
-      const changed = Object.fromEntries(
-        Object.entries(fields).filter(
-          ([key, value]) => edited.has(key) || value !== initial[key],
-        ),
-      );
-      const updated = { ...current, ...changed };
-      if (await sendEvent(0, [], JSON.stringify(updated))) {
-        profiles.set(pubkey, cleanProfile(updated));
-        message("Profilo pubblicato su almeno un relay.");
-      }
-    };
+  form.oninput = (e) => {
+    if (e.target.name) edited.add(e.target.name);
+    form.dataset.dirty = "true";
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const identity = pubkey;
+    let current;
+    try {
+      const found = await pool.querySync(relays, { kinds: [0], authors: [identity], limit: 1 });
+      current = found.sort((a, b) => b.created_at - a.created_at)[0];
+      current = current ? JSON.parse(current.content) : {};
+    } catch {
+      return message("Impossibile recuperare il profilo attuale.");
+    }
+    if (pubkey !== identity) return;
+    const fields = Object.fromEntries(new FormData(form));
+    const changed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => edited.has(key) || value !== initial[key]));
+    const updated = { ...current, ...changed };
+    if (await sendEvent(0, [], JSON.stringify(updated))) {
+      profiles.set(pubkey, cleanProfile(updated));
+      delete form.dataset.dirty;
+      message("Profilo pubblicato su almeno un relay.");
+    }
+  };
 }
 
 function openThread(id) {
@@ -2779,19 +2881,11 @@ function drawTrustStatus() {
     ? "Costruzione della rete fidata…"
     : `${follows.size} seguiti · ${trust.graph.second.size} amici di amici · ${coverage.loaded}/${coverage.total} liste ricevute`;
 }
-function mountExperienceSettings() {
+function mountExperienceSettings(host) {
   const section = document.createElement("section");
-  section.className = "panel experience-settings";
-  section.innerHTML = `<h3>Privacy delle connessioni</h3><div class="settings-form"><p>Le immagini vengono caricate automaticamente. I server esterni vedono il tuo indirizzo IP; puoi disattivare le immagini dei profili qui.</p><label><input id="privacy-avatars" type="checkbox" ${privacyEnabled("avatars") ? "checked" : ""}>Carica automaticamente le immagini dei profili</label><label><input id="privacy-zaps" type="checkbox" ${privacyEnabled("zap-verification") ? "checked" : ""}>Verifica automaticamente gli zap contattando i provider Lightning</label><p>Puoi verificare le ricevute di una singola nota dal menu Altro. Gli zap non verificati non vengono conteggiati.</p></div><h3>La tua esperienza</h3><div class="settings-form">${languageControl()}<label><input id="settings-wot" type="checkbox" ${wotEnabled ? "checked" : ""}>Usa la rete fidata per filtrare Home e Tendenze</label><label>Conferme necessarie dagli amici<select id="settings-wot-min">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === wotMinimum ? "selected" : ""}>${n}</option>`).join("")}</select></label><p class="search-help">La rete fidata include te, i tuoi seguiti e le persone seguite dai tuoi amici. Non garantisce l’assenza di spam. Senza contatti, il filtro resta attivo e il feed può essere vuoto.</p><label>Proof of work minimo per autori sconosciuti<select id="settings-incoming-pow">${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === incomingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><label>Proof of work delle tue note<select id="settings-outgoing-pow" ${typeof Worker === "undefined" ? "disabled" : ""}>${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === outgoingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><p class="search-help">Il mining usa il dispositivo prima della firma, può consumare batteria e può essere annullato conservando la bozza.</p><label><input id="settings-sounds" type="checkbox" ${feedback.enabled ? "checked" : ""}>Suoni per like, zap e pubblicazione</label><label>Volume<input id="settings-volume" type="range" min="0" max="0.5" step="0.01" value="${feedback.volume}"></label></div><h3>Persone bloccate</h3><p class="search-help">Il blocco è locale a questa identità: nasconde contenuti e impedisce i DM in questo client. Il silenziamento nasconde i contenuti pubblici senza bloccare i DM.</p><div id="blocked-people">${[...blocked].map((key) => `<p><span data-user-content>${escape(profileName(key, profiles.get(key)))}</span> <button type="button" data-unblock="${key}">Sblocca</button></p>`).join("") || '<p class="search-help">Nessuna persona bloccata.</p>'}</div>`;
-  content.prepend(section);
-  section.querySelector("#privacy-avatars").onchange = (e) =>
-    setPrivacy("avatars", e.target.checked);
-  section.querySelector("#privacy-zaps").onchange = (e) => {
-    setPrivacy("zap-verification", e.target.checked);
-    if (e.target.checked)
-      for (const event of store.events.values())
-        if (event.kind === 9735) validateZap(event);
-  };
+  section.className = "panel settings-card experience-settings";
+  section.innerHTML = `<h3>La tua esperienza</h3><div class="settings-form"><label class="switch-row" for="settings-wot"><span class="switch-copy"><strong>Rete fidata</strong><small>Filtra Home e Tendenze con te, i tuoi seguiti e le persone seguite dai tuoi amici. Non garantisce l’assenza di spam; senza contatti il feed può essere vuoto.</small></span><input id="settings-wot" class="switch" type="checkbox" role="switch" ${wotEnabled ? "checked" : ""}></label><label>Conferme necessarie dagli amici<select id="settings-wot-min">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === wotMinimum ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Proof of work minimo per autori sconosciuti<select id="settings-incoming-pow">${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === incomingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><label>Proof of work delle tue note<select id="settings-outgoing-pow" ${typeof Worker === "undefined" ? "disabled" : ""}>${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === outgoingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><p class="settings-hint">Il mining usa il dispositivo prima della firma, può consumare batteria e può essere annullato conservando la bozza.</p><label class="switch-row" for="settings-sounds"><span class="switch-copy"><strong>Suoni</strong><small>Per like, zap e pubblicazione.</small></span><input id="settings-sounds" class="switch" type="checkbox" role="switch" ${feedback.enabled ? "checked" : ""}></label><label>Volume<input id="settings-volume" type="range" min="0" max="0.5" step="0.01" value="${feedback.volume}"></label></div>`;
+  host.append(section);
   const owner = pubkey || "guest";
   section.querySelector("#settings-wot").onchange = (e) => {
     wotEnabled = e.target.checked;
@@ -2800,11 +2894,7 @@ function mountExperienceSettings() {
   section.querySelector("#settings-wot-min").onchange = (e) => {
     wotMinimum = Number(e.target.value);
     localStorage.setItem("outkast-wot-min:" + owner, String(wotMinimum));
-    trust.start(
-      pubkey,
-      [...follows].filter((key) => !blocked.has(key)),
-      wotMinimum,
-    );
+    trust.start(pubkey, [...follows].filter((key) => !blocked.has(key)), wotMinimum);
   };
   section.querySelector("#settings-incoming-pow").onchange = (e) => {
     incomingPow = Number(e.target.value);
@@ -2821,17 +2911,6 @@ function mountExperienceSettings() {
     );
   section.querySelector("#settings-sounds").onchange = sound;
   section.querySelector("#settings-volume").oninput = sound;
-  section.querySelectorAll("[data-unblock]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        blocked.delete(b.dataset.unblock);
-        localStorage.setItem(
-          "outkast-blocked:" + owner,
-          JSON.stringify([...blocked]),
-        );
-        renderSettings();
-      }),
-  );
 }
 async function personAction(action, key) {
   if (key === pubkey && ["block", "mute", "follow"].includes(action))

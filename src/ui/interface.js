@@ -311,7 +311,7 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
     find("#content button, dialog:not(#orbit-dialog) button").forEach(
       (button) => {
         if (
-          button.closest(".note-actions, .note-menu, .feed-tabs, .chat-tabs, .conversation") ||
+          button.closest(".note-actions, .note-menu, .feed-tabs, .chat-tabs, .conversation, .choice-row, .settings-tabs, .feed-mode-tabs, .swatches, [role=tab], [role=radio]") ||
           button.classList.contains("profile-link") ||
           button.querySelector("svg, [data-user-content]")
         )
@@ -369,10 +369,20 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
       ? "Disconnetti questa identità"
       : "Connetti con un’estensione Nostr";
     if (login.title !== loginTitle) login.title = loginTitle;
+    // On narrow screens the signed-in button shrinks to its icon; its name stays available to AT.
+    const loginName = getIdentity() ? loginTitle + ": " + login.textContent.trim() : "";
+    if (loginName) login.setAttribute("aria-label", loginName);
+    else login.removeAttribute("aria-label");
     document.querySelectorAll("[data-badge]").forEach((badge) => {
       const text =
         document.getElementById(badge.dataset.badge)?.textContent || "";
       if (badge.textContent !== text) badge.textContent = text;
+    });
+    // Reserve media space from declared dimensions (inline styles are blocked by the CSP).
+    find(".media-frame[data-ar]").forEach((frame) => {
+      if (frame.dataset.arApplied) return;
+      frame.dataset.arApplied = "true";
+      frame.style.setProperty("--ar", frame.dataset.ar);
     });
     syncAccount();
     placeIndicator();
@@ -480,6 +490,7 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
         // Keep a destination hidden behind "Altro" discoverable: open the group that contains it.
         const more = activeNav.closest(".rail-more");
         if (more && !more.open) more.open = true;
+        activeNav.scrollIntoView?.({ block: "nearest" });
         const rect = activeNav.getBoundingClientRect();
         if (rect.height)
           document.documentElement.style.setProperty("--nav-glow-y", Math.round(rect.top + rect.height / 2) + "px");

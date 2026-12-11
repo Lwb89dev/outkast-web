@@ -197,7 +197,8 @@ test("several images become one gallery; sizes from imeta reserve space; videos 
   const sized = renderText("https://example.org/x.png", {
     event: { tags: [["imeta", "url https://example.org/x.png", "m image/png", "dim 1200x800"]] },
   });
-  assert.match(sized, /--ar:1\.5000/);
+  assert.match(sized, /data-ar="1\.5000"/);
+  assert.ok(!sized.includes('style='), "inline styles are blocked by the CSP");
   const video = renderText("https://example.org/v.mp4");
   assert.match(video, /<video class="note-media"[^>]*preload="none"/);
   assert.ok(!/\sautoplay/.test(video));
