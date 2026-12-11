@@ -30,6 +30,7 @@ const shell = [
     "/fonts/space-grotesk-latin.woff2",
     "/fonts/space-grotesk-latin-ext.woff2",
     "/grain.png",
+    "/theme-init.js",
     "/manifest.webmanifest",
     ...assets,
     ...readdirSync("dist/assets")

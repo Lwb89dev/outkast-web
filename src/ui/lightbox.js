@@ -2,6 +2,7 @@
 // Images are already-validated public URLs taken from the feed's own <img> elements.
 import { icon } from "./icons.js";
 import { translate } from "../i18n/index.js";
+import { publicNetworkUrl } from "../lib/safe-url.js";
 
 let trigger = null;
 export function initLightbox() {
@@ -14,7 +15,7 @@ export function initLightbox() {
     trigger = frame;
     open(
       frames
-        .map((f) => ({ src: f.querySelector("img")?.dataset.avatarSrc, alt: f.querySelector("img")?.alt || "" }))
+        .map((f) => ({ src: publicNetworkUrl(f.querySelector("img")?.dataset.avatarSrc), alt: f.querySelector("img")?.alt || "" }))
         .filter((item) => item.src),
       Math.max(0, frames.indexOf(frame)),
     );

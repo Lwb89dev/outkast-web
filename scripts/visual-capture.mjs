@@ -59,7 +59,7 @@ const shots = [
   ["profile-mobile", "mobile", {}, async (page, f) => go(page, "#/profile/" + f.pub.nadia)],
   ["search", "desktop", {}, async (page) => { await go(page, "#/discover"); }],
   ["search-mobile", "mobile", {}, async (page) => { await go(page, "#/discover"); }],
-  ["messages", "desktop", {}, async (page) => go(page, "#/messages")],
+  ["messages", "desktop", {}, async (page) => { await go(page, "#/messages"); await page.waitForTimeout(2500); }],
   ["messages-chat", "desktop", {}, async (page) => { await go(page, "#/messages"); await page.waitForSelector(".conversation", { timeout: 8000 }).catch(() => {}); await page.locator(".conversation").first().click().catch(() => {}); await page.waitForTimeout(600); }],
   ["messages-mobile", "mobile", {}, async (page) => { await go(page, "#/messages"); await page.waitForSelector(".conversation", { timeout: 8000 }).catch(() => {}); await page.waitForTimeout(400); }],
   ["notifications", "desktop", {}, async (page) => { await go(page, "#/notifications"); await page.waitForTimeout(700); }],

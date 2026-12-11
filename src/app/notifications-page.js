@@ -6,37 +6,14 @@ import { getPreferences } from "../services/preferences.js";
 import { profileName } from "../services/profiles.js";
 import { timeMarkup } from "../ui/time.js";
 import { icon } from "../ui/icons.js";
-import { nip19 } from "nostr-tools";
+import { plainPreview } from "../lib/plain-preview.js";
 
 const kinds = { mentions: [1], reactions: [7], reposts: [6], comments: [1111], approvals: [4550], zaps: [9735] };
 const FILTERS = { all: "Tutte", mentions: "Menzioni", reactions: "Reazioni", reposts: "Repost", comments: "Commenti", approvals: "Approvazioni", zaps: "Zap verificati" };
 // Type -> icon shown on the avatar corner. Never a color alone: the verb is also written out.
 const BADGES = { 7: "like", 6: "repost", 1: "at", 1111: "messages", 4550: "check", 9735: "zap" };
 
-// Notification previews are plain text: references become names, links shrink to their host.
-export function plainPreview(text, getProfile) {
-  return String(text || "")
-    .replace(/(?:nostr:)?(npub1|nprofile1)[023456789acdefghjklmnpqrstuvwxyz]+/g, (match) => {
-      try {
-        const decoded = nip19.decode(match.replace(/^nostr:/, ""));
-        const key = decoded.type === "npub" ? decoded.data : decoded.data.pubkey;
-        return "@" + profileName(key, getProfile(key));
-      } catch {
-        return "@utente";
-      }
-    })
-    .replace(/(?:nostr:)?(nevent1|note1|naddr1)[023456789acdefghjklmnpqrstuvwxyz]+/g, "↳ nota citata")
-    .replace(/https?:\/\/\S+/g, (url) => {
-      try {
-        return new URL(url).hostname;
-      } catch {
-        return "link";
-      }
-    })
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 280);
-}
+const preview = (text, getProfile) => plainPreview(text, (key) => profileName(key, getProfile(key)));
 
 export function createNotificationsPage({ container, getIdentity, getItems, getProfile,
   getTarget, getZap, getNote = () => null, isRead, markRead, onChange, onOpen, onProfile, more, onError,
@@ -48,10 +25,10 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     if (e.kind === 6) return { head: "ha ripubblicato" + others, text: "" };
     if (e.kind === 4550) return { head: "ha approvato il tuo post in una community", text: "" };
     if (zap) return { head: "ti ha inviato " + (BigInt(zap.millisats) / 1000n).toLocaleString() + " sat", text: "" };
-    if (e.kind === 1111) return { head: "ha commentato", text: plainPreview(e.content, getProfile) };
+    if (e.kind === 1111) return { head: "ha commentato", text: preview(e.content, getProfile) };
     // A kind-1 that points at one of our notes through an e tag is a reply, otherwise a plain mention.
     const reply = e.tags?.some((t) => t[0] === "e");
-    return { head: reply ? "ti ha risposto" : "ti ha menzionato", text: plainPreview(e.content, getProfile) };
+    return { head: reply ? "ti ha risposto" : "ti ha menzionato", text: preview(e.content, getProfile) };
   };
   function draw() {
     frame = null;
@@ -80,16 +57,16 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
       const said = verb(e, zap, events.length);
       // For reactions/reposts/zaps, quote the note they refer to when we have it.
       const about = !said.text && target?.id ? getNote(target.id) : null;
-      const quoted = about ? plainPreview(about.content, getProfile) : "";
+      const quoted = about ? preview(about.content, getProfile) : "";
       return {
         id,
         revision: JSON.stringify([events.map((x) => x.id), read, getProfile(person), said, quoted]),
         render: () => `<article class="note notification-item ${read ? "" : "unread"}" data-note-id="${esc(id)}" data-open-target="${target ? esc(e.id) : ""}">`
           + `<div class="note-rail notification-rail">${avatar(person, getProfile(person))}<span class="notification-badge badge-${e.kind}" aria-hidden="true">${icon(BADGES[zap ? 9735 : e.kind] || "bell", 12)}</span></div>`
-          + `<div class="note-body"><div class="notification-person"><button type="button" class="profile-link" data-user-content data-who="${person}">${identityLabel(person, getProfile(person))}</button><span class="notification-verb">${esc(said.head)}</span>${timeMarkup(e.created_at)}</div>`
+          + `<div class="note-body"><div class="notification-person"><button type="button" class="profile-link" data-user-content data-who="${esc(person)}">${identityLabel(person, getProfile(person))}</button><span class="notification-verb">${esc(said.head)}</span>${timeMarkup(e.created_at)}</div>`
           + (said.text ? `<p class="notification-preview" data-user-content>${esc(said.text)}</p>` : "")
           + (quoted ? `<p class="notification-quoted" data-user-content>${esc(quoted)}</p>` : "")
-          + `<div class="notification-actions">${target ? `<button type="button" class="text-button" data-open-notification="${e.id}">Apri</button>` : ""}<button type="button" class="text-button" data-read-notification="${esc(id)}">${read ? "Letta" : "Segna letta"}</button></div></div></article>`,
+          + `<div class="notification-actions">${target ? `<button type="button" class="text-button" data-open-notification="${esc(e.id)}">Apri</button>` : ""}<button type="button" class="text-button" data-read-notification="${esc(id)}">${read ? "Letta" : "Segna letta"}</button></div></div></article>`,
       };
     });
     const list = root.querySelector(".notification-list");
@@ -114,7 +91,7 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
       if (!getIdentity()) { container.innerHTML = '<p class="empty">Connetti la tua identità.</p>'; return; }
       if (!container.querySelector("#notifications-view")) {
         snapshot = null;
-        container.innerHTML = `<section id="notifications-view"><div class="notification-toolbar"><div class="feed-mode-tabs" id="notification-filter" role="group" aria-label="Tipo di notifica">${Object.entries(FILTERS).map(([key, label]) => `<button type="button" data-notification-filter="${key}" aria-pressed="${key === filter}">${label}</button>`).join("")}</div><div class="message-controls"><label><input id="notification-unread" type="checkbox" ${unread ? "checked" : ""}> Solo non lette</label><button type="button" id="notification-read-all">Segna tutte come lette</button></div></div><button type="button" id="notification-new" hidden></button><div class="notification-list" aria-live="polite"></div><div class="notification-more"><button type="button" id="notification-older">Carica precedenti</button></div></section>`;
+        container.innerHTML = `<section id="notifications-view"><div class="notification-toolbar"><div class="feed-mode-tabs" id="notification-filter" role="group" aria-label="Tipo di notifica">${Object.entries(FILTERS).map(([key, label]) => `<button type="button" data-notification-filter="${key}" aria-pressed="${key === filter}">${label}</button>`).join("")}</div><div class="message-controls"><label><input id="notification-unread" type="checkbox" ${unread ? "checked" : ""}> Solo non lette</label><button type="button" id="notification-read-all">Segna tutte come lette</button></div></div><div class="new-notes"><button type="button" id="notification-new" hidden></button></div><div class="notification-list" aria-live="polite"></div><div class="notification-more"><button type="button" id="notification-older">Carica precedenti</button></div></section>`;
         container.querySelector("#notification-filter").onclick = (e) => {
           const button = e.target.closest("[data-notification-filter]");
           if (!button) return;

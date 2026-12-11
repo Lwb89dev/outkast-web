@@ -14,13 +14,17 @@ export function cleanProfile(profile) {
   if (typeof profile.bot === "boolean") clean.bot = profile.bot;
   return clean;
 }
+// Names are untrusted text. Bidi overrides can visually reorder neighbouring UI, zero-width and
+// filler characters make two different people look identical or nameless. ZWJ (U+200D) stays so
+// that emoji sequences keep working.
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\u2800\u3164\ufeff\uffa0]/gu;
+export function cleanName(value) {
+  return typeof value === "string"
+    ? value.replace(INVISIBLE, "").replace(/\s+/g, " ").trim().slice(0, 100)
+    : "";
+}
 export function profileName(key, profile) {
-  return (
-    [profile?.display_name, profile?.name]
-      .find((v) => typeof v === "string" && v.trim())
-      ?.trim()
-      .slice(0, 100) || "Utente Nostr"
-  );
+  return cleanName(profile?.display_name) || cleanName(profile?.name) || "Utente Nostr";
 }
 export function createProfiles({
   pool,

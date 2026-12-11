@@ -17,6 +17,7 @@ export function relativeTime(seconds, now = Date.now()) {
   return fmt.format(Math.round(diff / 86400), "day");
 }
 export function timeMarkup(seconds) {
+  if (!Number.isFinite(seconds)) return "";
   const date = new Date(seconds * 1000);
   const full = date.toLocaleString(getLocale(), { dateStyle: "full", timeStyle: "short" });
   return `<time class="note-time" data-ts="${seconds}" datetime="${date.toISOString()}" title="${full}">${relativeTime(seconds)}</time>`;

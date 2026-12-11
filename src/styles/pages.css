@@ -564,19 +564,13 @@ details.advanced-search[open] > summary {
   place-items: center;
   padding: 18px 0;
 }
+/* Arrivals wait behind this pill; it floats inside a zero-height anchor (.new-notes), so showing it
+   never moves a single row. */
 #notification-new {
-  position: sticky;
-  top: calc(var(--header-sticky, 120px) + 8px);
-  z-index: 12;
-  display: flex;
-  margin: 8px auto -4px;
-  border-radius: var(--r-pill);
   background: var(--glass-sheen), var(--e3);
   border: 1px solid var(--edge-lit);
   box-shadow: var(--shadow-3);
   color: var(--ember-hi);
-  font-weight: 600;
-  animation: menu-in var(--dur-menu) var(--ease);
 }
 #notification-new[hidden] {
   display: none;

@@ -27,6 +27,7 @@ export function createOrbit({
   getFollows,
   getIdentity,
   getProfile,
+  requestProfile = () => {},
   getProfileKey,
   getThreadIds,
   isHidden,
@@ -92,6 +93,7 @@ export function createOrbit({
     button.type = "button";
     button.dataset.orbitProfile = key;
     const profile = getProfile(key);
+    if (!profile) requestProfile(key); // names for people outside the visible feed load on demand
     const who = el("span", "orbit-person");
     who.insertAdjacentHTML("beforeend", avatar(key, profile, { interactive: false }));
     who.append(el("span", "", profileName(key, profile)));

@@ -376,8 +376,12 @@ audio.note-media {
   position: relative;
   display: block;
   margin-top: 8px;
+  max-height: min(60vh, 360px);
   overflow: hidden;
   border-radius: var(--r-lg);
+}
+.sensitive-media[data-revealed="true"] {
+  max-height: none;
 }
 .sensitive-content {
   display: block;

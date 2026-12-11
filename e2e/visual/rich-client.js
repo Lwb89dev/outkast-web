@@ -71,7 +71,7 @@ const MEDIA = {
   "square-b.png": () => png(600, 600, scene([22, 30, 28], [10, 12, 14], 6)),
   "square-c.png": () => png(600, 600, scene([34, 28, 18], [12, 12, 12], 7)),
 };
-const TONES = { nadia: [140, 82, 60], abh3po: [90, 120, 118], contra: [170, 92, 70], sourcenode: [88, 96, 150], sofia: [120, 80, 120], marco: [80, 110, 70], giulia: [150, 120, 70], pixelmonk: [70, 90, 110], ottavia: [150, 70, 90] };
+const TONES = { mallory: [120, 60, 60], nadia: [140, 82, 60], abh3po: [90, 120, 118], contra: [170, 92, 70], sourcenode: [88, 96, 150], sofia: [120, 80, 120], marco: [80, 110, 70], giulia: [150, 120, 70], pixelmonk: [70, 90, 110], ottavia: [150, 70, 90] };
 const mediaBytes = new Map();
 export function mediaFor(path) {
   const name = path.replace(/^\/+/, "");
@@ -85,7 +85,7 @@ export function mediaFor(path) {
 }
 
 // ---- events --------------------------------------------------------------------------
-export function buildFixture() {
+export function buildFixture({ stress = false } = {}) {
   const keys = Object.fromEntries(
     Object.keys(TONES).map((name) => [name, secret(name)]),
   );
@@ -100,9 +100,9 @@ export function buildFixture() {
   const profiles = {
     nadia: { display_name: "Nadia Vega", name: "nadia", about: "Costruisco strumenti per chi preferisce stare fuori dai radar. Relay, radio libere e caffè lungo.", website: "https://nadia.example", lud16: "nadia@wallet.example", nip05: "nadia@outkast.example", banner: m("cover-a.png") },
     abh3po: { display_name: "ABH3PO", name: "abh3po", about: "Agents, protocols, open markets." },
-    contra: { display_name: "Contra", name: "contra", about: "Infrastructure, not apps.", banner: m("cover-b.png") },
+    contra: { display_name: "Contra", name: "contra", nip05: "contra@outkast.example", about: "Infrastructure, not apps.", banner: m("cover-b.png") },
     sourcenode: { display_name: "sourcenode", name: "sourcenode" },
-    sofia: { display_name: "Sofia Marchetti", name: "sofia", about: "Editor. Leggo più di quanto dovrei." },
+    sofia: { display_name: "Sofia Marchetti", name: "sofia", nip05: "sofia@outkast.example", about: "Editor. Leggo più di quanto dovrei." },
     marco: { display_name: "Marco Ricci", name: "marco" },
     giulia: { display_name: "Giulia Serra", name: "giulia" },
     pixelmonk: { display_name: "pixelmonk", name: "pixelmonk", about: "Pellicola, luce, silenzio." },
@@ -182,12 +182,13 @@ export function buildFixture() {
   add("contra", 34550, NOW - 20 * 3600, "", [["d", "relay-gestori"], ["name", "Relay gestori"], ["description", "Chi tiene in piedi relay indipendenti: backup, costi, moderazione senza dittatori e qualche battuta sul lunedì mattina."], ["image", m("cover-b.png")], ["p", pub.contra, "", "moderator"]]);
   add("pixelmonk", 34550, NOW - 30 * 3600, "", [["d", "pellicola"], ["name", "Pellicola & luce"], ["description", "Fotografia analogica, scansioni e silenzio."], ["image", m("cover-a.png")], ["p", pub.pixelmonk, "", "moderator"]]);
   add("ottavia", 34550, NOW - 40 * 3600, "", [["d", "radio-libere"], ["name", "Radio libere"], ["p", pub.ottavia, "", "moderator"]]);
+  if (stress) addStress({ add, pub, m, n });
   return { events, keys, pub, notes: n, quoted, nadiaKey: keys.nadia };
 }
 
 // ---- page bootstrap --------------------------------------------------------------------
-export async function richClient(page, { port, login = true, theme, clock = true } = {}) {
-  const fixture = buildFixture();
+export async function richClient(page, { port, login = true, theme, clock = true, stress = false } = {}) {
+  const fixture = buildFixture({ stress });
   if (clock) await page.clock.setFixedTime(new Date(FIXED_NOW));
   await page.route(/^https:\/\//, (route) => {
     const url = new URL(route.request().url());
@@ -195,6 +196,11 @@ export async function richClient(page, { port, login = true, theme, clock = true
       const body = mediaFor(url.pathname);
       if (body)
         return route.fulfill({ contentType: "image/png", headers: { "Access-Control-Allow-Origin": "*" }, body });
+    }
+    // NIP-05 for the signed-in persona and a few others, so the verified badge has something to show.
+    if (url.hostname === "outkast.example" && url.pathname === "/.well-known/nostr.json") {
+      const names = { nadia: fixture.pub.nadia, contra: fixture.pub.contra, sofia: fixture.pub.sofia };
+      return route.fulfill({ contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify({ names }) });
     }
     return route.abort();
   });
@@ -274,4 +280,44 @@ export async function richClient(page, { port, login = true, theme, clock = true
   }
   await page.evaluate(() => document.fonts.ready);
   return fixture;
+}
+
+// Hostile and awkward content: used to prove that nothing executes, nothing overflows and nothing
+// reaches a private address, whatever a stranger puts in a profile or a note.
+function addStress({ add, pub, m, n }) {
+  add("mallory", 0, NOW - 3600, JSON.stringify({
+    display_name: '<img src=x onerror="window.__pwned=1">Nadia\u202E Vega\u200B \u2713 Verified',
+    name: "a".repeat(100),
+    nip05: "nadia@outkast.example",
+    about: "<script>window.__pwned=2<\/script> **bold?** [x](javascript:alert(1)) nostr:" + nip19.npubEncode(pub.nadia) + " https://example.com/" + "p".repeat(400),
+    website: "javascript:window.__pwned=3",
+    banner: "http://169.254.169.254/latest/meta-data/cover.png",
+    picture: "https://localhost/avatar.png",
+    lud16: "<b>not-a-link</b>@example.com",
+    "<b>campo</b>": "<script>window.__pwned=4<\/script>",
+    birthday: "1999-12-31", location: "Roma \u202E(RTL)", pronouns: "they/them",
+  }));
+  const T = NOW - 15 * 60;
+  const cases = [
+    "A".repeat(600),
+    "https://example.com/" + "a".repeat(900),
+    '<script>window.__pwned=5</script> <img src=x onerror="window.__pwned=6"> &lt;b&gt; **markdown** [click](javascript:alert(1)) <a href="javascript:alert(1)">x</a>',
+    "http://media.example/plain.png https://localhost/a.png https://192.168.1.10/b.png data:image/png;base64,AAAA javascript:alert(1) https://169.254.169.254/c.png",
+    "مرحبا بالعالم، هذا اختبار للنص من اليمين إلى اليسار #nostr",
+    "これは日本語のテストです。長い文章でも折り返されるはずです。改行なしで続けてみます。",
+    "🔥🔥🔥",
+    "Hashtag lunghi: #" + "x".repeat(40) + " " + Array.from({ length: 30 }, (_, i) => "#tag" + i).join(" "),
+    "Foto delicata\n" + m("square-a.png"),
+    "Riferimenti rotti nostr:" + nip19.neventEncode({ id: "b".repeat(64) }) + " nostr:" + nip19.npubEncode(getPublicKey(secret("nobody"))) + " nostr:npub1qqqqqqqqqqqqqqqqqqqq",
+  ];
+  cases.forEach((text, i) => add("mallory", 1, T - i * 30, text, text.startsWith("Foto") ? [["content-warning", "nsfw"], ["imeta", "url " + m("square-a.png"), "m image/png"]] : []));
+  add("mallory", 1, T - 400, ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((x) => m("square-" + "abc"[x.charCodeAt(0) % 3] + ".png")).join("\n") + "\nNove immagini in una nota");
+  add("mallory", 1, T - 420, "Con #nsfw esplicito e immagine\n" + m("tall.png"), [["t", "nsfw"]]);
+  // Deep chain: tests thread depth limits and guide lines.
+  const root = add("mallory", 1, T - 600, "Radice di una catena molto profonda.");
+  let parent = root;
+  for (let i = 1; i <= 8; i++)
+    parent = add(i % 2 ? "sofia" : "marco", 1, T - 600 + i * 20, `Livello ${i}: ${"risposta ".repeat(i % 3 + 1)}`, [["e", root.id, "", "root"], ["e", parent.id, "", "reply"], ["p", parent.pubkey]]);
+  n.stressRoot = root;
+  add("mallory", 1068, T - 700, "Sondaggio con opzioni ostili", Array.from({ length: 12 }, (_, i) => ["option", String(i), i % 2 ? "Opzione " + "lunghissima ".repeat(12) : "<b>HTML</b> opzione"]));
 }

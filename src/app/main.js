@@ -10,7 +10,7 @@ import { mountSearchControls } from "../ui/search-controls.js";
 import { createMessagesPage } from "./messages-page.js";
 import { createPersonResolver } from "../services/people.js";
 import { createNotificationsPage } from "./notifications-page.js";
-import { getPreferences, loadPreferences, preferencesRevision, hiddenByPreferences } from "../services/preferences.js";
+import { loadPreferences, hiddenByPreferences } from "../services/preferences.js";
 import { identityLabel, initIdentityBadges, verifiedIdentity } from "../ui/identity.js";
 import { initSensitiveContent } from "../lib/sensitive.js";
 import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
@@ -24,7 +24,6 @@ import {
   initI18n,
   translate,
   getLocale,
-  languageControl,
 } from "../i18n/index.js";
 import {
   createProfiles,
@@ -85,7 +84,7 @@ import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import "../../style.css";
 import { renderText, configureContent, quotedIds } from "../lib/content.js";
 import { mergePublicList } from "../lib/lists.js";
-import { createMessaging, publicKey } from "../services/messaging.js";
+import { createMessaging } from "../services/messaging.js";
 import { createNwc } from "../services/nwc.js";
 function storedArray(key, fallback = []) {
   try {
@@ -123,7 +122,6 @@ let contactsReady = false,
   profileSub = null,
   profileKey = null,
   searchTerm = "",
-  profileRequests = new Set(),
   bookmarks = new Set(
     storedArray("outkast-bookmarks:guest", storedArray("outkast-bookmarks")),
   ),
@@ -250,9 +248,7 @@ const notifications = new BoundedMap(2000);
 const notificationState = createNotificationState({
   getIdentity: () => pubkey,
 });
-let notificationPager = null,
-  notificationFilter = "all",
-  notificationUnread = false;
+let notificationPager = null;
 const zapValidator = createZapValidator({
   isDeleted: (id) => store.isDeleted(store.get(id)),
   getProfile: resolvePublicProfile,
@@ -392,6 +388,7 @@ const orbit = createOrbit({
   getFollows: () => follows,
   getIdentity: () => pubkey,
   getProfile: (key) => profiles.get(key),
+  requestProfile: (key) => profileCache.request(key),
   getProfileKey: () => profileKey,
   getThreadIds: () => thread.ids,
   isHidden: (n) => muted.has(n.pubkey) || blocked.has(n.pubkey) || removed.has(n.id) || hiddenByPreferences(n),
@@ -415,7 +412,6 @@ const palette = createPalette({
   onThread: (id) => openEvent(id),
   onSearch: (query) => openSearch(query),
   onArticle: (value, article) => openSocial(article ? "article" : "community", value),
-  resolveName: (identifier) => profileDiscovery.resolve(identifier),
 });
 const thread = createThreadLoader({
   pool,
@@ -2502,62 +2498,6 @@ function drawSearchResults() {
       }),
   );
 }
-async function showFollowingList(key) {
-  const dialog = document.createElement("dialog");
-  dialog.className = "zap-dialog";
-  dialog.innerHTML =
-    '<h3>Seguiti</h3><div id="following-list">Caricamento…</div><button id="following-more">Carica altri</button><button id="following-close">Chiudi</button>';
-  document.body.append(dialog);
-  dialog.showModal();
-  dialog.querySelector("#following-close").onclick = () => dialog.close();
-  dialog.onclose = () => dialog.remove();
-  let limit = 100,
-    ids = [];
-  const draw = () => {
-    dialog.querySelector("#following-list").innerHTML =
-      ids
-        .slice(0, limit)
-        .map(
-          (id) =>
-            `<p><button data-following-profile="${id}">${escape(profileName(id, profiles.get(id)))}</button></p>`,
-        )
-        .join("") || "Nessun seguito ricevuto.";
-    dialog.querySelectorAll("[data-following-profile]").forEach(
-      (b) =>
-        (b.onclick = () => {
-          dialog.close();
-          openProfile(b.dataset.followingProfile);
-        }),
-    );
-    dialog.querySelector("#following-more").disabled = limit >= ids.length;
-  };
-  dialog.querySelector("#following-more").onclick = () => {
-    limit += 100;
-    draw();
-  };
-  try {
-    await directory.load([key]);
-    const events = await pool.querySync(
-      [...new Set([...relays, ...directory.relaysFor(key, "write")])],
-      { kinds: [3], authors: [key], limit: 1 },
-    );
-    if (!dialog.isConnected) return;
-    const latest = events.sort((a, b) => b.created_at - a.created_at)[0];
-    ids = [
-      ...new Set(
-        (latest?.tags || [])
-          .filter((t) => t[0] === "p" && /^[a-f0-9]{64}$/.test(t[1]))
-          .map((t) => t[1]),
-      ),
-    ];
-    draw();
-  } catch {
-    if (dialog.isConnected)
-      dialog.querySelector("#following-list").textContent =
-        "Lista non disponibile.";
-  }
-}
-
 function mountRelayDiagnostics() {
   const section = document.createElement("section");
   section.id = "relay-diagnostics";

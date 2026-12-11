@@ -480,6 +480,18 @@ main {
 :root[data-theme="light"] .feed-tabs button[aria-pressed="true"] {
   color: var(--ember-text);
 }
+@media (max-width: 520px) {
+  .feed-tabs {
+    gap: 0;
+    /* A soft edge tells the reader there is one more tab to scroll to. */
+    padding-inline-end: 28px;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  }
+  .feed-tabs button {
+    padding: 0 11px;
+  }
+}
 .tab-indicator {
   position: absolute;
   left: 0;

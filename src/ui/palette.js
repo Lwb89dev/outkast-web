@@ -1,7 +1,6 @@
 // Command palette (Ctrl/Cmd+K): one place to jump to a page, a person, a note, a hashtag or a
-// Nostr identifier, or to launch a network search. Local data only until the user chooses to
-// search; recent searches stay in this browser. Async lookups carry a generation token so a slow
-// answer for an old query can never overwrite the results for the current one.
+// Nostr identifier, or to launch a network search. Results come from data already in memory; the
+// network is only touched when the person confirms a search. Recent searches stay in this browser.
 import { icon } from "./icons.js";
 import { avatar } from "./profile-card.js";
 import { profileName } from "../services/profiles.js";
@@ -25,11 +24,10 @@ const saveRecent = (list) => {
   } catch {}
 };
 
-export function createPalette({ getProfiles, getNotes, getFollows, pages, isHidden, onPage, onProfile, onThread, onSearch, onArticle, resolveName }) {
+export function createPalette({ getProfiles, getNotes, getFollows, pages, isHidden, onPage, onProfile, onThread, onSearch, onArticle }) {
   let dialog, input, list, status;
   let items = [];
   let active = 0;
-  let generation = 0;
   let opener = null;
 
   const el = (tag, className, text) => {
@@ -185,22 +183,11 @@ export function createPalette({ getProfiles, getNotes, getFollows, pages, isHidd
     item.run();
   }
 
-  async function update() {
-    const token = ++generation;
-    const query = input.value;
+  // Everything here is local: typing never contacts the network. A NIP-05 address is only
+  // resolved when the person confirms it (the "Apri" entry hands it to the search page).
+  function update() {
     active = 0;
-    paint(build(query));
-    // Name@domain lookups are the only network step; stale answers are dropped.
-    const trimmed = query.trim();
-    if (/^[a-z0-9._-]+@[^\s:@/]+\.[^\s:@/]+$/i.test(trimmed) && resolveName) {
-      try {
-        const result = await resolveName(trimmed);
-        if (token !== generation || !result?.pubkey) return;
-        const groups = build(query);
-        groups.unshift({ title: "Persone", entries: [{ label: profileName(result.pubkey, getProfiles().get(result.pubkey)), hint: trimmed, avatar: { key: result.pubkey, profile: getProfiles().get(result.pubkey) }, run: () => onProfile(result.pubkey) }] });
-        paint(groups);
-      } catch {}
-    }
+    paint(build(input.value));
   }
 
   function ensure() {
@@ -246,7 +233,6 @@ export function createPalette({ getProfiles, getNotes, getFollows, pages, isHidd
       if (event.target === dialog) close();
     });
     dialog.addEventListener("close", () => {
-      generation++;
       opener?.focus?.({ preventScroll: true });
     });
     document.body.append(dialog);

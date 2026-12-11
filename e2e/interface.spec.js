@@ -360,7 +360,7 @@ test("the installed offline shell includes worker and locale catalogs, with no p
   ).toBe(27);
   expect(
     paths.every((path) =>
-      /^\/(?:$|index\.html$|logo\.png$|grain\.png$|manifest\.webmanifest$|assets\/|fonts\/|locales\/)/.test(
+      /^\/(?:$|index\.html$|logo\.png$|grain\.png$|theme-init\.js$|manifest\.webmanifest$|assets\/|fonts\/|locales\/)/.test(
         path,
       ),
     ),
