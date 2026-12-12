@@ -666,6 +666,8 @@ main {
   flex-direction: column;
   height: 100%;
   padding: 22px 20px 18px;
+  /* One axis scrolling makes the other "auto" too: say it plainly so nothing in here can pan sideways. */
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
@@ -726,8 +728,15 @@ main {
 }
 .orbit-context {
   display: grid;
+  /* A bare `auto` track grows to its widest unbroken word (a long hashtag or name) and pushes the panel wide. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   margin-top: 8px;
+}
+.orbit-context > *,
+.orbit-list,
+.orbit-list > li {
+  min-width: 0;
 }
 .orbit-context > section {
   padding-top: 18px;
@@ -746,13 +755,16 @@ main {
 }
 .orbit-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px 10px;
   margin-bottom: 6px;
 }
 .orbit-card-head .orbit-section-title {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 .orbit-window {
   display: inline-flex;
@@ -790,6 +802,8 @@ main {
   font-weight: 600;
 }
 .orbit-excerpt {
+  min-width: 0;
+  max-width: 100%;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -872,8 +886,19 @@ main {
   color: var(--muted);
 }
 .orbit-link small {
+  flex: none;
   color: var(--muted);
   font-size: var(--fs-xs);
+}
+/* Whatever a row says (a 40-letter hashtag, a name with no spaces) is cut with an ellipsis, never pushed out. */
+.orbit-link {
+  min-width: 0;
+}
+.orbit-link > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .orbit-person {
   display: flex;

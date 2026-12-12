@@ -38,6 +38,8 @@ test("click and keyboard open a complete reply tree, including legacy branches",
     id,
   );
   await page.locator("#login").click();
+  // Connecting swaps in the account's own draft, so text typed while it is still going would be replaced.
+  await expect(page.locator("#account-status")).toHaveText("Connesso", { timeout: 10000 });
   await page.locator("#note").fill("Una risposta dal thread");
   await page.locator("#note").press("Control+Enter");
   await expect

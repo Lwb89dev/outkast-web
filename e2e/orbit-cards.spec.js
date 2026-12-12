@@ -41,3 +41,24 @@ test("the cards read the last 24 hours from the relays, for people in the web on
   const sent = await page.evaluate(() => window.__visualPublished.length);
   expect(sent).toBe(0); // reading never writes anything
 });
+
+test("Orbit never pans sideways, however long a hashtag or a name is", async ({ page }) => {
+  await richClient(page, { port: "", clock: false });
+  await expect(page.locator('#orbit-context [data-orbit-card="tags"] .orbit-list')).toBeVisible();
+  // Words with no break opportunity are what stretched the panel: a bare grid track grows to its widest word.
+  await page.evaluate(() => {
+    const list = document.querySelector('#orbit-context [data-orbit-card="tags"] .orbit-list');
+    list.insertAdjacentHTML("afterbegin", `
+      <li><button class="orbit-link tag"><span>#${"a".repeat(60)}</span><small>12</small></button></li>
+      <li><button class="orbit-link"><span class="orbit-person"><span class="avatar"></span><span>${"N".repeat(90)}</span></span><small>4</small></button></li>`);
+    document.querySelector('#orbit-context [data-orbit-card="tags"] .orbit-section-title').textContent = "T".repeat(80);
+  });
+  const sizes = await page.evaluate(() => {
+    const panel = document.querySelector(".orbit-panel");
+    const edge = panel.getBoundingClientRect().right;
+    const out = [...panel.querySelectorAll("*")].filter((n) => n.getBoundingClientRect().right > edge + 0.5);
+    return { client: panel.clientWidth, scroll: panel.scrollWidth, out: out.map((n) => n.className || n.tagName) };
+  });
+  expect(sizes.scroll).toBe(sizes.client);
+  expect(sizes.out).toEqual([]);
+});
