@@ -1,7 +1,9 @@
 import { publicNetworkUrl } from "../lib/safe-url.js";
 import { DEFAULT_BLOSSOM_SERVERS } from "./blossom.js";
+export const TEXT_SIZES = Object.freeze([0, 16, 20, 28, 32]);
 export const DEFAULT_PREFERENCES = Object.freeze({
-  textSize: 20, badgeMode: "solid", badgeColor: "#1d9bf0", badgeColorB: "#a855f7",
+  // Note text size in px. 0 = automatic: the stylesheet picks 25 px on desktop screens and 20 px on phones.
+  textSize: 0, badgeMode: "solid", badgeColor: "#1d9bf0", badgeColorB: "#a855f7",
   nsfw: "blur", mutedWords: [], mutedTags: [], groupNotifications: true,
   threadMentions: true, bookmarksVisibility: "local", zapAmount: 21,
   zapPresets: [21, 100, 500, 1000], articleLanguage: "all", customFeeds: [],
@@ -13,7 +15,7 @@ const terms = (value) => [...new Set((Array.isArray(value) ? value : String(valu
 export function sanitizePreferences(input = {}) {
   const d = DEFAULT_PREFERENCES;
   return {
-    textSize: [16, 18, 20, 22, 24].includes(Number(input.textSize)) ? Number(input.textSize) : d.textSize,
+    textSize: TEXT_SIZES.includes(Number(input.textSize)) ? Number(input.textSize) : d.textSize,
     badgeMode: input.badgeMode === "gradient" ? "gradient" : "solid",
     badgeColor: color(input.badgeColor, d.badgeColor), badgeColorB: color(input.badgeColorB, d.badgeColorB),
     nsfw: ["blur", "hide", "show"].includes(input.nsfw) ? input.nsfw : d.nsfw,
@@ -42,8 +44,14 @@ export const preferencesRevision = () => revision;
 function apply() {
   const root = globalThis.document?.documentElement;
   if (root) {
-    root.style.setProperty("--content-size", current.textSize + "px");
-    root.style.setProperty("--content-scale", String(current.textSize / 16));
+    if (current.textSize) {
+      root.style.setProperty("--content-size", current.textSize + "px");
+      root.style.setProperty("--content-scale", String(current.textSize / 16));
+    } else {
+      // Automatic: let the stylesheet decide (desktop vs phone).
+      root.style.removeProperty("--content-size");
+      root.style.removeProperty("--content-scale");
+    }
     root.style.setProperty("--badge-a", current.badgeColor);
     root.style.setProperty("--badge-b", current.badgeMode === "gradient" ? current.badgeColorB : current.badgeColor);
     root.dataset.sensitive = current.nsfw;

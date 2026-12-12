@@ -30,7 +30,7 @@ Blocking time falls by about 99.4% in this synthetic load. The sum counts only t
 
 ## Legibility and conversations
 
-Primary buttons are 16 px, notes 17–18 px, metadata 14 px and desktop navigation 19 px. On narrow screens, filters and actions wrap onto several lines. The primary touch areas that were checked stay at least 44 px. Reference consulted: [Nostrich tokens](https://github.com/nostrichOS/nostrich-client/blob/main/packages/ui/src/tokens.ts). Fonts and palette remain OUTKAST's.
+Interface text is 17 px with metadata at about 14 px; note text is 25 px on desktop screens (from 900 px wide) and 20 px on phones, and the note's author name and metadata grow with it. On narrow screens, filters and actions wrap onto several lines. The primary touch areas that were checked stay at least 44 px. Reference consulted: [Nostrich tokens](https://github.com/nostrichOS/nostrich-client/blob/main/packages/ui/src/tokens.ts). Fonts and palette remain OUTKAST's.
 
 A click on the body or keyboard activation opens the conversation. Links, media, text selection and buttons keep their own actions. The view presents the available ancestors, the selected note and the branches of its replies, even when legacy events do not declare the root. The composer stays between the selected note and the comments; publishing from this view generates a NIP-10 reply. Going back uses the history and keeps the feed position. Large branches can be opened separately; data missing from the chosen relays is not invented.
 

@@ -21,7 +21,7 @@ Every component uses only the *semantic* tokens of `tokens.css` (no `--ember-*` 
 | UI and body | **Geist** variable (100–900) | self-hosted, WOFF2 split by `unicode-range`: latin, latin-ext, cyrillic, cyrillic-ext |
 | Titles and numbers | **Space Grotesk** variable (300–700) | latin and latin-ext |
 
-`--fs-xs` 12 · `--fs-sm` 13 · `--fs-base` 15 · `--fs-note` 17 (adjustable in Settings → Appearance) · `--fs-title` 22. Note line height `1.6`. Greek, CJK, Arabic and others fall back to the system font (see limits). OFL-1.1 licence in `public/fonts/LICENSE.txt`; total weight ≈ 132 KiB.
+Interface sizes are rem-based on a 17 px root (18 px from 1920 px wide, 20 px from 2560 px): `--fs-xs` ≈ 14 px · `--fs-sm` ≈ 15 px · `--fs-base` 17 px · `--fs-title` ≈ 25 px. `--fs-note` is the note text in real pixels, independent of the interface scale: 25 px on desktop screens (from 900 px wide) and 20 px on phones by default ("Normal"), or a fixed 16 / 20 / 28 / 32 px chosen in Settings → Appearance. The author name and metadata in a note grow with it and never drop below the interface sizes. Note line height `1.6`. Greek, CJK, Arabic and others fall back to the system font (see limits). OFL-1.1 licence in `public/fonts/LICENSE.txt`; total weight ≈ 132 KiB.
 
 ### Colour (dark theme, default)
 

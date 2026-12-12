@@ -65,7 +65,7 @@
   --fs-xs: 0.8125rem; /* ~14 — metadata */
   --fs-sm: 0.9rem; /* ~15 */
   --fs-base: 1rem; /* 17 — UI */
-  --content-scale: 1.25; /* set by the text-size preference (px / 16); default 20px */
+  --content-scale: 1.25; /* note text size / 16: 20px here, 25px from 900px wide; a chosen size overrides it inline */
   /* Note text is the person's own size choice in real pixels, independent of the interface scale. */
   --fs-note: calc(var(--content-scale) * 16px * var(--text-scale));
   --fs-title: 1.5rem; /* ~25 — section headings */
@@ -163,6 +163,13 @@
   --shadow: var(--shadow-3);
 
   font-size: calc(17px * var(--text-scale));
+}
+
+/* --- Note text: 25 px on desktop screens, 20 px on phones (unless the person picks a size) ---- */
+@media (min-width: 900px) {
+  :root {
+    --content-scale: 1.5625;
+  }
 }
 
 /* --- Larger monitors: the page keeps filling the screen and the whole rem system steps up ---- */

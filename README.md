@@ -142,7 +142,7 @@ The feed polish, the distinction between trust and PoW and the handling of trend
 
 ## Optimisation and security review
 
-Per-frame rendering, retained cards, interaction indexes, incremental translations and WOFF2 fonts reduce the browser's work. Primary buttons are 16 px and notes 17–18 px; actions wrap onto several lines on phones.
+Per-frame rendering, retained cards, interaction indexes, incremental translations and WOFF2 fonts reduce the browser's work. Interface text is 17 px (stepping up on very wide screens) and note text is 25 px on desktop screens and 20 px on phones, adjustable in Settings → Appearance; actions wrap onto several lines on phones.
 
 A note body opens with a click or the keyboard: context, the selected note and nested replies, including legacy events without a root. The composer replies to the selected note and going back keeps the feed position.
 

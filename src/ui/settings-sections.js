@@ -73,7 +73,7 @@ export function appearanceSection({ message }) {
       panel(
         "Dimensione del testo",
         "Vale per note e articoli. Navigazione e pulsanti restano uguali, così il layout non si sposta; usa lo zoom del browser per ingrandire tutto.",
-        segmented("textSize", prefs.textSize, [[16, "Piccola"], [18, "Media"], [20, "Normale"], [22, "Grande"], [24, "Molto grande"]]),
+        segmented("textSize", prefs.textSize, [[16, "Piccola"], [20, "Media"], [0, "Normale"], [28, "Grande"], [32, "Molto grande"]]),
       ),
     ),
   );

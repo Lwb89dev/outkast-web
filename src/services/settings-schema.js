@@ -2,7 +2,7 @@ import { DEFAULT_PREFERENCES, getPreferences, updatePreferences } from "./prefer
 // Functional settings contract. Presentation, themes and layout belong to the
 // Underground Glass redesign; no protocol or cryptographic work lives in it.
 export const SETTINGS_SCHEMA = [
-  { section:"appearance", key:"textSize", label:"Dimensione del testo", type:"select", options:[16,18,20,22,24] },
+  { section:"appearance", key:"textSize", label:"Dimensione del testo", type:"select", options:[0,16,20,28,32] },
   { section:"appearance", key:"badgeMode", label:"Stile badge NIP-05", type:"select", options:["solid","gradient"] },
   { section:"appearance", key:"badgeColor", label:"Colore badge", type:"color" },
   { section:"appearance", key:"badgeColorB", label:"Secondo colore badge", type:"color" },
