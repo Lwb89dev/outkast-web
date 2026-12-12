@@ -70,6 +70,10 @@ try {
   assert.equal((await fetch(base, { method: "POST", body: "x" })).status, 405);
   const sw = await fetch(base + "/sw.js");
   assert.match(sw.headers.get("cache-control"), /no-cache/);
+  // Every file the service worker precaches must be served, or its install (cache.addAll) fails as a whole.
+  const swSource = await sw.text();
+  for (const path of JSON.parse(swSource.match(/const SHELL=(\[.*?\]);/s)[1]))
+    assert.equal((await fetch(base + path)).status, 200, "precached but not served: " + path);
   const asset = html.match(/src="(\/assets\/[^\"]+\.js)"/)[1];
   assert.equal((await fetch(base + asset)).status, 200);
   const browser = await chromium.launch();

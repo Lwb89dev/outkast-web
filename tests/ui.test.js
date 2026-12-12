@@ -1,280 +1,125 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { build } from "vite";
-import { webcrypto } from "node:crypto";
-import { JSDOM } from "jsdom";
-import {
-  generateSecretKey,
-  getPublicKey,
-  finalizeEvent,
-  nip44,
-  matchFilter,
-} from "nostr-tools";
+import { waitFor, withClient } from "./helpers/ui-client.js";
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 30));
-test("client navigation, identity, search, replies and deletion with simulated relays", async () => {
-  const key = generateSecretKey(),
-    pubkey = getPublicKey(key),
-    events = [];
-  const note = finalizeEvent(
-    {
-      kind: 1,
-      created_at: Math.floor(Date.now() / 1000),
-      tags: [],
-      content: "hello test https://example.org/a.png",
-    },
-    key,
-  );
-  const privateBookmark = "af".repeat(32);
-  const listEvent = finalizeEvent(
-    {
-      kind: 10003,
-      created_at: Math.floor(Date.now() / 1000),
-      tags: [["e", note.id]],
-      content: nip44.encrypt(
-        JSON.stringify([["e", privateBookmark]]),
-        nip44.getConversationKey(key, pubkey),
-      ),
-    },
-    key,
-  );
-  const otherKey = generateSecretKey(),
-    other = getPublicKey(otherKey);
-  const profile = finalizeEvent(
-    {
-      kind: 0,
-      created_at: 100,
-      tags: [],
-      content: JSON.stringify({ name: "Tester", nip05: "tester@example.org" }),
-    },
-    key,
-  );
-  const notification = finalizeEvent(
-    {
-      kind: 7,
-      created_at: 110,
-      tags: [
-        ["p", pubkey],
-        ["e", note.id],
-      ],
-      content: "+",
-    },
-    otherKey,
-  );
-  const article = finalizeEvent(
-    {
-      kind: 30023,
-      created_at: 100,
-      tags: [
-        ["d", "test-article"],
-        ["title", "Test article"],
-      ],
-      content: "test article body",
-    },
-    key,
-  );
-  const fixture = new Map(
-    [note, listEvent, profile, notification, article].map((e) => [e.id, e]),
-  );
-  const errors = [];
-  const dom = new JSDOM('<div id="app"></div>', {
-    url: "http://localhost",
-    runScripts: "outside-only",
-  });
-  const w = dom.window;
-  Object.defineProperty(w, "crypto", { value: webcrypto });
-  Object.assign(w, {
-    requestAnimationFrame: (fn) =>
-      w.setTimeout(() => fn(w.performance.now()), 0),
-    cancelAnimationFrame: (id) => w.clearTimeout(id),
-    TextEncoder,
-    TextDecoder,
-    fetch: () =>
-      Promise.resolve({
-        ok: true,
-        json: async () => ({ names: { tester: pubkey } }),
-      }),
-    console,
-  });
-  class Socket {
-    static OPEN = 1;
-    static CONNECTING = 0;
-    static CLOSED = 3;
-    constructor() {
-      this.readyState = 0;
-      queueMicrotask(() => {
-        this.readyState = 1;
-        this.onopen?.();
-      });
+// Every step waits for the state it depends on (see helpers/ui-client.js); nothing sleeps a fixed time.
+test("client navigation, identity, search, replies and deletion with simulated relays", { timeout: 120000 }, () =>
+  withClient({}, async (c) => {
+    const { w, $, press, note, pubkey, privateBookmark, published, errors } = c;
+    const text = (selector) => $(selector)?.textContent || "";
+    await waitFor(() => /hello test/.test(text("#feed")), { what: "the first note in the timeline" });
+    assert.match(text("#feed"), /hello test/);
+    await press("#login");
+    await waitFor(() => text("#login") !== "Connetti", { what: "the signed-in state" });
+    // Polls stay visible in the feed, but there is no dedicated navigation entry.
+    assert.equal($('[data-view="polls"]'), null);
+    for (const view of ["following", "discover", "articles", "communities", "bookmarks", "notifications", "messages", "nwc", "settings", "relays", "global"]) {
+      await press(`[data-view="${view}"]`);
+      await waitFor(() => text("#content"), { what: `the ${view} page` });
+      assert.ok(text("#content"));
     }
-    send(raw) {
-      const [type, id, filter] = JSON.parse(raw);
-      if (type === "REQ")
-        queueMicrotask(() => {
-          for (const event of fixture.values())
-            if (matchFilter(filter, event))
-              this.onmessage?.({ data: JSON.stringify(["EVENT", id, event]) });
-          this.onmessage?.({ data: JSON.stringify(["EOSE", id]) });
-        });
-      if (type === "EVENT") {
-        events.push(id);
-        fixture.set(id.id, id);
-        queueMicrotask(() =>
-          this.onmessage?.({ data: JSON.stringify(["OK", id.id, true, ""]) }),
-        );
-      }
-    }
-    close() {
-      this.readyState = 3;
-      this.onclose?.();
-    }
-  }
-  w.WebSocket = Socket;
-  w.nostr = {
-    getPublicKey: async () => pubkey,
-    nip44: {
-      encrypt: async (p, s) =>
-        nip44.encrypt(s, nip44.getConversationKey(key, p)),
-      decrypt: async (p, s) =>
-        nip44.decrypt(s, nip44.getConversationKey(key, p)),
-    },
-    signEvent: async (e) =>
-      w.JSON.parse(
-        JSON.stringify(finalizeEvent(JSON.parse(JSON.stringify(e)), key)),
-      ),
-  };
-  w.addEventListener("error", (e) => errors.push(e.error));
-  // jsdom evaluates classic scripts. Inline imports in this in-memory test
-  // build; real split chunks and their loading are covered by Playwright.
-  const { output } = await build({
-    configFile: false,
-    logLevel: "silent",
-    build: {
-      write: false,
-      rollupOptions: { output: { format: "iife", inlineDynamicImports: true } },
-    },
-  });
-  w.eval(output.find((chunk) => chunk.isEntry).code);
-  await tick();
-  const click = (s) => {
-    const el = w.document.querySelector(s);
-    assert.ok(el, s);
-    el.click();
-  };
-  assert.match(w.document.querySelector("#feed").textContent, /hello test/);
-  click("#login");
-  await tick();
-  // Polls stay visible in the feed, but there is no dedicated navigation entry.
-  assert.equal(w.document.querySelector('[data-view="polls"]'), null);
-  for (const view of [
-    "following",
-    "discover",
-    "articles",
-    "communities",
-    "bookmarks",
-    "notifications",
-    "messages",
-    "nwc",
-    "settings",
-    "relays",
-    "global",
-  ]) {
-    click(`[data-view="${view}"]`);
-    await tick();
-    assert.ok(w.document.querySelector("#content").textContent);
-  }
-  click('[data-view="notifications"]');
-  assert.match(
-    w.document.querySelector("#notifications-badge").textContent,
-    /1/,
+    await waitFor(() => /1/.test(text("#notifications-badge")), { what: "the unread notification badge" });
+    await press('[data-view="notifications"]');
+    assert.match(text("#notifications-badge"), /1/);
+    await press("#notification-read-all");
+    await waitFor(() => text("#notifications-badge") === "", { what: "the badge to clear" });
+    assert.equal(text("#notifications-badge"), "");
+    await press('[data-view="global"]');
+    await press("[data-like]");
+    await waitFor(() => $("[data-like]").getAttribute("aria-pressed") === "true", { what: "the like to be confirmed" });
+    assert.equal($("[data-like]").getAttribute("aria-pressed"), "true");
+    await press("[data-like]");
+    await waitFor(() => $("[data-like]").getAttribute("aria-pressed") === "false", { what: "the like to be withdrawn" });
+    assert.equal($("[data-like]").getAttribute("aria-pressed"), "false");
+    if (!w.HTMLDialogElement.prototype.showModal)
+      w.HTMLDialogElement.prototype.showModal = function () {
+        this.open = true;
+      };
+    if (!w.HTMLDialogElement.prototype.close)
+      w.HTMLDialogElement.prototype.close = function () {
+        this.dispatchEvent(new w.Event("close"));
+      };
+    await press('[data-view="bookmarks"]');
+    await press("#manage-bookmarks");
+    await press("#list-load");
+    await waitFor(() => $("#list-editor")?.elements.private.value === privateBookmark, { what: "the private bookmark list to load" });
+    assert.equal($("#list-editor").elements.private.value, privateBookmark);
+    await waitFor(() => w.localStorage.getItem("outkast-bookmarks:" + pubkey), { what: "the public bookmarks to be stored" });
+    assert.deepEqual(JSON.parse(w.localStorage.getItem("outkast-bookmarks:" + pubkey)), [note.id]);
+    await press("#list-close");
+    await press('[data-view="discover"]');
+    $("#search-input").value = "test";
+    $("#search-form").requestSubmit();
+    await waitFor(() => /hello test/.test(text("#feed")) && /Test article/.test(text("#search-results")), { what: "the search results" });
+    assert.match(text("#feed"), /hello test/);
+    assert.match(text("#search-results"), /Test article/);
+    await press("[data-quote]");
+    assert.match($("#note").value, /nostr:nevent/);
+    await press('[data-view="global"]');
+    assert.match($("#note").value, /nostr:nevent/);
+    $("#note").value = "persist this draft";
+    $("#note").dispatchEvent(new w.Event("input"));
+    await press('[data-view="discover"]');
+    assert.equal($("#note").value, "persist this draft");
+    $("#search-input").value = "tester@example.org";
+    $("#search-form").requestSubmit();
+    await waitFor(() => /Tester/.test(text("#content")), { what: "the profile found by its identifier" });
+    assert.match(text("#content"), /Tester/);
+    await press("#verify-nip05");
+    await waitFor(() => /corrispondente/.test(text("#nip05-status")), { what: "the NIP-05 check" });
+    assert.match(text("#nip05-status"), /corrispondente/);
+    await press('[data-view="discover"]');
+    await press("[data-reply]");
+    $("#note").value = "a reply";
+    await press("#publish");
+    const isReply = (e) => e.kind === 1 && e.content === "a reply" && e.tags.some((t) => t[0] === "e" && t[1] === note.id);
+    await waitFor(() => published.some(isReply), { what: "the reply to be published" });
+    assert.ok(published.some(isReply));
+    await press("[data-delete]");
+    await waitFor(() => published.some((e) => e.kind === 5), { what: "the deletion to be published" });
+    assert.ok(published.some((e) => e.kind === 5));
+    await press("#login");
+    await waitFor(() => text("#login") === "Connetti", { what: "the signed-out state" });
+    assert.equal(text("#login"), "Connetti");
+    assert.deepEqual(errors, []);
+  }),
+);
+
+// Regression: the first screenful used to be asserted 30 ms after start. How long it really takes depends on the
+// CPU and on how fast relays answer, so the client must simply get there, however slowly, without errors.
+test("the first screenful appears however slowly relays answer", { timeout: 60000 }, () =>
+  withClient({ latency: 150 }, async (c) => {
+    assert.doesNotMatch(c.$("#feed").textContent, /hello test/, "nothing can have arrived yet");
+    await waitFor(() => /hello test/.test(c.$("#feed").textContent), { what: "the first note in the timeline" });
+    assert.deepEqual(c.errors, []);
+  }),
+);
+
+// Regression: a failed assertion used to skip the clean-up at the end of the test and leave the app's timers
+// and sockets alive, so the test process never exited.
+test("a failing scenario still tears the client down", async () => {
+  let seen;
+  await assert.rejects(
+    withClient({ latency: 40 }, async (c) => {
+      seen = c;
+      await waitFor(() => /hello test/.test(c.$("#feed").textContent), { what: "the first note in the timeline" });
+      assert.equal(1, 2, "an assertion that fails mid-scenario");
+    }),
+    /an assertion that fails mid-scenario/,
   );
-  click("#notification-read-all");
-  assert.equal(
-    w.document.querySelector("#notifications-badge").textContent,
-    "",
+  assert.equal(seen.isClosed(), true);
+  assert.equal(seen.pendingRelayTimers(), 0, "no relay reply is left scheduled");
+  assert.ok(seen.sockets.size > 0 && [...seen.sockets].every((socket) => socket.readyState === 3), "every relay socket is closed");
+  assert.ok(seen.appTimersAtClose() > 0, "the app really had timers running when the scenario failed");
+  assert.equal(seen.pendingAppTimers(), 0, "none of the app's timers is left running");
+});
+
+test("waitFor reports what it was waiting for, and the last error", async () => {
+  let calls = 0;
+  assert.equal(await waitFor(() => ++calls >= 3 && "done", { interval: 1 }), "done");
+  await assert.rejects(waitFor(() => false, { timeout: 20, interval: 1, what: "a note" }), /Timed out after 20 ms waiting for a note$/);
+  await assert.rejects(
+    waitFor(() => { throw new Error("not ready"); }, { timeout: 20, interval: 1, what: "the page" }),
+    /waiting for the page \(last error: not ready\)/,
   );
-  click('[data-view="global"]');
-  await tick();
-  click("[data-like]");
-  await tick();
-  assert.equal(
-    w.document.querySelector("[data-like]").getAttribute("aria-pressed"),
-    "true",
-  );
-  click("[data-like]");
-  await tick();
-  assert.equal(
-    w.document.querySelector("[data-like]").getAttribute("aria-pressed"),
-    "false",
-  );
-  if (!w.HTMLDialogElement.prototype.showModal)
-    w.HTMLDialogElement.prototype.showModal = function () {
-      this.open = true;
-    };
-  if (!w.HTMLDialogElement.prototype.close)
-    w.HTMLDialogElement.prototype.close = function () {
-      this.dispatchEvent(new w.Event("close"));
-    };
-  click('[data-view="bookmarks"]');
-  click("#manage-bookmarks");
-  click("#list-load");
-  await tick();
-  assert.equal(
-    w.document.querySelector("#list-editor").elements.private.value,
-    privateBookmark,
-  );
-  assert.deepEqual(
-    JSON.parse(w.localStorage.getItem("outkast-bookmarks:" + pubkey)),
-    [note.id],
-  );
-  click("#list-close");
-  click('[data-view="discover"]');
-  w.document.querySelector("#search-input").value = "test";
-  w.document.querySelector("#search-form").requestSubmit();
-  await tick();
-  assert.match(w.document.querySelector("#feed").textContent, /hello test/);
-  assert.match(
-    w.document.querySelector("#search-results").textContent,
-    /Test article/,
-  );
-  click("[data-quote]");
-  assert.match(w.document.querySelector("#note").value, /nostr:nevent/);
-  click('[data-view="global"]');
-  assert.match(w.document.querySelector("#note").value, /nostr:nevent/);
-  w.document.querySelector("#note").value = "persist this draft";
-  w.document.querySelector("#note").dispatchEvent(new w.Event("input"));
-  click('[data-view="discover"]');
-  assert.equal(w.document.querySelector("#note").value, "persist this draft");
-  w.document.querySelector("#search-input").value = "tester@example.org";
-  w.document.querySelector("#search-form").requestSubmit();
-  await tick();
-  assert.match(w.document.querySelector("#content").textContent, /Tester/);
-  click("#verify-nip05");
-  await tick();
-  assert.match(
-    w.document.querySelector("#nip05-status").textContent,
-    /corrispondente/,
-  );
-  click('[data-view="discover"]');
-  await tick();
-  click("[data-reply]");
-  w.document.querySelector("#note").value = "a reply";
-  click("#publish");
-  await tick();
-  assert.ok(
-    events.some(
-      (e) =>
-        e.kind === 1 &&
-        e.content === "a reply" &&
-        e.tags.some((t) => t[0] === "e" && t[1] === note.id),
-    ),
-  );
-  click("[data-delete]");
-  await tick();
-  assert.ok(events.some((e) => e.kind === 5));
-  click("#login");
-  await tick();
-  assert.equal(w.document.querySelector("#login").textContent, "Connetti");
-  assert.deepEqual(errors, []);
-  dom.window.close();
 });

@@ -43,7 +43,9 @@ test("the cards read the last 24 hours from the relays, for people in the web on
 });
 
 test("Orbit never pans sideways, however long a hashtag or a name is", async ({ page }) => {
-  await richClient(page, { port: "", clock: false });
+  // The tags card lists what was posted in the last 24 hours, so it needs the fixture's own clock: against the real
+  // clock the fixed fixture notes age out of that window and the list is empty.
+  await richClient(page, { port: "" });
   await expect(page.locator('#orbit-context [data-orbit-card="tags"] .orbit-list')).toBeVisible();
   // Words with no break opportunity are what stretched the panel: a bare grid track grows to its widest word.
   await page.evaluate(() => {
