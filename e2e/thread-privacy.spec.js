@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { isolatedClient } from "./helpers/client.js";
+import { isolatedClient, goTo } from "./helpers/client.js";
 
 test("click and keyboard open a complete reply tree, including legacy branches", async ({
   page,
@@ -28,7 +28,7 @@ test("click and keyboard open a complete reply tree, including legacy branches",
     fullPage: true,
     animations: "disabled",
   });
-  await page.locator(".thread-back").click();
+  await page.locator("#header-back").click();
   await expect(page).not.toHaveURL(/thread/);
   await expect(page.locator(".thread-note")).toHaveCount(0);
   await page.locator(`[data-note-id="${id}"]`).focus();
@@ -38,6 +38,8 @@ test("click and keyboard open a complete reply tree, including legacy branches",
     id,
   );
   await page.locator("#login").click();
+  // Connecting swaps in the account's own draft, so text typed while it is still going would be replaced.
+  await expect(page.locator("#account-status")).toHaveText("Connesso", { timeout: 10000 });
   await page.locator("#note").fill("Una risposta dal thread");
   await page.locator("#note").press("Control+Enter");
   await expect
@@ -67,26 +69,31 @@ test("click and keyboard open a complete reply tree, including legacy branches",
   expect(errors).toEqual([]);
 });
 
-test("disabled avatars make no requests; enabling them uses lazy native images without referrers", async ({ page }) => {
+test("profile pictures load by default and the Privacy setting switches them off", async ({
+  page,
+}) => {
   const { requests, errors } = await isolatedClient(page, {
     avatars: true,
-    privateAvatars: true,
   });
-  await expect(page.locator("[data-avatar-image]")).toHaveCount(0);
-  expect(requests).toEqual([]);
-  await page.locator('.nav[data-view="settings"]').click();
-  await page.locator("#privacy-avatars").check();
-  await page.locator('.nav[data-view="global"]').click();
-  const image = page.locator("[data-avatar-image]").first();
-  await expect(image).toBeVisible();
-  await expect(image).toHaveAttribute("src", /^https:\/\/avatars\.example\//);
-  await expect(image).toHaveAttribute("loading", "lazy");
-  await expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
-  expect(requests.some((url) => url.startsWith("https://avatars.example/"))).toBe(true);
-  await page.locator('.nav[data-view="settings"]').click();
+  // No "load picture" button: pictures simply appear, from public HTTPS hosts only.
+  await expect(page.locator("[data-avatar-image]").first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Carica immagine del profilo" }),
+  ).toHaveCount(0);
+  expect(
+    requests.some((url) => url.startsWith("https://avatars.example/")),
+  ).toBe(true);
+  await goTo(page, "settings");
+  await page.locator("#settings-tab-privacy").click();
+  await expect(page.locator("#privacy-avatars")).toBeChecked();
   await page.locator("#privacy-avatars").uncheck();
+  const avatarRequests = () => requests.filter((url) => url.startsWith("https://avatars.example/")).length;
+  const before = avatarRequests();
   await page.locator('.nav[data-view="global"]').click();
   await expect(page.locator("[data-avatar-image]")).toHaveCount(0);
+  await expect(page.locator("[data-avatar-key]").first()).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(avatarRequests()).toBe(before);
   expect(errors).toEqual([]);
 });
 
@@ -102,7 +109,7 @@ test("oversized relay frames disconnect safely while local navigation still work
       ),
     )
     .toBeGreaterThan(0);
-  await page.locator('.nav[data-view="settings"]').click();
+  await goTo(page, "settings");
   await expect(page.locator("#page-title")).toHaveText("Impostazioni");
   expect(errors).toEqual([]);
 });

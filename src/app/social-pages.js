@@ -1,3 +1,4 @@
+import { timeMarkup } from "../ui/time.js";
 import { updateFeed } from "../ui/feed.js";
 import { identityLabel } from "../ui/identity.js";
 import { getPreferences, hiddenByPreferences, preferencesRevision } from "../services/preferences.js";
@@ -7,8 +8,6 @@ import { avatar } from "../ui/profile-card.js";
 import { profileName } from "../services/profiles.js";
 import { getLocale } from "../i18n/index.js";
 import { createPager } from "../services/pager.js";
-import * as nip19 from "nostr-tools/nip19";
-import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import { escapeHtml as esc, renderText } from "../lib/content.js";
 import { renderMarkdown } from "../lib/markdown.js";
 import {
@@ -333,7 +332,7 @@ export function createSocialPages({
         return `<article class="community-card" data-note-id="${e.id}"><button type="button" class="community-open" data-open-social="${e.id}">${cover ? `<img class="community-cover" data-avatar-src="${esc(cover)}" alt="Copertina della community" loading="lazy" referrerpolicy="no-referrer">` : '<span class="community-cover community-cover-empty"></span>'}<span class="community-copy"><strong data-user-content>${esc(tag(e,"name") || tag(e,"d"))}</strong>${tag(e,"description") ? `<span class="community-description" data-user-content>${esc(tag(e,"description"))}</span>` : ""}<span class="community-visit">Visita community →</span></span></button><div class="community-author">${avatar(e.pubkey, getProfile(e.pubkey))}${identityLabel(e.pubkey,getProfile(e.pubkey))}</div></article>`;
       }
       const cover = publicNetworkUrl(tag(e,"image"));
-      return `<article class="note social-card" data-note-id="${e.id}">${avatar(e.pubkey, getProfile(e.pubkey))}<div class="note-body">${cover ? `<img class="article-cover" data-avatar-src="${esc(cover)}" alt="Copertina dell’articolo" loading="lazy">` : ""}<h3 data-user-content>${esc(e.kind === 30023 ? tag(e,"title") || "Articolo" : e.content)}</h3><p data-user-content>${esc(e.kind === 30023 ? tag(e,"summary") : "Sondaggio pubblico")}</p><small>${identityLabel(e.pubkey,getProfile(e.pubkey))}</small><div class="message-controls"><button data-open-social="${e.id}">Apri</button></div></div></article>`;
+      return `<article class="note social-card" data-note-id="${e.id}">${avatar(e.pubkey, getProfile(e.pubkey))}<div class="note-body">${cover ? `<img class="article-cover" data-avatar-src="${esc(cover)}" alt="Copertina dell’articolo" loading="lazy">` : ""}<h3 data-user-content>${esc(e.kind === 30023 ? tag(e,"title") || "Articolo" : e.content)}</h3><p data-user-content>${esc(e.kind === 30023 ? tag(e,"summary") : "Sondaggio pubblico")}</p><small class="social-byline">${identityLabel(e.pubkey,getProfile(e.pubkey))} · ${timeMarkup(e.created_at)}</small><div class="message-controls"><button data-open-social="${e.id}">${e.kind === 30023 ? "Leggi" : "Apri"}</button></div></div></article>`;
     }}));
     main().classList.toggle("community-grid", page === "communities");
     updateFeed(main(), rows.length ? rows : '<p class="empty">Nessun contenuto ricevuto per questo filtro.</p>');
@@ -681,7 +680,7 @@ export function createSocialPages({
           .join("\n"),
         relays: (existing
           ? communityRelays(existing, getRelays())
-          : getRelays().slice(0, 4)
+          : getRelays().filter((u) => u.startsWith("wss:")).slice(0, 4)
         ).join("\n"),
       });
     const el = form(

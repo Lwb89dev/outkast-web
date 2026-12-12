@@ -30,7 +30,7 @@ Logo e font ottimizzati sono già inclusi. Per rigenerarli dagli originali in `n
 
 ## Interfaccia OUTKAST
 
-Il webclient riprende logo, Ubuntu Sans e palette dell’app Android, con superfici scure, accento arancione e tema chiaro persistente. Sul tema chiaro l’arancione dei controlli è scurito per mantenere il contrasto dei testi. Font e icone Lucide sono serviti localmente, senza CDN, Google Fonts o servizi Google.
+Il webclient riprende logo e palette dell’app Android e li porta nell’identità **Underground Glass**: vetro fumé con accento brace (#FF6338), pannelli flottanti, feed editoriale aperto, pannello contestuale **Orbit**. Temi scuro (predefinito), chiaro, OLED e di sistema; trasparenza ridotta, densità e movimento regolabili da Impostazioni → Aspetto. Font (Geist e Space Grotesk) e icone Lucide sono serviti localmente, senza CDN, Google Fonts o servizi Google. Vedi [docs/UNDERGROUND_GLASS_DESIGN_SYSTEM.md](docs/UNDERGROUND_GLASS_DESIGN_SYSTEM.md) e [docs/UI_UX_REDESIGN_REPORT.md](docs/UI_UX_REDESIGN_REPORT.md).
 
 Navigazione laterale su desktop; dock con Home, Scopri, Orbit, Notifiche e Messaggi su mobile. Orbit raccoglie tutte le sezioni. I controlli principali hanno aree interattive di almeno 44 px; le note hanno azioni etichettate e un menu per le opzioni secondarie. Il composer mantiene gli allegati espandibili e supporta Ctrl/⌘ + Invio. Per gli ospiti resta inizialmente compatto; dopo l’accesso il benvenuto lascia spazio al feed.
 

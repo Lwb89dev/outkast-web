@@ -1,10 +1,16 @@
+import "../ui/appearance.js";
+import { timeMarkup, startTimeUpdates } from "../ui/time.js";
+import { createOrbit } from "../ui/orbit.js";
+import { appearanceSection, filtersSection, preferencesSection, privacySection, consoleSection, mediaSection } from "../ui/settings-sections.js";
+import { initLightbox } from "../ui/lightbox.js";
+import { createPalette } from "../ui/palette.js";
 import { pollCard, createFeedPolls } from "../ui/poll-card.js";
 import { compileSearch } from "../services/advanced-search.js";
 import { mountSearchControls } from "../ui/search-controls.js";
 import { createMessagesPage } from "./messages-page.js";
 import { createPersonResolver } from "../services/people.js";
 import { createNotificationsPage } from "./notifications-page.js";
-import { getPreferences, loadPreferences, preferencesRevision, hiddenByPreferences } from "../services/preferences.js";
+import { getPreferences, loadPreferences, hiddenByPreferences } from "../services/preferences.js";
 import { identityLabel, initIdentityBadges, verifiedIdentity } from "../ui/identity.js";
 import { initSensitiveContent } from "../lib/sensitive.js";
 import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
@@ -18,7 +24,6 @@ import {
   initI18n,
   translate,
   getLocale,
-  languageControl,
 } from "../i18n/index.js";
 import {
   createProfiles,
@@ -28,25 +33,32 @@ import {
 import {
   createTrustGraph,
   createProfileGraph,
+  withinWeb,
 } from "../services/social-graph.js";
 import { rankFeed } from "../services/feed-policy.js";
+import { createFeedGate } from "../services/feed-gate.js";
 import {
   boundedPool,
   DEFAULT_RELAYS,
+  MAX_RELAYS,
   relaySelection,
+  bulkRelays,
 } from "../services/relay-policy.js";
+import { isLocalRelay, localRelayUrl } from "../lib/safe-url.js";
 import { avatar, createProfileCards } from "../ui/profile-card.js";
 import { createFeedback } from "../ui/feedback.js";
 import { mineEventLocally } from "../services/mining.js";
 import { updateFeed } from "../ui/feed.js";
 import { guardedWebSocket } from "../services/guarded-socket.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
-import { renderShell, noteActions } from "../ui/shell.js";
+import { renderShell, noteActions, noteMenu, destinations } from "../ui/shell.js";
 import { createInterface } from "../ui/interface.js";
 import { icon, labelButton } from "../ui/icons.js";
 import { createPublisher } from "../services/publisher.js";
 import { createRelayAccess } from "../services/relay-access.js";
 import { createPager } from "../services/pager.js";
+import { includeNotification } from "../services/notification-policy.js";
+import { createBookmarkManager } from "../services/bookmark-manager.js";
 import { createNotificationState } from "../services/notification-state.js";
 import { createZapValidator } from "../services/zap-receipts.js";
 import { createProfileDiscovery } from "../services/profile-discovery.js";
@@ -63,6 +75,7 @@ import { notificationTarget } from "../lib/notification-target.js";
 import { showListDialog } from "./list-dialog.js";
 import { createLazySocialPages } from "./lazy-social-pages.js";
 import { guardSigner } from "../services/signer.js";
+import { loadSession, saveSession, clearSession } from "../services/session-store.js";
 import { createNoteStats } from "../services/note-stats.js";
 import { inspectInvoice } from "../services/invoices.js";
 import { openZapDialog } from "./zap-dialog.js";
@@ -71,14 +84,16 @@ import {
   secureRelay,
 } from "../services/relay-directory.js";
 import { createComposer } from "./composer.js";
+import { createScheduledNotes, dueEvent, pollEnded } from "../services/scheduled-notes.js";
+import { createOrbitPulse } from "../services/orbit-pulse.js";
 import { parseRoute, routeHash } from "../lib/routes.js";
 import { SimplePool } from "nostr-tools/pool";
 import * as nip19 from "nostr-tools/nip19";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import "../../style.css";
-import { renderText, configureContent } from "../lib/content.js";
+import { renderText, configureContent, quotedIds } from "../lib/content.js";
 import { mergePublicList } from "../lib/lists.js";
-import { createMessaging, publicKey } from "../services/messaging.js";
+import { createMessaging } from "../services/messaging.js";
 import { createNwc } from "../services/nwc.js";
 function storedArray(key, fallback = []) {
   try {
@@ -91,8 +106,16 @@ function storedArray(key, fallback = []) {
   }
 }
 const defaults = DEFAULT_RELAYS;
-let relays = relaySelection(storedArray("outkast-relays", defaults));
+// Relays on this machine (`ws://localhost…`) are the person's own explicit choice. They live in their own
+// allow-list, are never published (NIP-65, zap requests, polls, communities) and are the only `ws://`
+// addresses the pool will ever accept (see relaySelection and the CSP).
+const LOCAL_RELAYS_KEY = "outkast-local-relays";
+let localRelays = [...new Set(storedArray(LOCAL_RELAYS_KEY).map(localRelayUrl).filter(Boolean))].slice(0, MAX_RELAYS);
+const saveLocalRelays = () => localStorage.setItem(LOCAL_RELAYS_KEY, JSON.stringify(localRelays));
+let relays = relaySelection([...storedArray("outkast-relays", defaults), ...localRelays], { local: localRelays });
 if (!relays.length) relays = [...defaults];
+// What is remembered as "my relays": the public ones; local ones are kept separately.
+const publicRelays = () => relays.filter((u) => !isLocalRelay(u));
 let blocked = new Set(),
   wotEnabled = true,
   wotMinimum = 1,
@@ -116,7 +139,6 @@ let contactsReady = false,
   profileSub = null,
   profileKey = null,
   searchTerm = "",
-  profileRequests = new Set(),
   bookmarks = new Set(
     storedArray("outkast-bookmarks:guest", storedArray("outkast-bookmarks")),
   ),
@@ -127,7 +149,7 @@ const rawPool = new SimplePool({
   verifyEvent: verifyNostrEvent,
   websocketImplementation: guardedWebSocket(),
 });
-const pool = boundedPool(rawPool, relays);
+const pool = boundedPool(rawPool, relays, { getLocal: () => localRelays });
 const store = createEventStore();
 const deletionWatcher = createDeletionWatcher({
   pool,
@@ -170,7 +192,34 @@ const profileCache = createProfiles({
   onChange: profileChanged,
 });
 profiles = profileCache.profiles;
-configureContent({ getProfile: (key) => profiles.get(key), requestProfile: (key) => profileCache.request(key) });
+// Quoted notes: resolved from what we already hold; missing ones are fetched in one small batch.
+const askedQuotes = new Set(), pendingQuotes = new Set();
+let quoteTimer;
+async function flushQuotes() {
+  const ids = [...pendingQuotes].slice(0, 40);
+  ids.forEach((id) => pendingQuotes.delete(id));
+  if (!ids.length) return;
+  try {
+    const events = await pool.querySync(relays, { ids, limit: ids.length });
+    let found = false;
+    for (const e of events) if (e.kind === 1 && store.put(e)) { found = true; fetchProfile(e.pubkey); }
+    if (found) drawNotes();
+  } catch {}
+  if (pendingQuotes.size) quoteTimer = setTimeout(flushQuotes, 400);
+}
+configureContent({
+  getProfile: (key) => profiles.get(key),
+  requestProfile: (key) => profileCache.request(key),
+  getEvent: (id) => store.get(id),
+  isHidden: (e) => muted.has(e.pubkey) || blocked.has(e.pubkey),
+  requestEvent: (id) => {
+    if (askedQuotes.has(id) || askedQuotes.size > 600) return;
+    askedQuotes.add(id);
+    pendingQuotes.add(id);
+    clearTimeout(quoteTimer);
+    quoteTimer = setTimeout(flushQuotes, 250);
+  },
+});
 const resolvePerson = createPersonResolver({ getProfiles: () => profiles, discover: profileDiscovery,
   ingest: ({ pubkey, profile }) => profiles.set(pubkey, cleanProfile(profile)),
 });
@@ -184,8 +233,13 @@ const trust = createTrustGraph({
       drawNotes();
       drawTrustStatus();
       social.refresh?.();
+      orbit.refresh();
+      // Orbit's cards read the web's last 24 hours once the first ring of the graph is known.
+      if (pubkey && !trust.loading && trust.graph.trusted.size > 1) pulse.start();
     }, 30);
   },
+  // The third ring (follows of follows of follows) only widens what Orbit can recognise.
+  onWide: () => orbit.refresh(),
 });
 const profileGraph = createProfileGraph({
   pool,
@@ -195,6 +249,11 @@ const profileGraph = createProfileGraph({
   },
 });
 let visibleLimit = 40;
+// Timelines hold still once loaded; arrivals wait behind a pill and the Home badge (see feed-gate.js).
+const GATED_VIEWS = new Set(["global", "following", "wot", "trending"]);
+const feedGate = createFeedGate();
+const gateKey = (mode) =>
+  [mode, pubkey || "", wotEnabled ? 1 : 0, wotMinimum, incomingPow, feedRelay || ""].join("|");
 const removed = new Set();
 let contactSub = null,
   notificationSub = null,
@@ -217,9 +276,7 @@ const notifications = new BoundedMap(2000);
 const notificationState = createNotificationState({
   getIdentity: () => pubkey,
 });
-let notificationPager = null,
-  notificationFilter = "all",
-  notificationUnread = false;
+let notificationPager = null;
 const zapValidator = createZapValidator({
   isDeleted: (id) => store.isDeleted(store.get(id)),
   getProfile: resolvePublicProfile,
@@ -280,18 +337,29 @@ const stats = createNoteStats({
   },
 });
 let publishing = false;
+const scheduledNotes = createScheduledNotes();
 const composer = createComposer({
   getIdentity: () => pubkey,
   getSigner: () => getSigner(),
   message,
   onPublish: publish,
   getProfileName: (key) => profileName(key, profiles.get(key)),
+  getRelays: () => relays,
+  scheduled: {
+    list: () => (pubkey ? scheduledNotes.list(pubkey) : []),
+    remove: (id) => {
+      if (pubkey) scheduledNotes.remove(pubkey, id);
+      armSchedule();
+    },
+    publishNow: (id) => sendScheduledNow(id),
+  },
 });
 const app = document.querySelector("#app");
 app.innerHTML = renderShell();
 const content = document.querySelector("#content");
 initIdentityBadges((identifier, key) => profileDiscovery.verify(identifier, key));
 initSensitiveContent();
+initLightbox();
 content.addEventListener("click", (event) => {
   const note = event.target.closest(".note[data-note-id]:not(.notification-item)");
   if (
@@ -321,7 +389,7 @@ content.addEventListener("keydown", (event) => {
   openThread(event.target.dataset.noteId);
 });
 const notificationsPage = createNotificationsPage({ container: content, getIdentity: () => pubkey, getItems: notificationItems,
-  getProfile: (key) => profiles.get(key), getTarget: notificationTarget, getZap: (id) => zapValidator.valid.get(id),
+  getProfile: (key) => profiles.get(key), getTarget: notificationTarget, getZap: (id) => zapValidator.valid.get(id), getNote: (id) => store.get(id),
   isRead: (id) => notificationState.isRead(id), markRead: (items) => notificationState.mark(items), onChange: updateBadges,
   onProfile: openProfile, onOpen: (target) => { if (target) target.page === "thread" ? openEvent(target.id) : openSocial(target.page, target.id); },
   more: () => notificationPager?.more(), onError: message,
@@ -347,6 +415,77 @@ const cards = createProfileCards({
 const interfaceUI = createInterface({
   getIdentity: () => pubkey,
   getProfile: () => profileKey,
+  getProfileData: (key) => profiles.get(key),
+  onBack: () => goBack(),
+});
+startTimeUpdates();
+let relaysReady = false;
+// Refresh what Orbit says every few minutes while the page is open (the pulse itself skips a run that is too soon).
+setInterval(() => {
+  if (pubkey && !document.hidden && !trust.loading) pulse.start();
+}, 10 * 60 * 1000);
+// What the web of trust did in the last 24 hours, read in the background for Orbit's cards.
+const pulse = createOrbitPulse({
+  pool,
+  getRelays: () => bulkRelays(relays),
+  // The people closest to you: everyone you follow, then the best-endorsed friends of friends.
+  getAuthors: () => [...(trust.graph.direct || []), ...(trust.graph.second || [])],
+  onChange: () => orbit.refresh(),
+});
+const orbit = createOrbit({
+  getNotes: () => notes,
+  getPulse: () => ({ notes: [...pulse.notes()], events: pulse.events(), loading: pulse.loading, loaded: pulse.loaded }),
+  onNote: (id) => openEvent(id),
+  onFollow: (key) => toggleFollow(key),
+  getView: () => selected,
+  getFollows: () => follows,
+  getIdentity: () => pubkey,
+  getProfile: (key) => profiles.get(key),
+  requestProfile: (key) => profileCache.request(key),
+  getProfileKey: () => profileKey,
+  getThreadIds: () => thread.ids,
+  isHidden: (n) => muted.has(n.pubkey) || blocked.has(n.pubkey) || removed.has(n.id) || hiddenByPreferences(n),
+  isInWeb: (key) => withinWeb(trust.graph, key),
+  getEvents: () => store.values(),
+  relayState: () => ({
+    ready: relaysReady,
+    offline: navigator.onLine === false,
+    online: [...pool.listConnectionStatus().values()].filter(Boolean).length,
+    total: relays.length,
+  }),
+  onSearch: openSearch,
+  onProfile: openProfile,
+});
+const bookmarkManager = createBookmarkManager({
+  pool,
+  getRelays: () => relays,
+  getIdentity: () => pubkey,
+  getSigner: () => getSigner(),
+  getSession: () => signerEpoch,
+  publish: (template) => publishTemplate(template),
+  onLocalChange: (id, saved, visibility) => {
+    if (saved) {
+      bookmarks.add(id);
+      visibility === "private" ? privateBookmarks.add(id) : privateBookmarks.delete(id);
+    } else {
+      bookmarks.delete(id);
+      privateBookmarks.delete(id);
+    }
+    persistAccountList("bookmarks", bookmarks);
+    drawNotes();
+  },
+});
+const palette = createPalette({
+  getProfiles: () => profiles,
+  getNotes: () => notes,
+  getFollows: () => follows,
+  pages: destinations.map(([id, iconName, label]) => [id, iconName, label]),
+  isHidden: (n) => muted.has(n.pubkey) || blocked.has(n.pubkey) || removed.has(n.id) || hiddenByPreferences(n),
+  onPage: (id) => document.querySelector(`.nav[data-view="${id}"]`)?.click(),
+  onProfile: (key) => openProfile(key),
+  onThread: (id) => openEvent(id),
+  onSearch: (query) => openSearch(query),
+  onArticle: (value, article) => openSocial(article ? "article" : "community", value),
 });
 const thread = createThreadLoader({
   pool,
@@ -426,6 +565,9 @@ function escape(s) {
 }
 function render() {
   interfaceUI.page(selected);
+  orbit.render();
+  if (!["global", "following", "wot", "trending"].includes(selected))
+    document.querySelector("#header-tabs").textContent = "";
   cards.close();
   if (selected !== "profile") profileGraph.stop();
   if (selected !== "thread") thread.stop();
@@ -462,40 +604,53 @@ function render() {
     return;
   }
   if (selected === "relays") {
-    content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">THE NETWORK</span><h2>Relay</h2></div></div><div class="empty">Scegli dove leggere e pubblicare. Le connessioni che aggiungi qui vengono salvate in questo browser.</div><form id="relay-form"><input id="relay-input" placeholder="wss://relay.example" required><button>Aggiungi</button></form><div id="relay-list"></div>`;
+    content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">THE NETWORK</span><h2>Relay</h2></div></div><div class="empty">Scegli dove leggere e pubblicare. Le connessioni che aggiungi qui vengono salvate in questo browser.</div><form id="relay-form"><input id="relay-input" placeholder="wss://relay.example oppure ws://localhost:7777" required autocomplete="off" spellcheck="false"><button>Aggiungi</button><label class="relay-local-confirm"><input type="checkbox" id="relay-local-ok"> Il relay ws:// è mio, gira su questo computer e la connessione non è cifrata.</label><p class="settings-hint">I relay pubblici usano wss://. Un relay locale (ws://) è accettato solo se l’indirizzo è localhost o 127.0.0.1, resta su questo browser e non viene mai pubblicato.</p></form><div id="relay-list"></div>`;
+    const connected = [...pool.listConnectionStatus()].filter(([, up]) => up).map(([url]) => url.replace(/\/$/, ""));
     document.querySelector("#relay-list").innerHTML = relays
       .map(
         (url, i) =>
-          `<p>${escape(url)} <button data-remove-relay="${i}">Rimuovi</button></p>`,
+          `<div class="relay-row"><span class="relay-dot" data-online="${connected.includes(url.replace(/\/$/, ""))}" role="img" aria-label="${connected.includes(url.replace(/\/$/, "")) ? "Online" : "Non connesso"}"></span><span class="relay-url" data-user-content>${escape(url)}</span>${isLocalRelay(url) ? '<small class="relay-tag">Locale · non cifrato</small>' : ""}<button type="button" data-remove-relay="${i}" aria-label="Rimuovi ${escape(url)}">Rimuovi</button></div>`,
       )
       .join("");
     document.querySelector("#relay-form").onsubmit = (e) => {
       e.preventDefault();
+      const raw = document.querySelector("#relay-input").value.trim();
       try {
-        const u = new URL(document.querySelector("#relay-input").value);
-        if (u.protocol !== "wss:") throw 0;
-        if (!relays.includes(u.href.replace(/\/$/, "")))
-          relays.push(u.href.replace(/\/$/, ""));
-        if (relays.length > 4) {
-          relays.pop();
-          return message("Puoi selezionare al massimo quattro relay.");
+        if (relays.length >= MAX_RELAYS) return message("Hai raggiunto il numero massimo di relay.");
+        if (/^ws:\/\//i.test(raw)) {
+          const local = localRelayUrl(raw);
+          if (!local)
+            return message("Un relay ws:// deve girare su questo computer: usa localhost o 127.0.0.1.");
+          if (!document.querySelector("#relay-local-ok").checked)
+            return message("Conferma che è un tuo relay locale non cifrato.");
+          if (!localRelays.includes(local)) localRelays.push(local);
+          saveLocalRelays();
+        } else {
+          const u = new URL(raw);
+          if (u.protocol !== "wss:" || !secureRelay(u.href)) throw 0;
+          const href = u.href.replace(/\/$/, "");
+          if (!relays.includes(href)) relays.push(href);
+          localStorage.setItem(
+            pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
+            JSON.stringify(publicRelays()),
+          );
         }
-        localStorage.setItem(
-          pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
-          JSON.stringify(relays),
-        );
         location.reload();
       } catch {
-        message("Inserisci un indirizzo wss:// valido.");
+        message("Inserisci un indirizzo wss:// valido (o ws://localhost per un relay locale).");
       }
     };
     document.querySelectorAll("[data-remove-relay]").forEach(
       (b) =>
         (b.onclick = () => {
-          relays.splice(Number(b.dataset.removeRelay), 1);
+          const [removed] = relays.splice(Number(b.dataset.removeRelay), 1);
+          if (isLocalRelay(removed)) {
+            localRelays = localRelays.filter((u) => u !== removed);
+            saveLocalRelays();
+          }
           localStorage.setItem(
             pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
-            JSON.stringify(relays),
+            JSON.stringify(publicRelays()),
           );
           location.reload();
         }),
@@ -513,40 +668,118 @@ function render() {
     renderExplore();
     return;
   }
-  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">${selected === "discover" ? "EXPLORE THE NETWORK" : "CONVERSAZIONI APERTE"}</span><h2>${selected === "following" ? "Dalla tua rete" : "Il tuo feed"}</h2></div><div class="feed-tab">${selected === "following" ? "Seguiti" : "Globale"} <span>●</span></div></div><div class="composer"><div class="avatar me"><img src="/logo.png" alt="OUTKAST"></div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="feed-label"><span>NOTE RECENTI</span><span>DALLA RETE NOSTR</span></div><div id="feed"></div>`;
-  composer.bind();
-  if (selected === "global") {
-    const control = document.createElement("label");
-    control.className = "feed-relay";
-    control.innerHTML =
-      'Esplora relay <select id="feed-relay"><option value="">Tutti i relay configurati</option>' +
-      relays
-        .map(
-          (url) =>
-            `<option value="${escape(url)}" ${url === feedRelay ? "selected" : ""}>${escape(url)}</option>`,
-        )
-        .join("") +
-      "</select>";
-    document.querySelector(".feed-head").after(control);
-    document.querySelector("#feed-relay").onchange = (e) => {
-      feedRelay = e.target.value;
-      visibleLimit = 40;
-      startGlobalFeed();
-      drawNotes();
-    };
-  }
+  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="new-notes"><button type="button" id="feed-new" hidden></button></div><div id="feed"></div>`;
+  composer.bind({ context: null });
+  document.querySelector("#feed-new").onclick = () => {
+    refreshTimeline();
+    drawNotesNow();
+    scrollToTop();
+  };
   mountFeedControls();
   drawNotes();
 }
-let drawFrame = null;
+let drawFrame = null, drawDelay = null;
+const drawnTimelines = new Set();
 function drawNotes() {
+  // While a timeline is still settling, batch arrivals instead of re-sorting on every single note.
+  // (Only when rows are already on screen: a freshly opened page must paint at once.)
+  const settling =
+    GATED_VIEWS.has(selected) &&
+    !feedGate.isFrozen(gateKey(selected)) &&
+    drawnTimelines.has(gateKey(selected)) &&
+    !!document.querySelector("#feed .note");
+  if (settling) {
+    if (drawFrame !== null || drawDelay !== null) return;
+    drawDelay = setTimeout(() => {
+      drawDelay = null;
+      drawNotesNow();
+    }, 450);
+    return;
+  }
+  // An urgent draw (new page, own note) overtakes a batched one that is still waiting.
+  if (drawDelay !== null) {
+    clearTimeout(drawDelay);
+    drawDelay = null;
+  }
   if (drawFrame !== null) return;
   drawFrame = requestAnimationFrame(() => {
     drawFrame = null;
     drawNotesNow();
   });
 }
+// The notes a timeline view would show right now, best first (nothing is cut off here).
+function timelineNotes(mode) {
+  const ranked = rankFeed(
+    [...notes.values()].sort((a, b) => b.created_at - a.created_at),
+    { mode, identity: pubkey, follows, graph: trust.graph, wot: wotEnabled, minimumPow: incomingPow, events: store.values() },
+  );
+  const onFeedRelay = (n) =>
+    [...(pool.seenOn.get(n.id) || [])].some((r) => new URL(r.url).href === new URL(feedRelay).href);
+  return ranked.filter(
+    (n) =>
+      !removed.has(n.id) &&
+      !hiddenByPreferences(n) &&
+      !store.isDeleted(n) &&
+      (mode !== "global" || !feedRelay || onFeedRelay(n)) &&
+      !muted.has(n.pubkey) &&
+      !blocked.has(n.pubkey) &&
+      (mode !== "following" || follows.has(n.pubkey)),
+  );
+}
+let settleTimer = 0, homePendingTimer = 0, homePending = 0;
+function showNewNotes(count) {
+  const pill = document.querySelector("#feed-new");
+  if (pill) {
+    pill.hidden = !count;
+    const label = count + " " + translate(count === 1 ? "nuova nota" : "nuove note");
+    if (count && pill.textContent !== label) pill.textContent = label;
+  }
+  if (selected === "global") setHomePending(count);
+}
+function setHomePending(count) {
+  if (homePending === count) return;
+  homePending = count;
+  updateBadges();
+}
+// Off the Home page the feed is not drawn, but the badge on Home must still learn about new notes.
+function scheduleHomePending() {
+  if (homePendingTimer || selected === "global") return;
+  homePendingTimer = setTimeout(() => {
+    homePendingTimer = 0;
+    const key = gateKey("global");
+    if (feedGate.isFrozen(key))
+      setHomePending(feedGate.pending(key, timelineNotes("global"), { limit: 40, identity: pubkey }));
+  }, 1500);
+}
+function scrollToTop() {
+  const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo?.({ top: 0, behavior: reduced ? "instant" : "smooth" });
+}
+function refreshTimeline(mode = selected) {
+  if (!GATED_VIEWS.has(mode)) return;
+  // Arrivals go in front of the list the person already has; only Trending is re-ranked from scratch.
+  feedGate.refresh(gateKey(mode), { keepOrder: mode !== "trending" });
+  if (mode === "global") setHomePending(0);
+}
 let pendingThreadFocus = null;
+const collapsedBranches = new Set();
+const THREAD_DEPTH_LIMIT = 4;
+// Hide collapsed branches and anything past the nesting limit ("continue the conversation").
+function visibleThreadRows(layout) {
+  const children = new Map();
+  for (const row of layout)
+    if (row.parent) children.set(row.parent, (children.get(row.parent) || 0) + 1);
+  const rows = [];
+  let hideBelow = Infinity;
+  for (const row of layout) {
+    if (row.depth > hideBelow) continue;
+    hideBelow = Infinity;
+    if (row.depth > THREAD_DEPTH_LIMIT) continue;
+    rows.push({ ...row, replies: children.get(row.event.id) || 0 });
+    if (row.relation === "reply" && collapsedBranches.has(row.event.id)) hideBelow = row.depth;
+  }
+  return rows;
+}
 function drawNotesNow() {
   const feed = document.querySelector("#feed");
   if (!feed) return;
@@ -557,23 +790,27 @@ function drawNotesNow() {
           threadId,
         )
       : [];
-  const tree = new Map(layout.map((row) => [row.event.id, row]));
-  let candidates =
-    selected === "thread"
-      ? layout.map((row) => row.event)
+  const visibleRows = selected === "thread" ? visibleThreadRows(layout) : [];
+  const tree = new Map(visibleRows.map((row) => [row.event.id, row]));
+  const gated = GATED_VIEWS.has(selected);
+  let candidates = gated
+    ? []
+    : selected === "thread"
+      ? visibleRows.map((row) => row.event)
       : [...notes.values()].sort((a, b) => b.created_at - a.created_at);
-  if (["global", "following", "wot", "trending"].includes(selected))
-    candidates = rankFeed(candidates, {
-      mode: selected,
-      identity: pubkey,
-      follows,
-      graph: trust.graph,
-      wot: wotEnabled,
-      minimumPow: incomingPow,
-      events: store.values(),
-    });
   if (selected === "discover" && searchPlan?.order === "top") candidates.sort((a,b) => { const score = (e) => { const c = stats.counts(e.id); return c.reactions + c.reposts * 2 + c.replies * 3; }; return score(b)-score(a) || b.created_at-a.created_at; });
-  const items = candidates
+  let items;
+  if (gated) {
+    const out = feedGate.update(gateKey(selected), timelineNotes(selected), { limit: visibleLimit, identity: pubkey });
+    items = out.notes;
+    showNewNotes(out.pending);
+    clearTimeout(settleTimer);
+    // From the first non-empty draw on, arrivals are batched while the list settles.
+    if (items.length) drawnTimelines.add(gateKey(selected));
+    // Still settling: look again shortly, so the list freezes even if no further note arrives.
+    // An empty list needs no timer: the first arrival draws it.
+    if (out.phase === "loading" && items.length) settleTimer = setTimeout(drawNotes, 800);
+  } else items = candidates
     .filter(
       (n) =>
         !removed.has(n.id) && !hiddenByPreferences(n) &&
@@ -611,24 +848,56 @@ function drawNotesNow() {
           privacyRevision(),
           tree.get(n.id)?.depth,
           tree.get(n.id)?.relation,
+          tree.get(n.id)?.replies,
+          collapsedBranches.has(n.id),
+          quotedIds(n).map((id) => (store.get(id) ? 1 : 0)).join(""),
         ]),
         render: () => {
           const p = profiles.get(n.pubkey) || {};
-          const name =
-            (typeof p.display_name === "string" && p.display_name) ||
-            (typeof p.name === "string" && p.name) ||
-            "Utente Nostr";
-          const date = new Date(n.created_at * 1000);
           const branch = tree.get(n.id);
+          const deleted = store.isDeleted(n);
+          const own = n.pubkey === pubkey;
+          const parentName = (id) => {
+            const parent = notes.get(id);
+            return profileName(parent?.pubkey || n.pubkey, profiles.get(parent?.pubkey));
+          };
           const context =
             branch?.relation === "selected"
               ? '<div class="thread-label">Nota selezionata</div>'
               : branch?.relation === "ancestor"
-                ? '<div class="thread-label">Contesto della conversazione</div>'
-                : branch?.parent
-                  ? `<div class="thread-context"><button type="button" data-thread="${branch.parent}">In risposta a <span data-user-content>${escape(profileName(notes.get(branch.parent)?.pubkey || n.pubkey, profiles.get(notes.get(branch.parent)?.pubkey)))}</span></button></div>`
-                  : "";
-          return `<article class="note ${branch ? "thread-note thread-level-" + Math.min(branch.depth, 4) + (branch.relation === "selected" ? " thread-selected" : "") : ""}" data-note-id="${n.id}" ${branch ? `data-thread-depth="${branch.depth}"` : ""} tabindex="0" aria-label="Apri conversazione">${avatar(n.pubkey, p)}<div class="note-body">${context}<div class="note-top"><button class="profile-link" data-user-content data-profile="${n.pubkey}">${identityLabel(n.pubkey, p)}</button><span>· ${escape(date.toLocaleString(getLocale(), { dateStyle: "short", timeStyle: "short" }))}</span></div><div class="handle">${escape(p.name ? "@" + p.name : "")} ${selected === "thread" && n.id === threadId ? "· Nota selezionata" : ""}${selected === "thread" && parentId(n) ? " · Risposta" : ""}</div>${n.kind === 1068 ? pollCard(n) : `<p data-user-content>${store.isDeleted(n) ? "Nota eliminata dall’autore" : renderText(n.content, { event: n })}</p>`}<div class="note-counts" data-counts="${n.id}" aria-live="polite"></div>${noteActions(n, { followed: follows.has(n.pubkey), saved: bookmarks.has(n.id), own: n.pubkey === pubkey })}</div></article>`;
+                ? ""
+                : selected !== "thread" && branch?.parent
+                  ? `<div class="thread-context"><button type="button" data-thread="${branch.parent}">${icon("reply", 13)}In risposta a <span data-user-content>${escape(parentName(branch.parent))}</span></button></div>`
+                  : selected !== "thread" && parentId(n)
+                    ? `<div class="thread-context"><button type="button" data-thread="${parentId(n)}">${icon("reply", 13)}Risposta</button></div>`
+                    : "";
+          const classes = ["note"];
+          if (branch) {
+            classes.push("thread-note", "thread-level-" + Math.min(branch.depth, THREAD_DEPTH_LIMIT));
+            if (branch.relation === "selected") classes.push("thread-selected");
+            if (branch.relation === "ancestor") classes.push("thread-ancestor");
+            if (branch.relation === "selected" || branch.relation === "reply") if (branch.replies) classes.push("has-replies");
+          }
+          const body = n.kind === 1068
+            ? pollCard(n)
+            : deleted
+              ? '<p class="note-deleted" data-user-content>Nota eliminata dall’autore</p>'
+              : `<p data-user-content>${renderText(n.content, { event: n })}</p>`;
+          const collapse = branch?.relation === "reply" && branch.replies
+            ? `<button type="button" class="note-collapse" data-collapse="${n.id}" aria-expanded="${!collapsedBranches.has(n.id)}">${icon("chevronDown", 14)}<span>${collapsedBranches.has(n.id) ? branch.replies + " risposte nascoste" : "Comprimi risposte"}</span></button>`
+            : "";
+          const deeper = branch?.depth === THREAD_DEPTH_LIMIT && branch.replies && !collapsedBranches.has(n.id)
+            ? `<button type="button" class="note-deeper" data-thread="${n.id}">Continua la conversazione ${icon("chevronRight", 14)}</button>`
+            : "";
+          return `<article class="${classes.join(" ")}" data-note-id="${n.id}" ${branch ? `data-thread-depth="${branch.depth}"` : ""} tabindex="0" aria-label="Apri conversazione">`
+            + `<div class="note-rail">${avatar(n.pubkey, p)}</div>`
+            + `<div class="note-body">${context}`
+            + `<div class="note-head"><div class="note-who"><button class="profile-link" data-user-content data-profile="${n.pubkey}">${identityLabel(n.pubkey, p)}</button><div class="note-meta"><span class="handle" data-user-content>${escape(typeof p.name === "string" && p.name ? "@" + p.name : "")}</span>${timeMarkup(n.created_at)}</div></div>${noteMenu(n, { followed: follows.has(n.pubkey), own })}</div>`
+            + body
+            + `<div class="note-counts" data-counts="${n.id}" aria-live="polite"></div>`
+            + noteActions(n, { saved: bookmarks.has(n.id) })
+            + collapse + deeper
+            + `</div></article>`;
         },
       }))
     : `<div class="empty feed-empty"><strong>${pubkey && wotEnabled ? "Nessuna nota nella rete fidata." : selected === "trending" ? "Nessuna tendenza verificata al momento." : "Qui iniziano le conversazioni."}</strong><p>${pubkey && wotEnabled ? "Segui alcune persone per costruire la tua rete. Il filtro non viene disattivato automaticamente." : "Le note arriveranno dai relay selezionati."}</p><button type="button" data-go="discover">Esplora Nostr</button></div>`;
@@ -734,13 +1003,48 @@ function drawNotesNow() {
   feed
     .querySelectorAll("[data-thread]")
     .forEach((b) => (b.onclick = () => openThread(b.dataset.thread)));
+  feed.querySelectorAll("[data-copy-note]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const note = notes.get(b.dataset.copyNote);
+        try {
+          const id = nip19.neventEncode({ id: b.dataset.copyNote, author: note?.pubkey });
+          await navigator.clipboard.writeText(id);
+          message("Identificativo della nota copiato.");
+        } catch {
+          message("Copia non disponibile in questo browser.");
+        }
+      }),
+  );
+  feed.querySelectorAll("[data-collapse]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const id = b.dataset.collapse;
+        collapsedBranches.has(id) ? collapsedBranches.delete(id) : collapsedBranches.add(id);
+        drawNotes();
+      }),
+  );
   feed.querySelectorAll("[data-bookmark]").forEach(
     (b) =>
       (b.onclick = () => {
         const id = b.dataset.bookmark;
-        bookmarks.has(id) ? bookmarks.delete(id) : bookmarks.add(id);
-        persistAccountList("bookmarks", bookmarks);
-        drawNotes();
+        const saved = !bookmarks.has(id);
+        // Settings → Preferences decides where a new bookmark lives. Local never touches the network;
+        // private is encrypted to the person's own key; public is a standard NIP-51 entry.
+        const visibility = pubkey ? getPreferences().bookmarksVisibility : "local";
+        if (visibility === "local") {
+          saved ? bookmarks.add(id) : bookmarks.delete(id);
+          privateBookmarks.delete(id);
+          persistAccountList("bookmarks", bookmarks);
+          drawNotes();
+          return;
+        }
+        b.disabled = true;
+        bookmarkManager
+          .set(id, { saved, visibility })
+          .then(() => message(saved ? (visibility === "private" ? "Salvata in privato." : "Salvata tra i segnalibri pubblici.") : "Segnalibro rimosso."))
+          .catch((err) => message(err.message))
+          .finally(() => { b.disabled = false; });
       }),
   );
   feed
@@ -822,42 +1126,147 @@ function updateStats() {
     updateStatsNow();
   });
 }
+const compact = (n) => (n > 0 ? new Intl.NumberFormat(getLocale(), { notation: "compact", maximumFractionDigits: 1 }).format(n) : "");
 function updateStatsNow() {
   document.querySelectorAll("[data-counts]").forEach((el) => {
-    const counts = stats.counts(el.dataset.counts);
-    const zaps = zapValidator.total({ eventId: el.dataset.counts });
+    const id = el.dataset.counts;
+    const counts = stats.counts(id);
+    const zaps = zapValidator.total({ eventId: id });
     const text = `${counts.replies} risposte · ${counts.reactions} reazioni · ${counts.reposts} repost · ${zaps.sats} sat verificati`;
     if (el.dataset.countsText !== text) {
       el.dataset.countsText = text;
       el.textContent = text;
     }
+    const note = el.closest(".note");
+    if (!note) return;
+    const setCount = (key, value) => {
+      const node = note.querySelector(`[data-count-for="${key}"]`);
+      const label = compact(value);
+      if (node && node.textContent !== label) node.textContent = label;
+    };
+    setCount("reply", counts.replies);
+    setCount("like", counts.reactions);
+    setCount("repost", counts.reposts);
+    setCount("zap", zaps.sats);
+    const zap = note.querySelector(".act-zap");
+    if (zap) zap.dataset.state = zaps.sats > 0 ? "confirmed" : "idle";
     for (const [field, kind] of [
       ["like", 7],
       ["repost", 6],
     ]) {
-      const button = document.querySelector(
-        `[data-${field}="${el.dataset.counts}"]`,
-      );
-      if (button) {
-        const active = !!stats.own(el.dataset.counts, pubkey, kind).length;
-        if (button.getAttribute("aria-pressed") === String(active)) continue;
-        button.setAttribute("aria-pressed", String(active));
-        button.title = active
-          ? kind === 7
-            ? "Annulla mi piace"
-            : "Annulla repost"
-          : kind === 7
-            ? "Mi piace"
-            : "Ripubblica";
-        labelButton(
-          button,
-          kind === 7 ? "like" : "repost",
-          kind === 7 ? "Mi piace" : "Repost",
-        );
-      }
+      const button = note.querySelector(`.act-${field}`);
+      if (!button) continue;
+      const active = !!stats.own(id, pubkey, kind).length;
+      if (button.getAttribute("aria-pressed") === String(active)) continue;
+      button.setAttribute("aria-pressed", String(active));
+      button.title = active
+        ? kind === 7 ? "Annulla mi piace" : "Annulla repost"
+        : kind === 7 ? "Mi piace" : "Ripubblica";
+      const label = button.querySelector(".button-label");
+      if (label) label.textContent = button.title;
+      if (active) interfaceUI.animate(button.querySelector("svg"), [{ transform: "scale(.7)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 260 });
     }
   });
 }
+// Mines (if the person asked for proof of work), signs, routes and files one note. Shared by "Pubblica" and by
+// scheduled notes that come due, so both take exactly the same path to the relays.
+async function sendNote(template, { signal, onProgress } = {}) {
+  const identity = pubkey;
+  const mined = outgoingPow
+    ? await mineEventLocally(template, outgoingPow, { signal, onProgress })
+    : template;
+  if (pubkey !== identity) throw new Error("Sessione cambiata.");
+  const event = await getSigner().signEvent(mined);
+  if (pubkey !== identity || event.pubkey !== identity || !verifyEvent(event))
+    throw new Error("Sessione cambiata.");
+  const destinations = await directory.destinations(event);
+  if (pubkey !== identity) throw new Error("Sessione cambiata.");
+  await publishRouted(destinations, event);
+  receiveNote(event);
+  return event;
+}
+const whenText = (ms) =>
+  new Date(ms).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+function scheduleSnapshot(snapshot) {
+  const { kind, tags, content } = snapshot.event;
+  scheduledNotes.add(pubkey, { due: snapshot.scheduleAt, event: { kind, tags, content } });
+  composer.clear(snapshot);
+  composer.refreshScheduled();
+  armSchedule();
+  message(
+    `Nota programmata per ${whenText(snapshot.scheduleAt)}. Resta su questo dispositivo: OUTKAST deve essere aperto a quell’ora.`,
+  );
+}
+let scheduleTimer = 0,
+  scheduleBusy = false,
+  missedAnnounced = "";
+function armSchedule() {
+  clearTimeout(scheduleTimer);
+  if (!pubkey) return;
+  const wait = scheduledNotes.nextIn(pubkey);
+  if (!Number.isFinite(wait)) return;
+  // Never sleep long: a laptop that wakes up late must notice within a minute.
+  scheduleTimer = setTimeout(runScheduled, Math.min(Math.max(wait, 1000), 60000));
+}
+async function sendScheduledItem(item, owner) {
+  if (pollEnded(item)) {
+    message("Il sondaggio programmato era già scaduto: non è stato pubblicato.");
+    return false;
+  }
+  await sendNote(dueEvent(item, owner));
+  return true;
+}
+async function runScheduled() {
+  clearTimeout(scheduleTimer);
+  const owner = pubkey;
+  if (!owner || scheduleBusy) return armSchedule();
+  scheduleBusy = true;
+  try {
+    const { ready, missed } = scheduledNotes.due(owner);
+    const missedKey = missed.map((m) => m.id).join(",");
+    if (missed.length && missedKey !== missedAnnounced) {
+      missedAnnounced = missedKey;
+      message(
+        missed.length === 1
+          ? "Una nota programmata è scaduta mentre OUTKAST era chiuso. Aprila da “Programma” per pubblicarla o annullarla."
+          : `${missed.length} note programmate sono scadute mentre OUTKAST era chiuso. Aprile da “Programma” per pubblicarle o annullarle.`,
+      );
+    }
+    for (const entry of ready) {
+      const item = scheduledNotes.take(owner, entry.id);
+      if (!item) continue;
+      try {
+        if (await sendScheduledItem(item, owner)) message("Nota programmata pubblicata.");
+      } catch (error) {
+        scheduledNotes.restore(owner, item);
+        message(`Nota programmata non inviata, riprovo: ${error.message || "controlla firmatario e relay."}`);
+      }
+    }
+  } finally {
+    scheduleBusy = false;
+    composer.refreshScheduled();
+    armSchedule();
+  }
+}
+async function sendScheduledNow(id) {
+  const owner = pubkey;
+  if (!owner) return;
+  const item = scheduledNotes.take(owner, id);
+  if (!item) return;
+  try {
+    if (await sendScheduledItem(item, owner)) message("Nota pubblicata.");
+  } catch (error) {
+    scheduledNotes.restore(owner, item);
+    message(error.message || "Pubblicazione non riuscita: controlla estensione e relay.");
+  } finally {
+    composer.refreshScheduled();
+    armSchedule();
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) runScheduled();
+});
+window.addEventListener("online", () => runScheduled());
 async function publish() {
   if (publishing) return;
   if (!pubkey) return message("Connetti prima un’estensione Nostr.");
@@ -868,13 +1277,13 @@ async function publish() {
     snapshot = composer.snapshot({
       replyTo: selected === "thread" ? store.get(threadId) : null,
     });
+    if (snapshot.scheduleAt) return scheduleSnapshot(snapshot);
   } catch (err) {
     return message(err.message);
   }
   publishing = true;
   composer.setBusy(true);
   try {
-    const identity = pubkey;
     miningController = new AbortController();
     const cancelMining = document.querySelector("#cancel-mining");
     if (cancelMining) {
@@ -882,27 +1291,17 @@ async function publish() {
       cancelMining.hidden = outgoingPow === 0;
       cancelMining.onclick = () => miningController.abort();
     }
-    const template = outgoingPow
-      ? await mineEventLocally(snapshot.event, outgoingPow, {
-          signal: miningController.signal,
-          onProgress: () => {
-            const status = document.querySelector("#mining-status");
-            if (status) status.textContent = "Proof of work in corso…";
-          },
-        })
-      : snapshot.event;
+    await sendNote(snapshot.event, {
+      signal: miningController.signal,
+      onProgress: () => {
+        const status = document.querySelector("#mining-status");
+        if (status) status.textContent = "Proof of work in corso…";
+      },
+    });
     miningController = null;
     document.querySelector("#mining-indicator").hidden = true;
-    if (pubkey !== identity) throw new Error("Sessione cambiata.");
-    const event = await getSigner().signEvent(template);
-    if (pubkey !== identity || event.pubkey !== identity || !verifyEvent(event))
-      throw new Error("Sessione cambiata.");
-    const destinations = await directory.destinations(event);
-    if (pubkey !== identity) throw new Error("Sessione cambiata.");
-    await publishRouted(destinations, event);
-    receiveNote(event);
     composer.clear(snapshot);
-    message("Nota pubblicata su almeno un relay.");
+    message(snapshot.event.kind === 1068 ? "Sondaggio pubblicato." : "Nota pubblicata su almeno un relay.");
     feedback.celebrate("publish", document.querySelector("#publish"));
   } catch (error) {
     message(
@@ -921,6 +1320,7 @@ async function publish() {
     composer.setBusy(false);
   }
 }
+let restoring = false, restoreRetry = 0, restoreTimer = 0, manualRestoreTried = false;
 document.querySelector("#login").onclick = async () => {
   if (pubkey) {
     contactSub?.close();
@@ -931,9 +1331,11 @@ document.querySelector("#login").onclick = async () => {
     notificationPager = null;
     notifications.clear();
     notificationsPage.reset();
+    messagesPage.reset();
     notificationState.load();
     chatPeer = null;
     remoteSession?.logout();
+    clearSession();
     signer = null;
     signerEpoch++;
     miningController?.abort();
@@ -945,6 +1347,8 @@ document.querySelector("#login").onclick = async () => {
     publisher.clear();
     relayAccess.reset();
     composer.switchIdentity();
+    armSchedule();
+    pulse.reset();
     switchAccountLists();
     notificationState.load();
     updateBadges();
@@ -962,37 +1366,73 @@ document.querySelector("#login").onclick = async () => {
     message("Sessione disconnessa.");
     return;
   }
+  // A remembered remote signer that could not be reached yet: the first click tries it again, the next
+  // one falls through to the browser extension.
+  if (loadSession()?.kind === "nip46" && !manualRestoreTried) {
+    manualRestoreTried = true;
+    restoreRetry = 0;
+    return restoreSession();
+  }
   if (!getSigner())
     return message("Installa un’estensione Nostr compatibile con NIP-07.");
   try {
     const raw = window.nostr;
-    pubkey = await raw.getPublicKey();
-    const identity = pubkey;
-    const version = ++signerEpoch;
-    signer = guardSigner(
-      raw,
-      identity,
-      () => pubkey === identity && version === signerEpoch,
-    );
-    composer.switchIdentity();
-    switchAccountLists();
-    notificationState.load();
-    updateBadges();
-    social.resetIdentity();
-    document.querySelector("#login").textContent =
-      profileName(pubkey, profiles.get(pubkey));
-    loadExperience();
-    loadOwnRelays();
-    loadFollows();
-    startNotifications();
-    fetchProfile(pubkey);
-    render();
+    const identity = await raw.getPublicKey();
+    startSession(identity, raw, { kind: "nip07" });
     message("Identità connessa.");
   } catch {
     message("Connessione annullata o non disponibile.");
   }
 };
+// One path for every way of signing in (extension, remote signer, automatic restore), so they cannot drift.
+function startSession(identity, raw, { kind } = {}) {
+  pubkey = identity;
+  const version = ++signerEpoch;
+  signer = guardSigner(
+    raw,
+    identity,
+    () => pubkey === identity && version === signerEpoch,
+  );
+  restoreRetry = 0;
+  manualRestoreTried = false;
+  if (kind === "nip07") saveSession({ kind, identity });
+  else if (kind === "nip46") persistRemoteSession(identity);
+  composer.switchIdentity();
+  armSchedule();
+  pulse.reset();
+  setTimeout(runScheduled, 2500);
+  switchAccountLists();
+  notificationState.load();
+  updateBadges();
+  social.resetIdentity();
+  const login = document.querySelector("#login");
+  login.disabled = false;
+  login.textContent = profileName(pubkey, profiles.get(pubkey));
+  loadExperience();
+  loadOwnRelays();
+  loadFollows();
+  startNotifications();
+  fetchProfile(pubkey);
+  render();
+}
+function persistRemoteSession(identity) {
+  const snapshot = remoteSession?.snapshot();
+  if (snapshot && !saveSession({ kind: "nip46", identity, ...snapshot }))
+    message("Questo browser non permette di ricordare la sessione: dovrai ricollegare il signer dopo la chiusura.");
+}
+// The remote signer pulls in the whole NIP-46 stack: load it on first use so Home starts without it.
+let remoteModule = null;
+async function ensureRemoteSession() {
+  remoteModule ||= import("../services/remote-signer.js").catch((error) => {
+    remoteModule = null;
+    throw error;
+  });
+  const { createRemoteSession } = await remoteModule;
+  remoteSession ||= createRemoteSession({ onAuth: (url) => remoteAuth(url) });
+  return remoteSession;
+}
 document.querySelector("#remote-login").onclick = async () => {
+  if (restoring) return message("Riconnessione in corso…");
   if (pubkey)
     return message(
       "Disconnetti la sessione attuale prima di collegare un signer remoto.",
@@ -1003,35 +1443,16 @@ document.querySelector("#remote-login").onclick = async () => {
   remoteLoginLoading = true;
   button.disabled = true;
   try {
-    const [{ createRemoteSession }, { showRemoteLogin }] = await Promise.all([
-      import("../services/remote-signer.js"),
+    const [session, { showRemoteLogin }] = await Promise.all([
+      ensureRemoteSession(),
       import("./login-dialog.js"),
     ]);
     if (pubkey || signerEpoch !== epoch) return;
-    remoteSession ||= createRemoteSession({ onAuth: (url) => remoteAuth(url) });
     remoteAuth = showRemoteLogin({
-      session: remoteSession,
+      session,
       getRelays: () => relays,
       onConnected: async (result) => {
-        pubkey = result.identity;
-        const identity = pubkey;
-        const version = ++signerEpoch;
-        signer = guardSigner(
-          result.signer,
-          identity,
-          () => pubkey === identity && version === signerEpoch,
-        );
-        composer.switchIdentity();
-        switchAccountLists();
-        social.resetIdentity();
-        document.querySelector("#login").textContent =
-          profileName(pubkey, profiles.get(pubkey));
-        loadExperience();
-        loadOwnRelays();
-        loadFollows();
-        startNotifications();
-        fetchProfile(pubkey);
-        render();
+        startSession(result.identity, result.signer, { kind: "nip46" });
         message("Signer remoto connesso.");
       },
     });
@@ -1042,6 +1463,18 @@ document.querySelector("#remote-login").onclick = async () => {
     button.disabled = false;
   }
 };
+// A person tapping a destination (rail, dock, brand, Orbit) asks for it fresh; browser Back/Forward and
+// deep links go through the same handler programmatically and must keep the list as it was.
+let personNavigated = false;
+document.addEventListener(
+  "click",
+  (event) => {
+    if (!event.isTrusted || !event.target.closest?.(".nav, [data-go]")) return;
+    personNavigated = true;
+    setTimeout(() => (personNavigated = false), 600);
+  },
+  true,
+);
 document.querySelectorAll(".nav").forEach(
   (b) =>
     (b.onclick = () => {
@@ -1050,10 +1483,12 @@ document.querySelectorAll(".nav").forEach(
         openProfile(pubkey);
         return;
       }
+      const sameView = selected === b.dataset.view;
       selected = b.dataset.view;
       socialId = "";
       setRoute(selected);
       visibleLimit = 40;
+      if (personNavigated) refreshTimeline(selected);
       if (profileSub) {
         profileSub.close();
         profileSub = null;
@@ -1071,6 +1506,8 @@ document.querySelectorAll(".nav").forEach(
         .querySelectorAll(".nav")
         .forEach((n) => n.classList.toggle("active", n === b));
       render();
+      // Tapping the page you are already on means "take me to the top" (a view change scrolls by itself).
+      if (personNavigated && sameView) scrollToTop();
     }),
 );
 render();
@@ -1084,14 +1521,10 @@ function startGlobalFeed() {
         receiveNote(e);
       },
       oneose() {
-        const online = [...pool.listConnectionStatus().values()].filter(
-          Boolean,
-        ).length;
-        document.querySelector("#relay-status").textContent = online
-          ? "Relay connessi"
-          : "Nessun relay raggiungibile";
-        document.querySelector("#relay-count").textContent =
-          online + "/" + relays.length;
+        relaysReady = true;
+        feedGate.endOfStoredEvents();
+        orbit.render();
+        drawNotes();
       },
     },
   );
@@ -1254,18 +1687,27 @@ function receiveNote(e) {
     notes.set(e.id, e);
     if (notes.size > 2000) notes.delete(notes.keys().next().value);
     fetchProfile(e.pubkey);
+    orbit.record(e.created_at);
     drawNotes();
+    scheduleHomePending();
   }
 }
 async function fetchProfile(key) {
   return profileCache.request(key);
 }
 function profileChanged(key, profile) {
-  if (key === pubkey) { document.querySelector("#login").dataset.userContent = ""; labelButton(document.querySelector("#login"), "logout", profileName(key, profile)); }
+  if (key === pubkey) {
+    document.querySelector("#login").dataset.userContent = "";
+    labelButton(document.querySelector("#login"), "logout", profileName(key, profile));
+    interfaceUI.syncAccount();
+    const me = document.querySelector(".composer .avatar.me");
+    if (me) me.innerHTML = composerAvatar();
+  }
   const event = profileCache.events.get(key);
   if (event) store.put(event);
   document.querySelectorAll(`[data-profile-name="${key}"]`).forEach((el) => { if (el.textContent !== profileName(key, profile)) el.textContent = profileName(key, profile); });
   cards?.refresh();
+  orbit.refresh();
   if (
     selected === "profile" &&
     profileKey === key &&
@@ -1274,10 +1716,11 @@ function profileChanged(key, profile) {
     renderExplore();
   else if (
     selected === "settings" &&
+    settingsTab === "account" &&
     pubkey === key &&
     !document.querySelector("#profile-form")?.dataset.dirty
   )
-    renderSettings();
+    paintSettings();
   else if (selected === "messages") messagesPage.refresh();
   else drawNotes();
 }
@@ -1301,12 +1744,12 @@ function renderExplore() {
     isThread = selected === "thread",
     isBookmarks = selected === "bookmarks";
   const p = profiles.get(profileKey) || {};
-  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">NOSTR</span><h2>${isProfile ? "Profilo" : isThread ? "Conversazione" : isBookmarks ? "Salvati" : "Scopri"}</h2></div></div>${
+  content.innerHTML = `${
     isProfile
-      ? `<div class="panel profile-panel">${profileDetails(profileKey, p)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p><div class="message-controls"><button data-profile-person="dm">Messaggio</button><button data-profile-person="block">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</button><button data-profile-person="mute">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</button></div>${typeof p.nip05 === "string" ? `<p>${escape(p.nip05)} <button id="verify-nip05">Verifica identificativo</button><span id="nip05-status" role="status"></span></p>` : ""}<button id="profile-zap">Invia zap</button><button id="profile-follow">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button></div>`
+      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p></div>`
       : isThread || isBookmarks
         ? `<p class="search-help">${isBookmarks ? "I segnalibri sono salvati solo in questo browser." : "Risposte trovate sui relay configurati."}</p>`
-        : `<form id="search-form"><label>Tipo<select id="search-kind">${Object.entries(
+        : `<form id="search-form" role="search"><label><span class="sr-only">Tipo</span><select id="search-kind">${Object.entries(
             {
               all: "Tutti",
               notes: "Note",
@@ -1323,17 +1766,9 @@ function renderExplore() {
             .join(
               "",
             )}</select></label><input id="search-input" placeholder="Cerca nome, nome@dominio, #hashtag o riferimenti Nostr" value="${escape(searchTerm)}"><button>Cerca</button></form><p class="search-help">Ricerca NIP-50 sui relay configurati che la supportano, con filtro locale sui risultati. Puoi aprire anche profili ed eventi.</p>`
-  }<div class="composer"><div class="avatar me"><img src="/logo.png" alt="OUTKAST"></div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="search-results"></div><div class="feed-label"><span>NOTE</span></div><div id="feed"></div>`;
-  composer.bind();
+  }<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="search-results"></div><div id="feed"></div>`;
+  composer.bind({ context: isThread ? "thread:" + threadId : null });
   if (isThread) {
-    const back = document.createElement("button");
-    back.className = "thread-back";
-    back.innerHTML = icon("back") + "<span>Torna al feed</span>";
-    back.onclick = () => {
-      if (history.state?.outkastThread) history.back();
-      else document.querySelector('.nav[data-view="global"]').click();
-    };
-    content.querySelector(".feed-head").prepend(back);
     const hint = document.createElement("p");
     hint.className = "search-help";
     hint.textContent =
@@ -1368,9 +1803,16 @@ function renderExplore() {
     document.querySelector("#copy-profile-key").onclick = async () => {
       try { await navigator.clipboard.writeText(nip19.npubEncode(profileKey)); message("Identità pubblica copiata."); } catch { message("Copia non disponibile in questo browser."); }
     };
-    document.querySelector("#profile-follow").onclick = () =>
-      toggleFollow(profileKey);
-    document.querySelector("#profile-zap").onclick = () => zap(profileKey);
+    // Someone else's profile has follow/zap; your own has "Modifica profilo", which opens Settings → Account.
+    const follow = document.querySelector("#profile-follow");
+    if (follow) follow.onclick = () => toggleFollow(profileKey);
+    const zapButton = document.querySelector("#profile-zap");
+    if (zapButton) zapButton.onclick = () => zap(profileKey);
+    const edit = document.querySelector("#profile-edit");
+    if (edit) edit.onclick = () => {
+      settingsTab = "account";
+      document.querySelector('.nav[data-view="settings"]')?.click();
+    };
     document.querySelector("#profile-follows").onclick = () =>
       showConnections(profileKey, "following");
     document.querySelector("#profile-followers").onclick = () =>
@@ -1387,7 +1829,8 @@ function renderExplore() {
       ?.addEventListener("click", async (e) => {
         const key = profileKey,
           value = p.nip05;
-        e.target.disabled = true;
+        const trigger = e.currentTarget;
+        trigger.disabled = true;
         const valid = await profileDiscovery.verify(value, key);
         if (selected === "profile" && profileKey === key) {
           const status = document.querySelector("#nip05-status");
@@ -1395,7 +1838,7 @@ function renderExplore() {
             status.textContent = valid
               ? " Identificativo corrispondente alla chiave"
               : " Non verificato o non raggiungibile";
-          e.target.disabled = false;
+          trigger.disabled = false;
         }
       });
   } else if (!isThread && !isBookmarks) {
@@ -1460,7 +1903,7 @@ function renderExplore() {
         });
       } catch(error) { message(error.message); return; }
       if (token !== searchGeneration || selected !== "discover") return;
-      searchTerm = q; searchPlan = plan;
+      searchTerm = q; searchPlan = plan; palette.remember(q);
       searchSub?.close(); searchPager?.reset(); searchResults.clear(); searchCandidateIds.clear();
       const receive = (event) => {
         if (token !== searchGeneration) return;
@@ -1484,6 +1927,21 @@ function renderExplore() {
     };
   }
   drawNotes();
+}
+function openSearch(query) {
+  selected = "discover";
+  searchTerm = query;
+  socialId = "";
+  setRoute("discover");
+  render();
+  const input = document.querySelector("#search-input");
+  if (!input) return;
+  input.value = query;
+  document.querySelector("#search-form")?.requestSubmit();
+}
+function goBack() {
+  if (history.state?.outkastThread || history.length > 1) history.back();
+  else document.querySelector('.nav[data-view="global"]').click();
 }
 function openProfile(key, hints = []) {
   if (!/^[a-f0-9]{64}$/.test(key)) return;
@@ -1511,61 +1969,140 @@ function openProfile(key, hints = []) {
   render();
 }
 
+let settingsTab = "appearance";
+const SETTINGS_TABS = [
+  ["appearance", "Aspetto"],
+  ["filters", "Filtri"],
+  ["preferences", "Preferenze"],
+  ["media", "Relay e media"],
+  ["privacy", "Privacy"],
+  ["account", "Account"],
+  ["console", "Console"],
+];
 function renderSettings() {
-  const profile = profiles.get(pubkey) || {};
-  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">YOUR ACCOUNT</span><h2>Impostazioni</h2></div></div>${pubkey ? `<div class="panel"><h3>Il tuo profilo</h3><p>Le modifiche vengono pubblicate sui relay con la tua estensione Nostr.</p><form id="profile-form" class="settings-form">${PROFILE_FIELDS.map(([key, label]) => `<label>${label}${key === "about" ? `<textarea name="${key}">${escape(typeof profile[key] === "string" ? profile[key] : "")}</textarea>` : `<input name="${key}" value="${escape(typeof profile[key] === "string" ? profile[key] : "")}">`}</label>`).join("")}<button>Salva profilo</button></form></div>` : '<div class="empty">Connetti la tua identità per modificare il profilo.</div>'}<div class="feed-head"><h2>Autori nascosti</h2></div><p class="search-help">Questa lista è salvata solo in questo browser.</p><div class="message-controls"><button id="import-mutes">Importa silenziati pubblici</button><button id="publish-mutes">Aggiungi alla lista pubblica Nostr</button><button id="manage-mutes">Gestisci pubblici e privati</button></div><p class="search-help">La pubblicazione rende visibili gli autori silenziati. Gli elementi privati delle liste esistenti vengono conservati.</p><div id="muted-list">${[...muted].map((key) => `<div class="muted-entry"><span>${escape(profileName(key, profiles.get(key)))}</span><button data-unmute="${key}">Mostra</button></div>`).join("") || '<div class="empty">Nessun autore nascosto.</div>'}</div>`;
-  document.querySelector("#manage-mutes").onclick = () =>
-    manageList(10000, "p");
-  document.querySelector("#import-mutes").onclick = () =>
-    syncList(10000, "p", muted, false);
-  document.querySelector("#publish-mutes").onclick = () =>
-    syncList(10000, "p", muted, true);
-  document.querySelectorAll("[data-unmute]").forEach(
+  content.innerHTML = `<div class="feed-mode-tabs settings-tabs" role="tablist" aria-label="Impostazioni">${SETTINGS_TABS.map(([id, label]) => `<button type="button" role="tab" id="settings-tab-${id}" data-settings-tab="${id}" aria-selected="${id === settingsTab}" aria-controls="settings-panel" tabindex="${id === settingsTab ? 0 : -1}">${label}</button>`).join("")}</div><div id="settings-panel" role="tabpanel" tabindex="-1"></div>`;
+  const tabs = content.querySelector(".settings-tabs");
+  const select = (id, focus = false) => {
+    settingsTab = id;
+    tabs.querySelectorAll("[role=tab]").forEach((tab) => {
+      const on = tab.dataset.settingsTab === id;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      if (on && focus) tab.focus();
+    });
+    paintSettings();
+  };
+  tabs.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-settings-tab]");
+    if (tab) select(tab.dataset.settingsTab);
+  });
+  tabs.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const ids = SETTINGS_TABS.map(([id]) => id);
+    const at = ids.indexOf(settingsTab);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? ids.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + ids.length) % ids.length;
+    e.preventDefault();
+    select(ids[next], true);
+  });
+  content.querySelector("#settings-panel").addEventListener("settings-reset", () => paintSettings());
+  paintSettings();
+}
+function paintSettings() {
+  const host = content.querySelector("#settings-panel");
+  if (!host) return;
+  host.replaceChildren();
+  const deps = { message };
+  if (settingsTab === "appearance") host.append(appearanceSection(deps));
+  else if (settingsTab === "filters") {
+    host.append(filtersSection(deps));
+    mountMutedPeople(host);
+  } else if (settingsTab === "preferences") {
+    host.append(preferencesSection(deps));
+    mountExperienceSettings(host);
+  } else if (settingsTab === "media") host.append(mediaSection(deps));
+  else if (settingsTab === "privacy")
+    host.append(
+      privacySection({
+        ...deps,
+        privacy: { enabled: privacyEnabled, set: (name, on) => {
+          setPrivacy(name, on);
+          if (name === "zap-verification" && on) for (const event of store.events.values()) if (event.kind === 9735) validateZap(event);
+        } },
+        onClearProfiles: () => { try { localStorage.removeItem("outkast-public-profiles-v2"); } catch {} },
+      }),
+    );
+  else if (settingsTab === "account") mountAccountSettings(host);
+  else
+    host.append(
+      consoleSection({
+        ...deps,
+        diagnostics: () => ({ store, pool, profiles, notesCount: notes.size }),
+      }),
+    );
+}
+function mountMutedPeople(host) {
+  const owner = pubkey || "guest";
+  const section = document.createElement("section");
+  section.className = "panel settings-card";
+  section.innerHTML = `<h3>Autori nascosti</h3><p class="settings-hint">Silenziare nasconde i contenuti pubblici di un autore senza bloccare i suoi messaggi. La lista è salvata in questo browser.</p><div class="message-controls"><button id="import-mutes">Importa silenziati pubblici</button><button id="publish-mutes">Aggiungi alla lista pubblica Nostr</button><button id="manage-mutes">Gestisci pubblici e privati</button></div><p class="settings-hint">La pubblicazione rende visibili gli autori silenziati. Gli elementi privati delle liste esistenti vengono conservati.</p><div id="muted-list">${[...muted].map((key) => `<div class="muted-entry"><span data-user-content>${escape(profileName(key, profiles.get(key)))}</span><button data-unmute="${key}">Mostra</button></div>`).join("") || '<div class="empty">Nessun autore nascosto.</div>'}</div><h3>Persone bloccate</h3><p class="settings-hint">Il blocco è locale a questa identità: nasconde contenuti e impedisce i DM in questo client.</p><div id="blocked-people">${[...blocked].map((key) => `<p><span data-user-content>${escape(profileName(key, profiles.get(key)))}</span> <button type="button" data-unblock="${key}">Sblocca</button></p>`).join("") || '<p class="settings-hint">Nessuna persona bloccata.</p>'}</div>`;
+  host.append(section);
+  section.querySelector("#manage-mutes").onclick = () => manageList(10000, "p");
+  section.querySelector("#import-mutes").onclick = () => syncList(10000, "p", muted, false);
+  section.querySelector("#publish-mutes").onclick = () => syncList(10000, "p", muted, true);
+  section.querySelectorAll("[data-unmute]").forEach(
     (b) =>
       (b.onclick = () => {
         muted.delete(b.dataset.unmute);
         persistAccountList("muted", muted);
-        renderSettings();
+        paintSettings();
       }),
   );
-  mountExperienceSettings();
-  const form = document.querySelector("#profile-form");
-  const initial = form ? Object.fromEntries(new FormData(form)) : {};
+  section.querySelectorAll("[data-unblock]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        blocked.delete(b.dataset.unblock);
+        localStorage.setItem("outkast-blocked:" + owner, JSON.stringify([...blocked]));
+        paintSettings();
+      }),
+  );
+}
+function mountAccountSettings(host) {
+  const profile = profiles.get(pubkey) || {};
+  const section = document.createElement("section");
+  section.className = "panel settings-card";
+  section.innerHTML = pubkey
+    ? `<h3>Il tuo profilo</h3><p class="settings-hint">Le modifiche vengono pubblicate sui relay con la tua estensione Nostr. Compila solo ciò che vuoi mostrare: tutti i campi sono pubblici.</p><form id="profile-form" class="settings-form">${PROFILE_FIELDS.map(([key, label]) => `<label>${label}${key === "about" ? `<textarea name="${key}">${escape(typeof profile[key] === "string" ? profile[key] : "")}</textarea>` : `<input name="${key}" value="${escape(typeof profile[key] === "string" ? profile[key] : "")}">`}</label>`).join("")}<button>Salva profilo</button></form>`
+    : '<h3>Il tuo profilo</h3><div class="empty">Connetti la tua identità per modificare il profilo.</div>';
+  host.append(section);
+  const form = section.querySelector("#profile-form");
+  if (!form) return;
+  const initial = Object.fromEntries(new FormData(form));
   const edited = new Set();
-  if (form)
-    form.oninput = (e) => {
-      if (e.target.name) edited.add(e.target.name);
-      form.dataset.dirty = "true";
-    };
-  if (form)
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      const identity = pubkey;
-      let current;
-      try {
-        const found = await pool.querySync(relays, {
-          kinds: [0],
-          authors: [identity],
-          limit: 1,
-        });
-        current = found.sort((a, b) => b.created_at - a.created_at)[0];
-        current = current ? JSON.parse(current.content) : {};
-      } catch {
-        return message("Impossibile recuperare il profilo attuale.");
-      }
-      if (pubkey !== identity) return;
-      const fields = Object.fromEntries(new FormData(form));
-      const changed = Object.fromEntries(
-        Object.entries(fields).filter(
-          ([key, value]) => edited.has(key) || value !== initial[key],
-        ),
-      );
-      const updated = { ...current, ...changed };
-      if (await sendEvent(0, [], JSON.stringify(updated))) {
-        profiles.set(pubkey, cleanProfile(updated));
-        message("Profilo pubblicato su almeno un relay.");
-      }
-    };
+  form.oninput = (e) => {
+    if (e.target.name) edited.add(e.target.name);
+    form.dataset.dirty = "true";
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const identity = pubkey;
+    let current;
+    try {
+      const found = await pool.querySync(relays, { kinds: [0], authors: [identity], limit: 1 });
+      current = found.sort((a, b) => b.created_at - a.created_at)[0];
+      current = current ? JSON.parse(current.content) : {};
+    } catch {
+      return message("Impossibile recuperare il profilo attuale.");
+    }
+    if (pubkey !== identity) return;
+    const fields = Object.fromEntries(new FormData(form));
+    const changed = Object.fromEntries(Object.entries(fields).filter(([key, value]) => edited.has(key) || value !== initial[key]));
+    const updated = { ...current, ...changed };
+    if (await sendEvent(0, [], JSON.stringify(updated))) {
+      profiles.set(pubkey, cleanProfile(updated));
+      delete form.dataset.dirty;
+      message("Profilo pubblicato su almeno un relay.");
+    }
+  };
 }
 
 function openThread(id) {
@@ -1576,6 +2113,7 @@ function openThread(id) {
       "",
       location.href,
     );
+  if (threadId !== id) collapsedBranches.clear();
   threadId = id;
   pendingThreadFocus = id;
   visibleLimit = 40;
@@ -1685,12 +2223,15 @@ function notificationItems() {
       !store.isDeleted(e) &&
       !muted.has(e.pubkey) &&
       !blocked.has(e.pubkey) &&
+      includeNotification(e, pubkey) &&
       (e.kind !== 9735 || zapValidator.valid.has(e.id)),
   );
 }
 function updateBadges() {
   const n = document.querySelector("#notifications-badge"),
-    m = document.querySelector("#messages-badge");
+    m = document.querySelector("#messages-badge"),
+    h = document.querySelector("#home-badge");
+  if (h) h.textContent = homePending ? (homePending > 99 ? "99+" : String(homePending)) : "";
   if (n)
     n.textContent = pubkey
       ? notificationState.count(notificationItems()) || ""
@@ -1853,6 +2394,11 @@ async function loadMore(items) {
     filter,
   );
   page.forEach(receiveNote);
+  // Older pages the person asked for join the end of a frozen timeline.
+  if (GATED_VIEWS.has(selected)) {
+    const ids = new Set(page.map((e) => e.id));
+    feedGate.append(gateKey(selected), timelineNotes(selected).filter((n) => ids.has(n.id)));
+  }
   drawNotes();
   if (!page.length) message("Nessun’altra nota ricevuta dai relay.");
 }
@@ -1996,8 +2542,7 @@ function mountRelayPreferences() {
           .querySelector(id)
           .value.split(/\s+/)
           .filter(Boolean);
-        if (values.length > 4)
-          throw new Error("Usa al massimo quattro relay per categoria.");
+        if (values.length > MAX_RELAYS) throw new Error("Troppi relay in questa categoria.");
         return [
           ...new Set(
             values.map((u) => {
@@ -2022,8 +2567,7 @@ function mountRelayPreferences() {
             ? ["r", u]
             : ["r", u, read.includes(u) ? "read" : "write"],
         );
-      if (new Set([...read, ...write]).size > 4)
-        throw new Error("Seleziona al massimo quattro relay in totale.");
+      if (new Set([...read, ...write]).size > MAX_RELAYS) throw new Error("Troppi relay in totale.");
       const event = await getSigner().signEvent({
         kind: 10002,
         pubkey: identity,
@@ -2040,7 +2584,7 @@ function mountRelayPreferences() {
       applyRelaySelection([...read, ...write]);
       localStorage.setItem(
         "outkast-relays:" + identity,
-        JSON.stringify(relays),
+        JSON.stringify(publicRelays()),
       );
       await Promise.any(pool.publish(relays, event));
       directory.entries.delete(identity);
@@ -2212,13 +2756,15 @@ store.subscribe((batch) => {
   });
 });
 window.addEventListener("outkast-nip05", () => { if (selected === "discover") { drawNotes(); drawSearchResults(); } });
-window.addEventListener("outkast-preferences", () => { drawNotes(); social.refresh?.(); if (selected === "notifications") notificationsPage.refresh(); });
+window.addEventListener("outkast-preferences", () => { drawNotes(); social.refresh?.(); updateBadges(); if (selected === "notifications") notificationsPage.refresh(); });
 window.addEventListener("outkast-privacy", () => {
   drawNotes();
   cards.refresh();
 });
 window.addEventListener("pagehide", () => {
   signerEpoch++;
+  // The signer may have moved us to other relays since sign-in: remember the current ones.
+  if (pubkey && loadSession()?.kind === "nip46") persistRemoteSession(pubkey);
   deletionWatcher.close();
   profileCache.close();
   nwc.disconnect();
@@ -2301,62 +2847,6 @@ function drawSearchResults() {
       }),
   );
 }
-async function showFollowingList(key) {
-  const dialog = document.createElement("dialog");
-  dialog.className = "zap-dialog";
-  dialog.innerHTML =
-    '<h3>Seguiti</h3><div id="following-list">Caricamento…</div><button id="following-more">Carica altri</button><button id="following-close">Chiudi</button>';
-  document.body.append(dialog);
-  dialog.showModal();
-  dialog.querySelector("#following-close").onclick = () => dialog.close();
-  dialog.onclose = () => dialog.remove();
-  let limit = 100,
-    ids = [];
-  const draw = () => {
-    dialog.querySelector("#following-list").innerHTML =
-      ids
-        .slice(0, limit)
-        .map(
-          (id) =>
-            `<p><button data-following-profile="${id}">${escape(profileName(id, profiles.get(id)))}</button></p>`,
-        )
-        .join("") || "Nessun seguito ricevuto.";
-    dialog.querySelectorAll("[data-following-profile]").forEach(
-      (b) =>
-        (b.onclick = () => {
-          dialog.close();
-          openProfile(b.dataset.followingProfile);
-        }),
-    );
-    dialog.querySelector("#following-more").disabled = limit >= ids.length;
-  };
-  dialog.querySelector("#following-more").onclick = () => {
-    limit += 100;
-    draw();
-  };
-  try {
-    await directory.load([key]);
-    const events = await pool.querySync(
-      [...new Set([...relays, ...directory.relaysFor(key, "write")])],
-      { kinds: [3], authors: [key], limit: 1 },
-    );
-    if (!dialog.isConnected) return;
-    const latest = events.sort((a, b) => b.created_at - a.created_at)[0];
-    ids = [
-      ...new Set(
-        (latest?.tags || [])
-          .filter((t) => t[0] === "p" && /^[a-f0-9]{64}$/.test(t[1]))
-          .map((t) => t[1]),
-      ),
-    ];
-    draw();
-  } catch {
-    if (dialog.isConnected)
-      dialog.querySelector("#following-list").textContent =
-        "Lista non disponibile.";
-  }
-}
-
 function mountRelayDiagnostics() {
   const section = document.createElement("section");
   section.id = "relay-diagnostics";
@@ -2453,11 +2943,8 @@ async function reconnectReaders() {
     social.open(selected, socialId);
   drawRelayDiagnostics();
 }
-window.addEventListener("online", reconnectReaders);
-window.addEventListener("offline", () => {
-  document.querySelector("#relay-status").textContent =
-    "Offline: i dati già caricati restano disponibili.";
-});
+window.addEventListener("online", () => { reconnectReaders(); orbit.render(); });
+window.addEventListener("offline", () => orbit.render());
 
 function contentRef(event) {
   return [30023, 34550].includes(event.kind)
@@ -2569,7 +3056,7 @@ function loadExperience() {
   );
 }
 function applyRelaySelection(values) {
-  const next = relaySelection(values);
+  const next = relaySelection([...values, ...localRelays], { local: localRelays });
   if (!next.length) return;
   if (next.join(",") === relays.join(",")) return;
   relays = next;
@@ -2607,34 +3094,48 @@ function scheduleFeedRefresh() {
     if (["global", "trending", "discover"].includes(selected)) { drawNotes(); drawSearchResults(); }
   }, 180);
 }
+function composerAvatar() {
+  if (!pubkey) return '<img src="/logo.png" alt="">';
+  return avatar(pubkey, profiles.get(pubkey), { interactive: false });
+}
+// Feed modes live in the sticky header; the secondary controls open from one popover.
 function mountFeedControls() {
-  if (!["global", "following", "wot", "trending"].includes(selected)) return;
-  const panel = document.createElement("section");
-  panel.className = "feed-controls";
-  panel.innerHTML = `<div class="feed-mode-tabs" role="group" aria-label="Ordine del feed">${[
+  const tabs = document.querySelector("#header-tabs");
+  if (!["global", "following", "wot", "trending"].includes(selected)) {
+    tabs.textContent = "";
+    return;
+  }
+  const relayOptions = relays
+    .map((url) => `<option value="${escape(url)}" ${url === feedRelay ? "selected" : ""}>${escape(url)}</option>`)
+    .join("");
+  tabs.innerHTML = `<div class="feed-tabs" role="group" aria-label="Ordine del feed">${[
     ["global", "Per te"],
     ["following", "Seguiti"],
     ["wot", "Amici di amici"],
     ["trending", "Tendenze"],
   ]
-    .map(
-      ([mode, label]) =>
-        `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`,
-    )
-    .join(
-      "",
-    )}</div><div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Amici di amici sono cronologici. Tendenze considera le ultime 48 ore, esclude duplicati e limita ogni autore a due note. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details>`;
-  content.querySelector(".feed-head")?.after(panel);
-  panel.querySelectorAll("[data-feed-mode]").forEach(
+    .map(([mode, label]) => `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`)
+    .join("")}<span class="tab-indicator" aria-hidden="true"></span></div><details class="feed-config"><summary class="icon-button" aria-label="Impostazioni del feed" title="Impostazioni del feed">${icon("sliders", 20)}</summary><div class="feed-config-panel float"><h3>Feed</h3>${selected === "global" ? `<label class="feed-relay">Esplora relay<select id="feed-relay"><option value="">Tutti i relay configurati</option>${relayOptions}</select></label>` : ""}<div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Amici di amici sono cronologici. Tendenze considera le ultime 48 ore, esclude duplicati e limita ogni autore a due note. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details></div></details>`;
+  tabs.querySelectorAll("[data-feed-mode]").forEach(
     (b) =>
       (b.onclick = () => {
+        if (selected === b.dataset.feedMode) return;
         selected = b.dataset.feedMode;
         visibleLimit = 40;
+        refreshTimeline(selected);
         setRoute(selected);
         render();
       }),
   );
-  panel.querySelector("#wot-toggle").onclick = () => {
+  const relaySelect = tabs.querySelector("#feed-relay");
+  if (relaySelect)
+    relaySelect.onchange = (e) => {
+      feedRelay = e.target.value;
+      visibleLimit = 40;
+      startGlobalFeed();
+      drawNotes();
+    };
+  tabs.querySelector("#wot-toggle").onclick = () => {
     wotEnabled = !wotEnabled;
     localStorage.setItem(
       "outkast-wot:" + (pubkey || "guest"),
@@ -2643,6 +3144,7 @@ function mountFeedControls() {
     render();
   };
   drawTrustStatus();
+  interfaceUI.placeIndicator();
   const actions = document.querySelector(".compose-actions");
   if (actions && !document.querySelector("#cancel-mining")) {
     const status = document.createElement("span");
@@ -2669,19 +3171,11 @@ function drawTrustStatus() {
     ? "Costruzione della rete fidata…"
     : `${follows.size} seguiti · ${trust.graph.second.size} amici di amici · ${coverage.loaded}/${coverage.total} liste ricevute`;
 }
-function mountExperienceSettings() {
+function mountExperienceSettings(host) {
   const section = document.createElement("section");
-  section.className = "panel experience-settings";
-  section.innerHTML = `<h3>Privacy delle connessioni</h3><div class="settings-form"><p>Le immagini vengono caricate automaticamente. I server esterni vedono il tuo indirizzo IP; puoi disattivare le immagini dei profili qui.</p><label><input id="privacy-avatars" type="checkbox" ${privacyEnabled("avatars") ? "checked" : ""}>Carica automaticamente le immagini dei profili</label><label><input id="privacy-zaps" type="checkbox" ${privacyEnabled("zap-verification") ? "checked" : ""}>Verifica automaticamente gli zap contattando i provider Lightning</label><p>Puoi verificare le ricevute di una singola nota dal menu Altro. Gli zap non verificati non vengono conteggiati.</p></div><h3>La tua esperienza</h3><div class="settings-form">${languageControl()}<label><input id="settings-wot" type="checkbox" ${wotEnabled ? "checked" : ""}>Usa la rete fidata per filtrare Home e Tendenze</label><label>Conferme necessarie dagli amici<select id="settings-wot-min">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === wotMinimum ? "selected" : ""}>${n}</option>`).join("")}</select></label><p class="search-help">La rete fidata include te, i tuoi seguiti e le persone seguite dai tuoi amici. Non garantisce l’assenza di spam. Senza contatti, il filtro resta attivo e il feed può essere vuoto.</p><label>Proof of work minimo per autori sconosciuti<select id="settings-incoming-pow">${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === incomingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><label>Proof of work delle tue note<select id="settings-outgoing-pow" ${typeof Worker === "undefined" ? "disabled" : ""}>${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === outgoingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><p class="search-help">Il mining usa il dispositivo prima della firma, può consumare batteria e può essere annullato conservando la bozza.</p><label><input id="settings-sounds" type="checkbox" ${feedback.enabled ? "checked" : ""}>Suoni per like, zap e pubblicazione</label><label>Volume<input id="settings-volume" type="range" min="0" max="0.5" step="0.01" value="${feedback.volume}"></label></div><h3>Persone bloccate</h3><p class="search-help">Il blocco è locale a questa identità: nasconde contenuti e impedisce i DM in questo client. Il silenziamento nasconde i contenuti pubblici senza bloccare i DM.</p><div id="blocked-people">${[...blocked].map((key) => `<p><span data-user-content>${escape(profileName(key, profiles.get(key)))}</span> <button type="button" data-unblock="${key}">Sblocca</button></p>`).join("") || '<p class="search-help">Nessuna persona bloccata.</p>'}</div>`;
-  content.prepend(section);
-  section.querySelector("#privacy-avatars").onchange = (e) =>
-    setPrivacy("avatars", e.target.checked);
-  section.querySelector("#privacy-zaps").onchange = (e) => {
-    setPrivacy("zap-verification", e.target.checked);
-    if (e.target.checked)
-      for (const event of store.events.values())
-        if (event.kind === 9735) validateZap(event);
-  };
+  section.className = "panel settings-card experience-settings";
+  section.innerHTML = `<h3>La tua esperienza</h3><div class="settings-form"><label class="switch-row" for="settings-wot"><span class="switch-copy"><strong>Rete fidata</strong><small>Filtra Home e Tendenze con te, i tuoi seguiti e le persone seguite dai tuoi amici. Non garantisce l’assenza di spam; senza contatti il feed può essere vuoto.</small></span><input id="settings-wot" class="switch" type="checkbox" role="switch" ${wotEnabled ? "checked" : ""}></label><label>Conferme necessarie dagli amici<select id="settings-wot-min">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === wotMinimum ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Proof of work minimo per autori sconosciuti<select id="settings-incoming-pow">${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === incomingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><label>Proof of work delle tue note<select id="settings-outgoing-pow" ${typeof Worker === "undefined" ? "disabled" : ""}>${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === outgoingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><p class="settings-hint">Il mining usa il dispositivo prima della firma, può consumare batteria e può essere annullato conservando la bozza.</p><label class="switch-row" for="settings-sounds"><span class="switch-copy"><strong>Suoni</strong><small>Per like, zap e pubblicazione.</small></span><input id="settings-sounds" class="switch" type="checkbox" role="switch" ${feedback.enabled ? "checked" : ""}></label><label>Volume<input id="settings-volume" type="range" min="0" max="0.5" step="0.01" value="${feedback.volume}"></label></div>`;
+  host.append(section);
   const owner = pubkey || "guest";
   section.querySelector("#settings-wot").onchange = (e) => {
     wotEnabled = e.target.checked;
@@ -2690,11 +3184,7 @@ function mountExperienceSettings() {
   section.querySelector("#settings-wot-min").onchange = (e) => {
     wotMinimum = Number(e.target.value);
     localStorage.setItem("outkast-wot-min:" + owner, String(wotMinimum));
-    trust.start(
-      pubkey,
-      [...follows].filter((key) => !blocked.has(key)),
-      wotMinimum,
-    );
+    trust.start(pubkey, [...follows].filter((key) => !blocked.has(key)), wotMinimum);
   };
   section.querySelector("#settings-incoming-pow").onchange = (e) => {
     incomingPow = Number(e.target.value);
@@ -2711,17 +3201,6 @@ function mountExperienceSettings() {
     );
   section.querySelector("#settings-sounds").onchange = sound;
   section.querySelector("#settings-volume").oninput = sound;
-  section.querySelectorAll("[data-unblock]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        blocked.delete(b.dataset.unblock);
-        localStorage.setItem(
-          "outkast-blocked:" + owner,
-          JSON.stringify([...blocked]),
-        );
-        renderSettings();
-      }),
-  );
 }
 async function personAction(action, key) {
   if (key === pubkey && ["block", "mute", "follow"].includes(action))
@@ -2848,3 +3327,75 @@ function showConnections(key, mode) {
 loadExperience();
 
 initI18n();
+
+// --- Persistent sign-in -------------------------------------------------------------------------------
+// The signer link is remembered (session-store.js) and re-established on every load, so reloads,
+// back/forward-cache returns, relay changes and new tabs do not sign the person out. Only an explicit
+// "Disconnetti" (or a signer that refuses us / a different extension account) forgets it.
+const waitForExtension = (ms) =>
+  new Promise((resolve) => {
+    const started = Date.now();
+    const look = () => {
+      if (window.nostr) return resolve(window.nostr);
+      if (Date.now() - started >= ms) return resolve(null);
+      setTimeout(look, 100);
+    };
+    look();
+  });
+// Transient problems keep the saved session (the signer may just be asleep); only a clear refusal drops it.
+const TRANSIENT = /timeout|non risponde|closed|failed to send|network|offline|not open|Failed to fetch/i;
+async function restoreSession() {
+  const saved = loadSession();
+  if (!saved || pubkey || restoring) return;
+  restoring = true;
+  clearTimeout(restoreTimer);
+  const login = document.querySelector("#login");
+  const idle = login.textContent;
+  login.disabled = true;
+  login.textContent = translate("Riconnessione…");
+  try {
+    if (saved.kind === "nip07") {
+      const raw = await waitForExtension(3000);
+      if (!raw) throw new Error("estensione non disponibile");
+      const identity = await raw.getPublicKey();
+      if (identity !== saved.identity) {
+        clearSession();
+        message("L’account dell’estensione è cambiato: collegati di nuovo.");
+        return;
+      }
+      startSession(identity, raw, { kind: "nip07" });
+    } else {
+      const session = await ensureRemoteSession();
+      const result = await session.restore(saved);
+      if (result.identity !== saved.identity) {
+        remoteSession?.close();
+        clearSession();
+        message("Il signer remoto ora usa un’altra identità: collegati di nuovo.");
+        return;
+      }
+      startSession(result.identity, result.signer, { kind: "nip46" });
+    }
+    restoreRetry = 0;
+  } catch (error) {
+    remoteSession?.close();
+    const keep = saved.kind === "nip07" || TRANSIENT.test(String(error?.message));
+    if (!keep) {
+      clearSession();
+      message("Il signer ha revocato questo accesso: collegati di nuovo.");
+    } else if (restoreRetry++ < 3) {
+      // The signer or the network may simply be asleep: try again soon, and as soon as the tab is back.
+      message("Signer non raggiungibile: riprovo tra poco.");
+      restoreTimer = setTimeout(restoreSession, 15000 * restoreRetry);
+    } else message("Sessione non ripristinata: premi Connetti per riprovare.");
+  } finally {
+    restoring = false;
+    login.disabled = false;
+    if (!pubkey) login.textContent = idle;
+  }
+}
+window.addEventListener("online", () => restoreSession());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") restoreSession();
+});
+restoreSession();
+

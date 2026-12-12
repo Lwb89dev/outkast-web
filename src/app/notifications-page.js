@@ -3,19 +3,42 @@ import { avatar } from "../ui/profile-card.js";
 import { identityLabel } from "../ui/identity.js";
 import { escapeHtml as esc } from "../lib/content.js";
 import { getPreferences } from "../services/preferences.js";
+import { profileName } from "../services/profiles.js";
+import { timeMarkup } from "../ui/time.js";
+import { icon } from "../ui/icons.js";
+import { plainPreview } from "../lib/plain-preview.js";
+
 const kinds = { mentions: [1], reactions: [7], reposts: [6], comments: [1111], approvals: [4550], zaps: [9735] };
+const FILTERS = { all: "Tutte", mentions: "Menzioni", reactions: "Reazioni", reposts: "Repost", comments: "Commenti", approvals: "Approvazioni", zaps: "Zap verificati" };
+// Type -> icon shown on the avatar corner. Never a color alone: the verb is also written out.
+const BADGES = { 7: "like", 6: "repost", 1: "at", 1111: "messages", 4550: "check", 9735: "zap" };
+
+const preview = (text, getProfile) => plainPreview(text, (key) => profileName(key, getProfile(key)));
+
 export function createNotificationsPage({ container, getIdentity, getItems, getProfile,
-  getTarget, getZap, isRead, markRead, onChange, onOpen, onProfile, more, onError,
+  getTarget, getZap, getNote = () => null, isRead, markRead, onChange, onOpen, onProfile, more, onError,
 }) {
   let filter = "all", unread = false, snapshot = null, frame = null;
+  const verb = (e, zap, count) => {
+    const others = count > 1 ? ` e altre ${count - 1} persone` : "";
+    if (e.kind === 7) return { head: "ha reagito" + others, text: e.content && e.content !== "+" ? e.content : "" };
+    if (e.kind === 6) return { head: "ha ripubblicato" + others, text: "" };
+    if (e.kind === 4550) return { head: "ha approvato il tuo post in una community", text: "" };
+    if (zap) return { head: "ti ha inviato " + (BigInt(zap.millisats) / 1000n).toLocaleString() + " sat", text: "" };
+    if (e.kind === 1111) return { head: "ha commentato", text: preview(e.content, getProfile) };
+    // A kind-1 that points at one of our notes through an e tag is a reply, otherwise a plain mention.
+    const reply = e.tags?.some((t) => t[0] === "e");
+    return { head: reply ? "ti ha risposto" : "ti ha menzionato", text: preview(e.content, getProfile) };
+  };
   function draw() {
     frame = null;
     const root = container.querySelector("#notifications-view");
     if (!root) return;
     const all = getItems().filter((e) => (filter === "all" || kinds[filter]?.includes(e.kind)) && (!unread || !isRead(e.id)))
-      .sort((a,b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
+      .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
     if (!snapshot?.length) snapshot = all.map((e) => e.id);
     const allowed = new Set(snapshot), pending = all.filter((e) => !allowed.has(e.id));
+    // Arrivals wait behind a button: the list under the reader's eyes never reorders.
     const fresh = root.querySelector("#notification-new");
     fresh.hidden = !pending.length;
     const pendingLabel = `Mostra ${pending.length} nuove notifiche`;
@@ -23,37 +46,65 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     const groups = new Map();
     for (const e of all.filter((e) => allowed.has(e.id))) {
       const target = getTarget(e);
-      const key = getPreferences().groupNotifications && [6,7,9735].includes(e.kind) && target ? e.kind + ":" + target.id : e.id;
+      const key = getPreferences().groupNotifications && [6, 7, 9735].includes(e.kind) && target ? e.kind + ":" + target.id : e.id;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(e);
     }
     const rows = [...groups].map(([id, events]) => {
       const e = events[0], zap = getZap(e.id), person = zap?.sender || e.pubkey;
-      const label = e.kind === 7 ? "Ha reagito: " + e.content : e.kind === 6 ? "Ha ripubblicato una nota" : e.kind === 4550 ? "Post approvato in una community" : zap ? "Zap verificato: " + (BigInt(zap.millisats) / 1000n).toLocaleString() + " sat" : (e.kind === 1111 ? "Commento: " : "Menzione: ") + e.content;
-      const read = events.every((e) => isRead(e.id));
-      return { id, revision: JSON.stringify([events.map((e) => e.id), read, getProfile(person), label]), render: () => `<article class="note notification-item ${read ? "" : "unread"}" data-note-id="${esc(id)}">${avatar(person, getProfile(person))}<div class="note-body"><div class="notification-person"><button class="profile-link" data-who="${person}">${identityLabel(person, getProfile(person))}</button>${events.length > 1 ? `<span>e altre ${events.length - 1} notifiche</span>` : ""}<time>${esc(new Date(e.created_at * 1000).toLocaleDateString())}</time></div><p class="notification-preview" data-user-content>${esc(label)}</p><div class="message-controls">${getTarget(e) ? `<button data-open-notification="${e.id}">Apri contenuto</button>` : ""}<button data-read-notification="${esc(id)}">${read ? "Letta" : "Segna letta"}</button></div></div></article>` };
+      const read = events.every((x) => isRead(x.id));
+      const target = getTarget(e);
+      const said = verb(e, zap, events.length);
+      // For reactions/reposts/zaps, quote the note they refer to when we have it.
+      const about = !said.text && target?.id ? getNote(target.id) : null;
+      const quoted = about ? preview(about.content, getProfile) : "";
+      return {
+        id,
+        revision: JSON.stringify([events.map((x) => x.id), read, getProfile(person), said, quoted]),
+        render: () => `<article class="note notification-item ${read ? "" : "unread"}" data-note-id="${esc(id)}" data-open-target="${target ? esc(e.id) : ""}">`
+          + `<div class="note-rail notification-rail">${avatar(person, getProfile(person))}<span class="notification-badge badge-${e.kind}" aria-hidden="true">${icon(BADGES[zap ? 9735 : e.kind] || "bell", 12)}</span></div>`
+          + `<div class="note-body"><div class="notification-person"><button type="button" class="profile-link" data-user-content data-who="${esc(person)}">${identityLabel(person, getProfile(person))}</button><span class="notification-verb">${esc(said.head)}</span>${timeMarkup(e.created_at)}</div>`
+          + (said.text ? `<p class="notification-preview" data-user-content>${esc(said.text)}</p>` : "")
+          + (quoted ? `<p class="notification-quoted" data-user-content>${esc(quoted)}</p>` : "")
+          + `<div class="notification-actions">${target ? `<button type="button" class="text-button" data-open-notification="${esc(e.id)}">Apri</button>` : ""}<button type="button" class="text-button" data-read-notification="${esc(id)}">${read ? "Letta" : "Segna letta"}</button></div></div></article>`,
+      };
     });
     const list = root.querySelector(".notification-list");
     updateFeed(list, rows.length ? rows : '<p class="empty">Nessuna notifica in questo filtro.</p>');
     list.querySelectorAll("[data-who]").forEach((b) => b.onclick = () => onProfile(b.dataset.who));
     list.querySelectorAll("[data-read-notification]").forEach((b) => b.onclick = () => { markRead(groups.get(b.dataset.readNotification)); onChange(); draw(); });
-    list.querySelectorAll("[data-open-notification]").forEach((b) => b.onclick = () => {
-      const event = all.find((e) => e.id === b.dataset.openNotification);
+    const open = (eventId) => {
+      const event = all.find((x) => x.id === eventId);
+      if (!event) return;
       markRead([event]); onChange(); onOpen(getTarget(event));
-    });
+    };
+    list.querySelectorAll("[data-open-notification]").forEach((b) => b.onclick = () => open(b.dataset.openNotification));
+    // The whole row opens its target, like every other note row, without stealing text selection.
+    list.onclick = (event) => {
+      const row = event.target.closest(".notification-item[data-open-target]");
+      if (!row?.dataset.openTarget || event.target.closest("a,button,summary") || window.getSelection()?.toString()) return;
+      open(row.dataset.openTarget);
+    };
   }
   return {
     render() {
-      if (!getIdentity()) { container.innerHTML = '<div class="feed-head"><h2>Notifiche</h2></div><p class="empty">Connetti la tua identità.</p>'; return; }
+      if (!getIdentity()) { container.innerHTML = '<p class="empty">Connetti la tua identità.</p>'; return; }
       if (!container.querySelector("#notifications-view")) {
         snapshot = null;
-        container.innerHTML = `<section id="notifications-view"><div class="feed-head"><h2>Notifiche</h2></div><div class="message-controls"><label>Tipo<select id="notification-filter">${Object.entries({all:"Tutte",mentions:"Menzioni",reactions:"Reazioni",reposts:"Repost",comments:"Commenti",approvals:"Approvazioni",zaps:"Zap verificati"}).map(([key,label]) => `<option value="${key}" ${key===filter?"selected":""}>${label}</option>`).join("")}</select></label><label><input id="notification-unread" type="checkbox" ${unread?"checked":""}> Solo non lette</label><button id="notification-read-all">Segna tutte come lette</button><button id="notification-older">Carica precedenti</button></div><button id="notification-new" hidden></button><div class="notification-list" aria-live="polite"></div></section>`;
-        container.querySelector("#notification-filter").onchange = (e) => { filter = e.target.value; snapshot = null; draw(); };
+        container.innerHTML = `<section id="notifications-view"><div class="notification-toolbar"><div class="feed-mode-tabs" id="notification-filter" role="group" aria-label="Tipo di notifica">${Object.entries(FILTERS).map(([key, label]) => `<button type="button" data-notification-filter="${key}" aria-pressed="${key === filter}">${label}</button>`).join("")}</div><div class="message-controls"><label><input id="notification-unread" type="checkbox" ${unread ? "checked" : ""}> Solo non lette</label><button type="button" id="notification-read-all">Segna tutte come lette</button></div></div><div class="new-notes"><button type="button" id="notification-new" hidden></button></div><div class="notification-list" aria-live="polite"></div><div class="notification-more"><button type="button" id="notification-older">Carica precedenti</button></div></section>`;
+        container.querySelector("#notification-filter").onclick = (e) => {
+          const button = e.target.closest("[data-notification-filter]");
+          if (!button) return;
+          filter = button.dataset.notificationFilter;
+          snapshot = null;
+          container.querySelectorAll("[data-notification-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+          draw();
+        };
         container.querySelector("#notification-unread").onchange = (e) => { unread = e.target.checked; snapshot = null; draw(); };
         container.querySelector("#notification-read-all").onclick = () => { markRead(getItems()); onChange(); draw(); };
         container.querySelector("#notification-new").onclick = () => { snapshot = null; draw(); };
         container.querySelector("#notification-older").onclick = async (e) => {
-          const button = e.target; button.disabled = true;
+          const button = e.currentTarget; button.disabled = true;
           try { await more(); snapshot = null; draw(); } catch (error) { onError(error.message); }
           finally { if (button.isConnected) button.disabled = false; }
         };

@@ -1,4 +1,6 @@
-import { publicNetworkUrl } from "../lib/safe-url.js";
+import { publicNetworkUrl, bulkRelays } from "../lib/safe-url.js";
+// A published relay list is read back whole; this only guards against absurd lists.
+const MAX_LIST = 32;
 export function secureRelay(value) {
   try {
     const u = new URL(value);
@@ -18,7 +20,7 @@ export function parseRelayList(event) {
     if (!t[2] || t[2] === "read") read.add(url);
     if (!t[2] || t[2] === "write") write.add(url);
   }
-  return { read: [...read].slice(0, 4), write: [...write].slice(0, 4), event };
+  return { read: [...read].slice(0, MAX_LIST), write: [...write].slice(0, MAX_LIST), event };
 }
 export function createRelayDirectory({
   pool,
@@ -71,8 +73,7 @@ export function createRelayDirectory({
     },
     async followingRequests(authors) {
       if (configuredOnly)
-        return getRelays()
-          .slice(0, 4)
+        return bulkRelays(getRelays())
           .flatMap((url) => {
             const requests = [];
             for (let i = 0; i < authors.length; i += 200)

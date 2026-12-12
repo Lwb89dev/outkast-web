@@ -3,7 +3,7 @@ export function showRemoteLogin({ session, getRelays, onConnected }) {
   const dialog = document.createElement("dialog");
   dialog.className = "zap-dialog";
   dialog.innerHTML =
-    '<h3>Signer remoto NIP-46</h3><p>La chiave dell’identità resta nel signer. Questa scheda conserva solo una chiave temporanea di comunicazione.</p><form class="settings-form" id="bunker-form"><label>URI bunker<input name="bunker" type="password" placeholder="bunker://…" required autocomplete="off"></label><button>Connetti bunker</button></form><button id="pair-generate">Genera URI nostrconnect</button><textarea id="pair-uri" readonly hidden aria-label="URI per il signer"></textarea><p id="remote-status" role="status"></p><a id="remote-auth" hidden target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Apri autorizzazione del signer</a><button id="remote-cancel">Annulla</button>';
+    '<h3>Signer remoto NIP-46</h3><p>La chiave dell’identità resta nel signer. Questo browser conserva solo una chiave di comunicazione per riconnettersi da solo; «Disconnetti» la elimina.</p><form class="settings-form" id="bunker-form"><label>URI bunker<input name="bunker" type="password" placeholder="bunker://…" required autocomplete="off"></label><button>Connetti bunker</button></form><button id="pair-generate">Genera URI nostrconnect</button><textarea id="pair-uri" readonly hidden aria-label="URI per il signer"></textarea><p id="remote-status" role="status"></p><a id="remote-auth" hidden target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Apri autorizzazione del signer</a><button id="remote-cancel">Annulla</button>';
   document.body.append(dialog);
   dialog.showModal();
   let connected = false,
@@ -47,7 +47,7 @@ export function showRemoteLogin({ session, getRelays, onConnected }) {
     if (pending) return;
     busy(true);
     try {
-      const { uri, result } = session.pairing(getRelays().slice(0, 4));
+      const { uri, result } = session.pairing(getRelays().filter((u) => u.startsWith("wss:")).slice(0, 4));
       const input = dialog.querySelector("#pair-uri");
       input.hidden = false;
       input.value = uri;

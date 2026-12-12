@@ -84,7 +84,8 @@ export async function requestZap({
     ["p", recipient],
     ["amount", String(amount)],
     ["lnurl", lnurl],
-    ["relays", ...relays],
+    // Only public relays go to a third party; a relay on this machine is nobody else's business.
+    ["relays", ...relays.filter((r) => /^wss:\/\//i.test(r))],
   ];
   if (note) tags.push(["e", note.id], ["k", String(note.kind)]);
   const request = await signEvent({

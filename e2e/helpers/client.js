@@ -135,7 +135,11 @@ export async function isolatedClient(page, options = {}) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("request", (request) => {
-    if (!request.url().startsWith("http://localhost:4175"))
+    if (
+      !request
+        .url()
+        .startsWith(`http://localhost:${process.env.OUTKAST_E2E_PORT || 4175}`)
+    )
       requests.push(request.url());
   });
   await page.route(/^https:\/\//, (route) => {
@@ -153,8 +157,9 @@ export async function isolatedClient(page, options = {}) {
   await page.exposeFunction("__testSign", (event) => finalizeEvent(event, key));
   await page.addInitScript(
     ({ fixture, pubkey, options }) => {
-      if (options.avatars)
-        localStorage.setItem("outkast-privacy:avatars", String(!options.privateAvatars));
+      // Profile pictures are on by default; only an explicit opt-out is stored.
+      if (options.privateAvatars)
+        localStorage.setItem("outkast-privacy:avatars", "false");
       window.__testPublished = [];
       window.__testSounds = 0;
       if (window.AudioContext) {
@@ -287,4 +292,22 @@ export async function isolatedClient(page, options = {}) {
     authors: authors.map(getPublicKey),
     threadNotes: threadNotes.map((e) => e.id),
   };
+}
+
+// Opens a destination the way a person would: the rail on wide screens (expanding "Altro" when the
+// item lives there) or the Orbit sheet on phones.
+export async function goTo(page, view) {
+  const rail = page.locator(`.sidebar .nav[data-view="${view}"]`);
+  if (await page.locator(".sidebar").isVisible()) {
+    if (!(await rail.isVisible())) await page.locator(".rail-more > summary").click();
+    await rail.click();
+    return;
+  }
+  const dock = page.locator(`.mobile-dock [data-go="${view}"]`);
+  if (await dock.isVisible()) return dock.click();
+  // Detail pages swap the Orbit trigger for a back arrow.
+  if (!(await page.locator("#open-orbit").isVisible()))
+    await page.locator("#header-back").click();
+  await page.locator("#open-orbit").click();
+  await page.locator(`#orbit-dialog [data-go="${view}"]`).click();
 }

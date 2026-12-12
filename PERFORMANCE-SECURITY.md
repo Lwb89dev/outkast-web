@@ -25,7 +25,7 @@ Il tempo di blocco diminuisce di circa il 99,4% in questo carico sintetico. La s
 - Verifica e consegna WebSocket distribuite in intervalli di circa 6 ms che cedono il controllo al browser e preservano l’ordine di EVENT, EOSE e OK.
 - Persistenza profili e aggiornamenti del grafo di fiducia raggruppati. Le liste già ammesse al grafo non vengono riverificate a ogni contatto ricevuto.
 - Recupero cancellazioni in gruppi stabili: una nuova nota non riapre tutti i gruppi esistenti.
-- Ubuntu Sans variabile convertito localmente in WOFF2 con fontTools 4.61.1 e Brotli 1.2.1: circa 562 KiB complessivi, rispetto a circa 1,8 MiB dei TTF. Originali e licenza restano nel repository.
+- Geist e Space Grotesk (OFL-1.1) variabili, già in WOFF2 e suddivisi per `unicode-range`: circa 132 KiB complessivi, rispetto a circa 572 KiB di Ubuntu Sans nella versione precedente. Un browser scarica solo i sottoinsiemi che la pagina usa davvero (il latino basta per l’italiano e l’inglese). Licenze in `public/fonts/LICENSE.txt`.
 - Ridotti blur e ombre ripetuti sulle schede. Animazioni locali e rispetto del movimento ridotto conservati.
 
 ## Leggibilità e conversazioni
@@ -62,7 +62,7 @@ Gli avatar remoti e la verifica automatica degli zap sono disattivati inizialmen
 
 Gli avatar usano CORS, senza credenziali o referrer, senza redirect, e vengono visualizzati tramite Blob locale. Se un host non consente CORS o restituisce un tipo non ammesso, resta l’iniziale. I Blob vengono revocati quando le immagini escono dal DOM. JSON NIP-05, provider Lightning e risposte Blossom usano la stessa politica di credenziali, redirect, timeout e dimensione massima. URL con credenziali, host locali, IP letterali e principali domini Google vengono rifiutati per queste connessioni e per i relay. Il controllo sintattico dei nomi non può escludere DNS rebinding o nomi pubblici che risolvono a indirizzi privati: servono anche controlli del browser/rete. Le immagini non rendono anonimi dopo il consenso.
 
-Profili malformati ridotti a campi stringa limitati, anche nei percorsi di ricerca e Lightning. Hash e firme verificati senza ereditare il Symbol di verifica da copie modificate. NWC usa un pool dedicato che chiude i relay al distacco; token e chiavi restano in memoria. All’uscita vengono eliminate le sessioni; un ripristino dalla back-forward cache ricarica l’interfaccia. La shell offline conserva solo asset propri e la revisione comprende font, logo e cataloghi.
+Profili malformati ridotti a campi stringa limitati, anche nei percorsi di ricerca e Lightning. Hash e firme verificati senza ereditare il Symbol di verifica da copie modificate. NWC usa un pool dedicato che chiude i relay al distacco; token e chiavi restano in memoria. Alla chiusura della pagina le connessioni vengono chiuse; un ripristino dalla back-forward cache ricarica l’interfaccia, che riprende l’accesso dal record descritto in `SECURITY.md` (solo «Disconnetti» lo cancella). La shell offline conserva solo asset propri e la revisione comprende font, logo e cataloghi.
 
 ## Server statico e DDoS
 

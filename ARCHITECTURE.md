@@ -60,7 +60,7 @@ Le integrazioni esterne devono avere codice verificabile e configurazione esplic
 
 `src/ui/feed.js` riconcilia le note per ID e markup generato. Conserva gli elementi DOM invariati quando arrivano nuovi eventi; le note modificate, eliminate o escluse dai filtri vengono aggiornate o rimosse. Il renderer del contenuto e la policy URL restano la barriera per i contenuti non attendibili.
 
-`style.css` centralizza token e componenti, con dock sotto 850 px e colonna Orbit da 1200 px. I font Ubuntu Sans originali sono locali e inclusi nella shell offline. Il tema non conserva dati dell’identità. Le animazioni usano la Web Animations API, senza script inline e senza deroghe alla CSP.
+I fogli di stile stanno in `src/styles/` (tokens, base, shell, feed, social, pages): i token semantici sono in `tokens.css`; il dock mobile compare sotto 850 px e la colonna Orbit da 1200 px. I font (Geist, Space Grotesk) sono locali e inclusi nella shell offline. Il tema non conserva dati dell’identità. Le animazioni usano la Web Animations API, senza script inline e senza deroghe alla CSP.
 
 ## Profili, fiducia e policy relay
 

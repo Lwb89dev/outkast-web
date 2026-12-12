@@ -164,6 +164,8 @@ test("client navigation, identity, search, replies and deletion with simulated r
   assert.match(w.document.querySelector("#feed").textContent, /hello test/);
   click("#login");
   await tick();
+  // Polls stay visible in the feed, but there is no dedicated navigation entry.
+  assert.equal(w.document.querySelector('[data-view="polls"]'), null);
   for (const view of [
     "following",
     "discover",

@@ -1,25 +1,35 @@
 import { secureRelay } from "./relay-directory.js";
+import { localRelayUrl, isLocalRelay, bulkRelays, BULK_RELAYS } from "../lib/safe-url.js";
+export { isLocalRelay, bulkRelays, BULK_RELAYS };
 import { BoundedMap, BoundedSet } from "../lib/bounded-collections.js";
 export const DEFAULT_RELAYS = [
   "wss://relay.damus.io",
   "wss://nos.lol",
   "wss://relay.primal.net",
 ];
-export const relaySelection = (values) =>
-  [
+// Not a product limit: a sanity ceiling so a corrupted or hostile list cannot open hundreds of sockets.
+export const MAX_RELAYS = 32;
+// `local` is the person's own allow-list of loopback relays (added by hand in Relay settings). A `ws://`
+// URL is only ever accepted if it is on that list AND is loopback: a relay named in somebody else's
+// event can never get through, because it is not on the list.
+export const relaySelection = (values, { local = [] } = {}) => {
+  const allowed = new Set((local || []).map(localRelayUrl).filter(Boolean));
+  return [
     ...new Set(
       (Array.isArray(values) ? values : [])
-        .map(secureRelay)
+        .map((u) => secureRelay(u) || (allowed.has(localRelayUrl(u)) ? localRelayUrl(u) : null))
         .filter(Boolean)
         .map((u) => u.replace(/\/$/, "")),
     ),
-  ].slice(0, 4);
-export function boundedPool(raw, initial) {
+  ].slice(0, MAX_RELAYS);
+};
+export function boundedPool(raw, initial, { getLocal = () => [] } = {}) {
   if (raw.seenOn instanceof Map) raw.seenOn = new BoundedMap(10000);
-  let selected = relaySelection(initial);
+  const pick = (values) => relaySelection(values, { local: getLocal() });
+  let selected = pick(initial);
   const records = new Set();
   const choose = (urls) => {
-    const requested = relaySelection(urls);
+    const requested = pick(urls);
     const allowed = requested.filter((u) => selected.includes(u));
     return allowed.length ? allowed : [...selected];
   };
@@ -80,7 +90,7 @@ export function boundedPool(raw, initial) {
       if (key === "selectedRelays") return () => [...selected];
       if (key === "selectRelays")
         return (values) => {
-          const next = relaySelection(values);
+          const next = pick(values);
           if (!next.length) throw new Error("Scegli almeno un relay.");
           const old = selected;
           selected = next;
@@ -140,7 +150,7 @@ export function boundedPool(raw, initial) {
           });
       if (key === "publish")
         return (urls, ...args) => {
-          const allowed = relaySelection(urls).filter((url) =>
+          const allowed = pick(urls).filter((url) =>
             selected.includes(url),
           );
           return allowed.length

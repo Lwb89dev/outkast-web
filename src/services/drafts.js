@@ -1,16 +1,41 @@
 import * as nip19 from "nostr-tools/nip19";
+import { pollTemplate } from "./social-content.js";
+
+export const MAX_ATTACHMENTS = 8;
+export const MAX_POLL_OPTIONS = 20;
+export const emptyPoll = () => ({ options: ["", ""], type: "singlechoice", ends: "" });
+
 export function emptyDraft() {
-  return { text: "", reply: null, attachments: [], sensitive: false };
+  return { text: "", reply: null, attachments: [], sensitive: false, poll: null, scheduleAt: null };
 }
-export function readDraft(storage, identity) {
+export function isEmptyDraft(draft) {
+  return !draft.text && !draft.reply && !draft.attachments?.length && !draft.poll && !draft.scheduleAt && !draft.sensitive;
+}
+// A draft belongs to a person and to a place: the home composer keeps its own text, and each conversation keeps
+// the reply typed there, so starting a new note never carries a half-written comment along.
+export const draftStorageKey = (identity, context = null) =>
+  "outkast-draft:" + (identity || "guest") + (context ? ":" + context : "");
+function cleanPoll(value) {
+  if (!value || typeof value !== "object") return null;
+  const options = (Array.isArray(value.options) ? value.options : [])
+    .map((o) => String(o ?? "").slice(0, 200))
+    .slice(0, MAX_POLL_OPTIONS);
+  while (options.length < 2) options.push("");
+  return {
+    options,
+    type: value.type === "multiplechoice" ? "multiplechoice" : "singlechoice",
+    ends: typeof value.ends === "string" ? value.ends.slice(0, 32) : "",
+  };
+}
+export function readDraft(storage, identity, context = null) {
   try {
-    const d = JSON.parse(
-      storage.getItem("outkast-draft:" + (identity || "guest")),
-    );
+    const d = JSON.parse(storage.getItem(draftStorageKey(identity, context)));
     if (!d || typeof d.text !== "string") return emptyDraft();
     return {
       text: d.text,
       sensitive: d.sensitive === true,
+      poll: cleanPoll(d.poll),
+      scheduleAt: Number.isSafeInteger(d.scheduleAt) && d.scheduleAt > 0 ? d.scheduleAt : null,
       reply:
         d.reply &&
         /^[a-f0-9]{64}$/.test(d.reply.id) &&
@@ -20,14 +45,14 @@ export function readDraft(storage, identity) {
       attachments: Array.isArray(d.attachments)
         ? d.attachments.filter(
             (a) => typeof a.url === "string" && /^[a-f0-9]{64}$/.test(a.sha256),
-          )
+          ).slice(0, MAX_ATTACHMENTS)
         : [],
     };
   } catch {
     return emptyDraft();
   }
 }
-export function buildNote(draft, pubkey) {
+export function buildNote(draft, pubkey, { relays = [] } = {}) {
   const text = draft.text.trim();
   if (!text) throw new Error("Scrivi qualcosa prima di pubblicare.");
   const tags = draft.sensitive ? [["content-warning", "NSFW o contenuto sensibile"]] : [];
@@ -77,14 +102,27 @@ export function buildNote(draft, pubkey) {
         "x " + media.sha256,
         "size " + media.size,
       ]);
+  const unique = (list) =>
+    list.filter((t, i, all) => all.findIndex((v) => JSON.stringify(v) === JSON.stringify(t)) === i);
+  if (draft.poll) {
+    if (draft.reply) throw new Error("Un sondaggio non può essere una risposta: toglilo o annulla la risposta.");
+    const poll = pollTemplate(
+      {
+        question: text,
+        options: draft.poll.options.map((o) => o.trim()).filter(Boolean).join("\n"),
+        type: draft.poll.type,
+        ends: draft.poll.ends,
+      },
+      pubkey,
+      relays,
+    );
+    return { ...poll, tags: unique([...poll.tags, ...tags]) };
+  }
   return {
     kind: 1,
     pubkey,
     created_at: Math.floor(Date.now() / 1000),
-    tags: tags.filter(
-      (t, i, all) =>
-        all.findIndex((v) => JSON.stringify(v) === JSON.stringify(t)) === i,
-    ),
+    tags: unique(tags),
     content: text,
   };
 }

@@ -3,6 +3,29 @@ import { publicNetworkUrl } from "../lib/safe-url.js";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+// The servers every profile starts with, as in the OUTKAST Android app: public Blossom servers that take an
+// anonymous-friendly upload. The first two are what a new profile gets in its settings; all of them stay behind the
+// person's own list as fallbacks, so one server going away never leaves a profile unable to upload.
+export const DEFAULT_BLOSSOM_SERVERS = Object.freeze([
+  "https://blossom.band/",
+  "https://cdn.nostrcheck.me/",
+]);
+export const FALLBACK_BLOSSOM_SERVERS = Object.freeze([
+  "https://cdn.hzrd149.com/",
+  "https://cdn.satellite.earth/",
+]);
+/** The person's servers first, then the built-in ones, without repeats. */
+export function blossomServerList(preferred = []) {
+  const list = [];
+  for (const value of [...preferred, ...DEFAULT_BLOSSOM_SERVERS, ...FALLBACK_BLOSSOM_SERVERS]) {
+    try {
+      const href = blossomServer(value).href;
+      if (!list.includes(href)) list.push(href);
+    } catch {}
+  }
+  return list;
+}
+const STOP = /Sessione cambiata|annullat|Scegli un file|Formato non supportato|AbortError/i;
 export function blossomServer(value) {
   const url = new URL(value);
   if (
@@ -91,4 +114,19 @@ export async function uploadMedia({
       "Sessione cambiata. Il file è stato caricato ma non aggiunto alla bozza.",
     );
   return { ...descriptor, url: url.href, type: file.type };
+}
+
+// Tries each server in turn until one accepts. A reason that no other server could change (the person changed
+// identity, cancelled, or the file itself is refused) stops the loop at once instead of repeating a signature prompt.
+export async function uploadMediaAnywhere({ servers, ...options }) {
+  const failures = [];
+  for (const server of servers) {
+    try {
+      return { ...(await uploadMedia({ ...options, server })), server };
+    } catch (error) {
+      if (error?.name === "AbortError" || STOP.test(error?.message || "")) throw error;
+      failures.push(`${new URL(server).hostname}: ${error?.message || "errore"}`);
+    }
+  }
+  throw new Error(`Nessun server Blossom ha accettato il file. ${failures.slice(0, 2).join(" · ")}`);
 }

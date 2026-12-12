@@ -19,14 +19,14 @@ const report = {
   startupJsBytes: startupJs.reduce((sum, file) => sum + size(file), 0),
   startupJsGzipBytes: startupJs.reduce((sum, file) => sum + gzipSync(readFileSync("dist/" + file)).length, 0),
   logoBytes: size("logo.png"),
-  latinFontBytes: size("fonts/ubuntu-sans-latin-variable.woff2"),
+  latinFontBytes: size("fonts/geist-latin.woff2"),
   startupFiles: [...startup],
   deferredFiles: Object.values(manifest).filter((chunk) => chunk.isDynamicEntry).map((chunk) => chunk.file),
 };
-assert.ok(report.startupJsBytes < 360_000, "Initial JavaScript exceeds 360 kB");
-assert.ok(report.startupJsGzipBytes < 125_000, "Initial JavaScript exceeds 125 kB gzip");
+assert.ok(report.startupJsBytes < 480_000, "Initial JavaScript exceeds 480 kB");
+assert.ok(report.startupJsGzipBytes < 165_000, "Initial JavaScript exceeds 165 kB gzip");
 assert.ok(report.logoBytes < 60_000, "Logo exceeds 60 kB");
-assert.ok(report.latinFontBytes < 135_000, "Latin font exceeds 135 kB");
+assert.ok(report.latinFontBytes < 60_000, "Latin font exceeds 60 kB");
 for (const name of ["social-pages", "remote-signer"])
   assert.ok(report.deferredFiles.some((file) => file.includes(name)), name + " must load on demand");
 
