@@ -30,6 +30,16 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
     return views.get(key);
   };
   const own = (identity, c) => !!identity && c.pubkey === identity;
+  // The list a keepOrder refresh shows: arrivals in front (the very ones the pill counted), then what was there.
+  const carry = ({ order, shown, floor }, candidates, limit) => {
+    const byId = new Map(candidates.map((c) => [c.id, c]));
+    const arrivals = candidates
+      .slice(0, limit)
+      .filter((c) => !shown.has(c.id) && c.created_at >= floor)
+      .sort((a, b) => b.created_at - a.created_at);
+    const kept = order.filter((id) => byId.has(id)).map((id) => byId.get(id));
+    return { list: [...arrivals, ...kept].slice(0, limit), seen: shown };
+  };
   const lowest = (list) => list.reduce((m, c) => Math.min(m, c.created_at), Infinity);
   const waiting = (v, candidates, limit, identity) => {
     let n = 0;
@@ -45,8 +55,17 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
       else views.delete(key);
     },
     // The person asked for the latest: the next draw becomes the new frozen list immediately.
-    refresh(key) {
-      views.set(key, newView(true));
+    //
+    // keepOrder: for a ranked timeline ("Per te") a fresh arrival may rank far below the notes already on
+    // screen, so re-ranking would answer "2 new notes" with a list whose top has not changed. Instead the
+    // arrivals go in front, newest first, and everything the person already has keeps its place.
+    // Leave it off where the ranking itself is the point (Trending).
+    refresh(key, { keepOrder = false } = {}) {
+      const before = views.get(key);
+      const next = newView(true);
+      if (keepOrder && before?.phase === "frozen")
+        next.carry = { order: before.order.slice(), shown: new Set(before.shown), floor: before.floor };
+      views.set(key, next);
     },
     isFrozen: (key) => views.get(key)?.phase === "frozen",
     // Relays reported the stored history: once arrivals also go quiet, the first screenful is complete.
@@ -57,7 +76,8 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
     update(key, candidates, { limit = 40, identity = null } = {}) {
       const v = view(key);
       if (v.phase === "loading") {
-        const list = candidates.slice(0, limit);
+        const carried = v.carry ? carry(v.carry, candidates, limit) : null;
+        const list = carried ? carried.list : candidates.slice(0, limit);
         const signature = list.map((c) => c.id).join(",");
         const t = now();
         if (signature !== v.signature) {
@@ -65,7 +85,8 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
           v.changedAt = t;
         }
         v.order = list.map((c) => c.id);
-        v.shown = new Set(v.order);
+        // What the limit trimmed was already seen: it must not come back as "new".
+        v.shown = carried ? new Set([...carried.seen, ...v.order]) : new Set(v.order);
         v.floor = lowest(list);
         // Never freeze an empty list: it would hide everything that arrives afterwards.
         if (list.length) {
@@ -73,6 +94,7 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
           const quiet = storedAt && t - Math.max(storedAt, v.changedAt) >= quietMs;
           if (v.instant || quiet || t - v.firstAt >= settleMs) {
             v.phase = "frozen";
+            delete v.carry;
             v.frozenAt = Math.floor(t / 1000);
           }
         }

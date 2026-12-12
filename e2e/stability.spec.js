@@ -5,7 +5,7 @@ import { finalizeEvent } from "nostr-tools";
 import { richClient } from "./visual/rich-client.js";
 import { goTo } from "./helpers/client.js";
 
-test.use({ viewport: { width: 1440, height: 900 } });
+test.use({ viewport: { width: 1440, height: 700 } });
 
 const ids = (page) => page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => e.dataset.noteId));
 const tops = (page) => page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + scrollY)));
@@ -49,6 +49,34 @@ test("the pill loads the new notes without leaving the page", async ({ page }) =
   await expect(page.locator("#feed")).toContainText("Dal pulsante, non dal rail");
   await expect(page.locator("#feed-new")).toBeHidden();
   await expect(page.locator("#home-badge")).toHaveText("");
+});
+
+// "Per te" is ranked by score, so ranking alone would bury a fresh arrival among older, popular notes and the
+// click would seem to do nothing. What the pill counted must come out in front, the rest staying put.
+test("the pill and the Home button put the arrivals first, even where the ranking would bury them", async ({ page }) => {
+  const fixture = await richClient(page, { port: "", clock: false });
+  await expect(page.locator("#feed .note[data-note-id]").first()).toBeVisible();
+  await page.waitForTimeout(3200);
+  const before = await ids(page);
+
+  // Two hours old: it counts as new (it is newer than the oldest note on screen) but ranks well below the popular ones.
+  await deliver(page, [incoming(fixture, "contra", "ARRIVATA-PILL", 7200)]);
+  await expect(page.locator("#feed-new")).toBeVisible();
+  await page.locator("#feed-new").click();
+  await expect(page.locator("#feed .note[data-note-id]").first()).toContainText("ARRIVATA-PILL");
+  const afterPill = await ids(page);
+  expect(afterPill.slice(1)).toEqual(before.slice(0, afterPill.length - 1)); // everything else exactly as it was
+  await expect(page.locator("#feed-new")).toBeHidden();
+
+  // Same through Home while already on Home, from a scrolled position: the new note leads and the page is at the top.
+  await deliver(page, [incoming(fixture, "marco", "ARRIVATA-HOME", 5400)]);
+  await expect(page.locator("#home-badge")).toHaveText("1");
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await page.locator('.sidebar .nav[data-view="global"]').click();
+  await expect(page.locator("#feed .note[data-note-id]").first()).toContainText("ARRIVATA-HOME");
+  await expect.poll(() => page.evaluate(() => Math.round(scrollY))).toBe(0);
+  await expect(page.locator("#home-badge")).toHaveText("");
+  expect((await ids(page)).slice(1, afterPill.length + 1)).toEqual(afterPill);
 });
 
 test("going back keeps the list as it was; the person's own note is never held back", async ({ page }) => {

@@ -100,3 +100,63 @@ test("each view and each account keeps its own state; reset starts over", () => 
   gate.reset();
   assert.equal(gate.isFrozen("home|alice"), false);
 });
+
+// "Per te" is ranked by score, so a note that just arrived can rank far down. Asking for the latest must still
+// put what arrived in front, newest first, and leave everything the person already has exactly where it was.
+test("keepOrder refresh puts the arrivals in front and keeps the rest of the list as it was", () => {
+  const c = clock();
+  const gate = createFeedGate({ now: c.now });
+  gate.refresh("home");
+  // Ranked, not chronological: the oldest note leads.
+  const shown = [note("hot", 100), note("mid", 300), note("new1", 200)];
+  assert.deepEqual(ids(gate.update("home", shown)), ["hot", "mid", "new1"]);
+  // Two notes arrive, and the ranking would bury both below the popular ones.
+  const ranked = [note("hot", 100), note("mid", 300), note("a", 900), note("new1", 200), note("b", 950)];
+  assert.equal(gate.update("home", ranked).pending, 2);
+  gate.refresh("home", { keepOrder: true });
+  const out = gate.update("home", ranked, { limit: 40 });
+  assert.deepEqual(ids(out), ["b", "a", "hot", "mid", "new1"]);
+  assert.equal(out.pending, 0);
+  assert.equal(out.phase, "frozen");
+  // Nothing is pending afterwards, and a later arrival is counted again.
+  assert.equal(gate.update("home", ranked).pending, 0);
+  assert.equal(gate.update("home", [note("z", 990), ...ranked]).pending, 1);
+});
+
+test("keepOrder with nothing new changes nothing, and what the limit trims is not counted as new", () => {
+  const c = clock();
+  const gate = createFeedGate({ now: c.now });
+  gate.refresh("home");
+  const list = [note("n4", 400), note("n3", 300), note("n2", 200), note("n1", 100)];
+  gate.update("home", list, { limit: 3 });
+  gate.refresh("home", { keepOrder: true });
+  assert.deepEqual(ids(gate.update("home", list, { limit: 3 })), ["n4", "n3", "n2"]);
+  // A newcomer pushes the oldest one off a three-note screen: the trimmed note must not come back as "new".
+  const more = [note("n5", 500), ...list];
+  assert.equal(gate.update("home", more, { limit: 3 }).pending, 1);
+  gate.refresh("home", { keepOrder: true });
+  const out = gate.update("home", more, { limit: 3 });
+  assert.deepEqual(ids(out), ["n5", "n4", "n3"]);
+  assert.equal(out.pending, 0);
+  assert.equal(gate.update("home", more, { limit: 3 }).pending, 0);
+});
+
+test("keepOrder drops what is no longer allowed, and a view that was never frozen just loads", () => {
+  const c = clock();
+  const gate = createFeedGate({ now: c.now });
+  gate.refresh("home");
+  gate.update("home", [note("n2", 200), note("n1", 100)]);
+  gate.refresh("home", { keepOrder: true });
+  assert.deepEqual(ids(gate.update("home", [note("n1", 100), note("n3", 300)])), ["n3", "n1"]);
+  gate.refresh("fresh", { keepOrder: true }); // nothing to keep: behaves like a plain refresh
+  assert.deepEqual(ids(gate.update("fresh", [note("x2", 20), note("x1", 10)])), ["x2", "x1"]);
+});
+
+test("without keepOrder a refresh still re-ranks everything (Trending)", () => {
+  const c = clock();
+  const gate = createFeedGate({ now: c.now });
+  gate.refresh("t");
+  gate.update("t", [note("a", 100), note("b", 200)]);
+  gate.refresh("t");
+  assert.deepEqual(ids(gate.update("t", [note("c", 50), note("a", 100), note("b", 200)])), ["c", "a", "b"]);
+});

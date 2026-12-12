@@ -666,7 +666,7 @@ function render() {
   document.querySelector("#feed-new").onclick = () => {
     refreshTimeline();
     drawNotesNow();
-    window.scrollTo?.({ top: 0, behavior: "smooth" });
+    scrollToTop();
   };
   mountFeedControls();
   drawNotes();
@@ -744,9 +744,14 @@ function scheduleHomePending() {
       setHomePending(feedGate.pending(key, timelineNotes("global"), { limit: 40, identity: pubkey }));
   }, 1500);
 }
+function scrollToTop() {
+  const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  window.scrollTo?.({ top: 0, behavior: reduced ? "instant" : "smooth" });
+}
 function refreshTimeline(mode = selected) {
   if (!GATED_VIEWS.has(mode)) return;
-  feedGate.refresh(gateKey(mode));
+  // Arrivals go in front of the list the person already has; only Trending is re-ranked from scratch.
+  feedGate.refresh(gateKey(mode), { keepOrder: mode !== "trending" });
   if (mode === "global") setHomePending(0);
 }
 let pendingThreadFocus = null;
@@ -1443,6 +1448,7 @@ document.querySelectorAll(".nav").forEach(
         openProfile(pubkey);
         return;
       }
+      const sameView = selected === b.dataset.view;
       selected = b.dataset.view;
       socialId = "";
       setRoute(selected);
@@ -1465,6 +1471,8 @@ document.querySelectorAll(".nav").forEach(
         .querySelectorAll(".nav")
         .forEach((n) => n.classList.toggle("active", n === b));
       render();
+      // Tapping the page you are already on means "take me to the top" (a view change scrolls by itself).
+      if (personNavigated && sameView) scrollToTop();
     }),
 );
 render();
