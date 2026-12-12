@@ -8,7 +8,8 @@
     "build": "node scripts/build.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "test": "npm run build && node --test",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "perf:budget": "node scripts/check-performance.mjs"
   },
   "dependencies": {
     "@scure/base": "^2.5.1",

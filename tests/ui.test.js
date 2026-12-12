@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { build } from "vite";
 import { webcrypto } from "node:crypto";
 import { JSDOM } from "jsdom";
 import {
@@ -144,8 +144,17 @@ test("client navigation, identity, search, replies and deletion with simulated r
       ),
   };
   w.addEventListener("error", (e) => errors.push(e.error));
-  const filename = readdirSync("dist/assets").find((f) => f.endsWith(".js"));
-  w.eval(readFileSync("dist/assets/" + filename, "utf8"));
+  // jsdom evaluates classic scripts. Inline imports in this in-memory test
+  // build; real split chunks and their loading are covered by Playwright.
+  const { output } = await build({
+    configFile: false,
+    logLevel: "silent",
+    build: {
+      write: false,
+      rollupOptions: { output: { format: "iife", inlineDynamicImports: true } },
+    },
+  });
+  w.eval(output.find((chunk) => chunk.isEntry).code);
   await tick();
   const click = (s) => {
     const el = w.document.querySelector(s);
@@ -159,7 +168,6 @@ test("client navigation, identity, search, replies and deletion with simulated r
     "following",
     "discover",
     "articles",
-    "polls",
     "communities",
     "bookmarks",
     "notifications",

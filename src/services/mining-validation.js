@@ -1,4 +1,4 @@
-import { getEventHash } from "nostr-tools";
+import { getEventHash } from "nostr-tools/pure";
 export function leadingBits(id) {
   let bits = 0;
   for (const c of id) {

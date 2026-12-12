@@ -1,4 +1,4 @@
-import { getEventHash } from "nostr-tools";
+import { getEventHash } from "nostr-tools/pure";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 export const SIGNABLE_KINDS = [
   0, 1, 3, 5, 6, 7, 13, 1018, 1068, 1111, 4550, 9734, 10000, 10002, 10003,

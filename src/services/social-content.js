@@ -1,5 +1,5 @@
 import { publicNetworkUrl } from "../lib/safe-url.js";
-import { nip19 } from "nostr-tools";
+import * as nip19 from "nostr-tools/nip19";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import { secureRelay } from "./relay-directory.js";
 export const tag = (event, key) =>

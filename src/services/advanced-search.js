@@ -1,6 +1,6 @@
 import { parentId } from "./thread.js";
 import { isSensitive } from "../lib/sensitive.js";
-import { nip19 } from "nostr-tools";
+import * as nip19 from "nostr-tools/nip19";
 const OPERATORS = new Set(["from","to","mentions","since","until","since_time","until_time","since_id","max_id","id","filter","has","is","lang","url","source","min_faves","min_likes","min_retweets","min_reposts","min_replies","min_zaps","near","within","geocode","place","kind","list","order","context"]);
 export const SEARCH_HELP = '"frase esatta" parola -esclusa (bitcoin OR nostr) from:nome to:nome @nome #hashtag since:2026-01-01 until:2026-12-31 filter:images -filter:replies filter:links filter:verified lang:it min_faves:5 min_retweets:2 min_replies:3 url:dominio source:client near:Roma geocode:41.90,12.49,10km';
 function tokenize(query) {

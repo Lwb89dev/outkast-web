@@ -2,7 +2,7 @@ import { publicNetworkUrl } from "./safe-url.js";
 import { profileName } from "../services/profiles.js";
 import { sensitiveContent } from "./sensitive.js";
 import { safeWebUrl } from "./safe-url.js";
-import { nip19 } from "nostr-tools";
+import * as nip19 from "nostr-tools/nip19";
 import { routeHash } from "./routes.js";
 export function escapeHtml(s) {
   return String(s).replace(

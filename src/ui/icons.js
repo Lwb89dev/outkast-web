@@ -82,8 +82,11 @@ const icons = {
   lock: LockKeyhole,
 };
 // Only application-owned names reach this helper. SVGs never contain event content.
+const markup = new Map();
 export function icon(name, size = 20) {
-  return createElement(icons[name] || icons.orbit, {
+  const key = name + ":" + size;
+  if (markup.has(key)) return markup.get(key);
+  const svg = createElement(icons[name] || icons.orbit, {
     width: size,
     height: size,
     "stroke-width": 1.8,
@@ -91,6 +94,8 @@ export function icon(name, size = 20) {
     focusable: "false",
     class: "icon",
   }).outerHTML;
+  markup.set(key, svg);
+  return svg;
 }
 export function labelButton(button, name, label) {
   if (

@@ -14,6 +14,20 @@ npm test
 
 `npm run build` genera `dist/`. I test ricompilano prima l'applicazione e usano relay e wallet simulati: non pubblicano eventi reali e non spendono fondi.
 
+## Controllo delle prestazioni
+
+La Home carica il proprio codice iniziale; editor social, Markdown e signer remoto vengono caricati quando si aprono le relative funzioni. La shell PWA conserva anche questi moduli per l’uso offline. I font latini hanno un sottoinsieme dedicato, mentre greco e cirillico mantengono i font completi.
+
+```sh
+npm run build
+npm run perf:budget
+npm run test:ui
+```
+
+`perf:budget` controlla JavaScript iniziale, dimensioni di logo e font e presenza dei moduli nella cache offline. I test Chromium controllano anche i download effettivi della Home, il cambio pagina durante un download e l’apertura offline di funzioni mai visitate. Misure e limiti sono in [PERFORMANCE-SECURITY.md](PERFORMANCE-SECURITY.md); i report locali finiscono in `artifacts/performance-*.json`.
+
+Logo e font ottimizzati sono già inclusi. Per rigenerarli dagli originali in `notices/`, seguire le istruzioni nello script opzionale [optimize-assets.py](scripts/optimize-assets.py), con le dipendenze Python fissate in `scripts/assets-requirements.txt`. Non servono per compilare o eseguire il sito.
+
 ## Interfaccia OUTKAST
 
 Il webclient riprende logo, Ubuntu Sans e palette dell’app Android, con superfici scure, accento arancione e tema chiaro persistente. Sul tema chiaro l’arancione dei controlli è scurito per mantenere il contrasto dei testi. Font e icone Lucide sono serviti localmente, senza CDN, Google Fonts o servizi Google.

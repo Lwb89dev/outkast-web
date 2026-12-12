@@ -1,4 +1,4 @@
-import { nip19 } from "nostr-tools";
+import * as nip19 from "nostr-tools/nip19";
 export function notificationTarget(event) {
   const root = event.tags.find(
     (t) => t[0] === "A" || (t[0] === "a" && t[1].startsWith("34550:")),

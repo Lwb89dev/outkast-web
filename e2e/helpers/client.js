@@ -153,8 +153,8 @@ export async function isolatedClient(page, options = {}) {
   await page.exposeFunction("__testSign", (event) => finalizeEvent(event, key));
   await page.addInitScript(
     ({ fixture, pubkey, options }) => {
-      if (options.avatars && !options.privateAvatars)
-        localStorage.setItem("outkast-privacy:avatars", "true");
+      if (options.avatars)
+        localStorage.setItem("outkast-privacy:avatars", String(!options.privateAvatars));
       window.__testPublished = [];
       window.__testSounds = 0;
       if (window.AudioContext) {

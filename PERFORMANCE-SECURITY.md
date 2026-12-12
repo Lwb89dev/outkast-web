@@ -76,4 +76,29 @@ Collaudo con Nginx OSS 1.30.9 compilato in `/tmp` dai [sorgenti ufficiali](https
 
 65 test Node e 14 prove Chromium passati; `npm audit` non segnala vulnerabilità note nelle dipendenze installate, comprese quelle di sviluppo. Le prove includono il payload Primal #253, firme modificate, limiti di memoria, cancellazioni legate all’autore, code WebSocket, stream JSON eccessivi, redirect avatar, consenso, lingue, PoW, PWA e thread legacy. Il controllo Nginx è aggiuntivo.
 
-Non è un audit indipendente o una dimostrazione di assenza di vulnerabilità sconosciute. Restano prove con signer/wallet/relay reali e dispositivi mobili, revisione madrelingua delle traduzioni e verifiche del server prima del deploy. Il bundle iniziale comprende ancora crittografia, Markdown e RPC; la build segnala un chunk oltre 500 kB. Non è stata introdotta una divisione arbitraria che rischi di rompere i flussi offline.
+Non è un audit indipendente o una dimostrazione di assenza di vulnerabilità sconosciute. Restano prove con signer/wallet/relay reali e dispositivi mobili, revisione madrelingua delle traduzioni e verifiche del server prima del deploy. Le misure sopra descrivono gli interventi dell’11 dicembre; il caricamento iniziale è stato ulteriormente ottimizzato il 12 dicembre, come riportato sotto.
+
+## Ottimizzazioni del 12 dicembre 2026
+
+Confronto con il primo commit `66cf96d`, pubblicato prima di questi interventi. Dimensioni in kB decimali; gzip usa `node:zlib` con le stesse impostazioni per entrambi i bundle.
+
+| Risorsa | Prima | Dopo | Riduzione |
+| --- | ---: | ---: | ---: |
+| JavaScript iniziale | 558,8 kB | 338,4 kB | 39,4% |
+| JavaScript iniziale gzip | 198,0 kB | 115,2 kB | 41,8% |
+| Logo dell’interfaccia | 1.260,1 kB | 51,6 kB | 95,9% |
+| Font normale per testo latino | 319,1 kB | 127,6 kB | 60,0% |
+
+Le pagine social e i loro editor, Markdown/DOMPurify e il signer remoto sono moduli caricati su richiesta. Gli import Nostr usano i punti di ingresso specifici della libreria. La cache delle icone evita di ricostruire ripetutamente gli stessi SVG e l’osservatore delle traduzioni cerca gli antenati dei nodi modificati senza confrontare ogni nodo con tutti gli altri.
+
+Il caricamento social mantiene una generazione di navigazione: cambiare pagina o identità annulla il montaggio pendente. Errori di caricamento vengono mostrati e la navigazione può essere ritentata. Il pulsante del signer impedisce richieste concorrenti e ricontrolla la sessione prima di aprire il dialogo.
+
+Il logo originale resta in `notices/logo-original.png`; il sito usa una versione da 256 px e icone PWA separate da 192/512 px. I font latini comprendono accenti combinati, simboli e legature; la copertura originale restante, greco e cirillico, usa i file completi. Verificati cmap e assi variabili contro gli originali. Gli intervalli CSS evitano di scaricare il font completo per un simbolo che richiede comunque un font di sistema. Le risorse si rigenerano con `scripts/optimize-assets.py` e dipendenze Python fissate, senza aggiungere dipendenze alla build del sito.
+
+Nel benchmark con 160 note, Chromium e CPU 4×, la prima misura del 12 dicembre aveva 159 ms di blocco oltre 50 ms, task massimo 84 ms e 360 mutazioni. L’ultima esecuzione completa ha registrato rispettivamente 35 ms, 63 ms e 356 mutazioni. Altre esecuzioni ottimizzate hanno oscillato fra 9 e 373 ms di blocco; la macchina era impegnata anche da compilazioni esterne al progetto. Questi tempi sono quindi indicativi, senza un miglioramento percentuale affidabile, e non rappresentano Core Web Vitals raccolti da utenti reali. I JSON dell’esecuzione iniziale e dell’ultima completa sono in `artifacts/performance-baseline-20261212.json` e `artifacts/performance-optimized-20261212.json`.
+
+Il controllo `npm run perf:budget`, dopo la build, impone meno di 360 kB di JavaScript iniziale, 125 kB gzip, 60 kB per il logo e 135 kB per il font latino normale. Verifica inoltre che la shell offline includa tutti i chunk e tutti i font. Il report è `artifacts/performance-build.json`.
+
+I valori del JavaScript iniziale descrivono il codice della Home prima dell’apertura delle funzioni opzionali. L’installazione della PWA scarica successivamente anche i moduli differiti, tutti i cataloghi e i font, per conservarne l’uso offline: questi byte non sono scomparsi dal download complessivo. Il nuovo test di avvio isola il caricamento della pagina disabilitando il service worker e registra i download effettivi in `artifacts/performance-startup.json`.
+
+Passano 68 test Node e 16 prove Chromium: navigazione desktop/mobile, accessibilità, 27 lingue, PoW, download differiti e uso offline di editor e signer mai aperti online. Sono stati aggiornati i test che si riferivano ai requisiti precedenti: pulsante Sondaggi nella navigazione, vecchio campo destinatario chat e avatar Blob caricati solo su consenso. I media nativi possono seguire redirect e non hanno il limite di byte del vecchio caricatore Blob; la disattivazione degli avatar impedisce le relative richieste, mentre le richieste abilitate non inviano referrer.

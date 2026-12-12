@@ -1,4 +1,4 @@
-import { nip19 } from "nostr-tools";
+import * as nip19 from "nostr-tools/nip19";
 import { emptyDraft, readDraft, buildNote } from "../services/drafts.js";
 import { uploadMedia, blossomServer } from "../services/blossom.js";
 

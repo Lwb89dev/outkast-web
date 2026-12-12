@@ -1,9 +1,11 @@
+/* Load the original fonts only for their remaining Greek/Cyrillic coverage. */
 @font-face {
   font-family: "Ubuntu Sans";
   src: url("/fonts/ubuntu-sans-variable.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
+  unicode-range: U+0370-052F, U+1F00-1FFF;
 }
 @font-face {
   font-family: "Ubuntu Sans";
@@ -11,6 +13,23 @@
   font-style: italic;
   font-weight: 100 900;
   font-display: swap;
+  unicode-range: U+0370-052F, U+1F00-1FFF;
+}
+@font-face {
+  font-family: "Ubuntu Sans";
+  src: url("/fonts/ubuntu-sans-latin-variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-036F, U+1E00-1EFF, U+2000-2BFF, U+FB00-FB06;
+}
+@font-face {
+  font-family: "Ubuntu Sans";
+  src: url("/fonts/ubuntu-sans-latin-italic-variable.woff2") format("woff2");
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-036F, U+1E00-1EFF, U+2000-2BFF, U+FB00-FB06;
 }
 :root {
   font-family: "Ubuntu Sans", system-ui, sans-serif;

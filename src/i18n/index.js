@@ -191,14 +191,16 @@ export function initI18n() {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      const batch = [...roots]
+      const batch = new Set([...roots]
         .map((n) => (n.nodeType === 3 ? n.parentElement : n))
-        .filter((n) => n?.isConnected && n.nodeType === 1);
+        .filter((n) => n?.isConnected && n.nodeType === 1));
       roots.clear();
       observer.disconnect();
-      for (const node of new Set(batch))
-        if (!batch.some((parent) => parent !== node && parent.contains(node)))
-          localize(node);
+      for (const node of batch) {
+        let parent = node.parentElement;
+        while (parent && !batch.has(parent)) parent = parent.parentElement;
+        if (!parent) localize(node);
+      }
       observe();
     });
   };

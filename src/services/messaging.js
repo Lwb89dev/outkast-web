@@ -1,5 +1,6 @@
 import { BoundedMap, BoundedSet } from "../lib/bounded-collections.js";
-import { getEventHash, nip59 } from "nostr-tools";
+import { getEventHash } from "nostr-tools/pure";
+import * as nip59 from "nostr-tools/nip59";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import { eventWithinLimits } from "../lib/event-verification.js";
 import { createPager } from "./pager.js";

@@ -170,15 +170,18 @@ test("NWC correlates and decrypts wallet confirmation without spending funds", a
   assert.equal(client.connected, false);
 });
 
-test("note links escape HTML and do not load remote media automatically", async () => {
+test("note links escape HTML and defer validated images to the lazy media loader", async () => {
   const { renderText } = await import("../src/lib/content.js");
   const output = renderText(
     "<script>alert(1)</script> https://example.org/a.png",
   );
   assert.ok(!output.includes("<script>"));
   assert.ok(output.includes("&lt;script&gt;"));
-  assert.ok(!output.includes("<img"));
-  assert.ok(output.includes("data-media="));
+  assert.ok(output.includes('<img class="note-media"'));
+  assert.ok(output.includes('data-avatar-src="https://example.org/a.png"'));
+  assert.ok(!/\ssrc=/.test(output));
+  assert.ok(output.includes('loading="lazy"'));
+  assert.ok(output.includes('referrerpolicy="no-referrer"'));
 });
 
 test("public list merge preserves private ciphertext and unknown tags", async () => {

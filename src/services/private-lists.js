@@ -1,4 +1,4 @@
-import { nip19 } from "nostr-tools";
+import * as nip19 from "nostr-tools/nip19";
 export function listIds(value, type) {
   const inputs = value.split(/\s+/).filter(Boolean);
   if (inputs.length > 2000) throw new Error("Massimo 2000 elementi per lista.");

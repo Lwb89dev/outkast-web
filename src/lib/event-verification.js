@@ -1,4 +1,4 @@
-import { getEventHash, verifyEvent } from "nostr-tools";
+import { getEventHash, verifyEvent } from "nostr-tools/pure";
 // Library memoization belongs to its original object. Never inherit a cached
 // "verified" Symbol when an event is spread/copied and then modified.
 const signatures = new Map();

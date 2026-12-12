@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 const build = spawnSync(
   process.execPath,
-  ["node_modules/vite/bin/vite.js", "build"],
+  ["node_modules/vite/bin/vite.js", "build", "--manifest"],
   { stdio: "inherit" },
 );
 if (build.status !== 0) process.exit(build.status || 1);
@@ -23,6 +23,10 @@ const shell = [
     "/",
     "/index.html",
     "/logo.png",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/fonts/ubuntu-sans-latin-variable.woff2",
+    "/fonts/ubuntu-sans-latin-italic-variable.woff2",
     "/fonts/ubuntu-sans-variable.woff2",
     "/fonts/ubuntu-sans-italic-variable.woff2",
     "/manifest.webmanifest",

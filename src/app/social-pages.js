@@ -7,7 +7,7 @@ import { avatar } from "../ui/profile-card.js";
 import { profileName } from "../services/profiles.js";
 import { getLocale } from "../i18n/index.js";
 import { createPager } from "../services/pager.js";
-import { nip19 } from "nostr-tools";
+import * as nip19 from "nostr-tools/nip19";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import { escapeHtml as esc, renderText } from "../lib/content.js";
 import { renderMarkdown } from "../lib/markdown.js";

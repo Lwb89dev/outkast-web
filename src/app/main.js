@@ -61,10 +61,8 @@ import {
 } from "../services/thread.js";
 import { notificationTarget } from "../lib/notification-target.js";
 import { showListDialog } from "./list-dialog.js";
-import { createSocialPages } from "./social-pages.js";
+import { createLazySocialPages } from "./lazy-social-pages.js";
 import { guardSigner } from "../services/signer.js";
-import { createRemoteSession } from "../services/remote-signer.js";
-import { showRemoteLogin } from "./login-dialog.js";
 import { createNoteStats } from "../services/note-stats.js";
 import { inspectInvoice } from "../services/invoices.js";
 import { openZapDialog } from "./zap-dialog.js";
@@ -74,7 +72,8 @@ import {
 } from "../services/relay-directory.js";
 import { createComposer } from "./composer.js";
 import { parseRoute, routeHash } from "../lib/routes.js";
-import { SimplePool, nip19 } from "nostr-tools";
+import { SimplePool } from "nostr-tools/pool";
+import * as nip19 from "nostr-tools/nip19";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import "../../style.css";
 import { renderText, configureContent } from "../lib/content.js";
@@ -157,7 +156,7 @@ const nwc = createNwc(
 let signerEpoch = 0;
 let signer = null,
   remoteAuth = () => {};
-const remoteSession = createRemoteSession({ onAuth: (url) => remoteAuth(url) });
+let remoteSession = null, remoteLoginLoading = false;
 function getSigner() {
   return signer || window.nostr;
 }
@@ -363,7 +362,7 @@ const searchResults = new BoundedMap(2000);
 let searchPlan = null;
 const searchCandidateIds = new Set();
 let socialId = "";
-const social = createSocialPages({
+const social = createLazySocialPages({
   container: content,
   store,
   isSaved: isContentSaved,
@@ -382,6 +381,14 @@ const social = createSocialPages({
   sendTemplate: publishTemplate,
   message,
   navigate: openSocial,
+}, {
+  onLoading: () => {
+    content.innerHTML = '<p class="search-help" role="status">Caricamento…</p>';
+  },
+  onError: () => {
+    content.innerHTML = '<p class="search-help" role="status">Caricamento non riuscito.</p>';
+    message("Caricamento non riuscito.");
+  },
 });
 function openSocial(page, id = "") {
   selected = page;
@@ -926,7 +933,7 @@ document.querySelector("#login").onclick = async () => {
     notificationsPage.reset();
     notificationState.load();
     chatPeer = null;
-    remoteSession.logout();
+    remoteSession?.logout();
     signer = null;
     signerEpoch++;
     miningController?.abort();
@@ -985,37 +992,55 @@ document.querySelector("#login").onclick = async () => {
     message("Connessione annullata o non disponibile.");
   }
 };
-document.querySelector("#remote-login").onclick = () => {
+document.querySelector("#remote-login").onclick = async () => {
   if (pubkey)
     return message(
       "Disconnetti la sessione attuale prima di collegare un signer remoto.",
     );
-  remoteAuth = showRemoteLogin({
-    session: remoteSession,
-    getRelays: () => relays,
-    onConnected: async (result) => {
-      pubkey = result.identity;
-      const identity = pubkey;
-      const version = ++signerEpoch;
-      signer = guardSigner(
-        result.signer,
-        identity,
-        () => pubkey === identity && version === signerEpoch,
-      );
-      composer.switchIdentity();
-      switchAccountLists();
-      social.resetIdentity();
-      document.querySelector("#login").textContent =
-        profileName(pubkey, profiles.get(pubkey));
-      loadExperience();
-      loadOwnRelays();
-      loadFollows();
-      startNotifications();
-      fetchProfile(pubkey);
-      render();
-      message("Signer remoto connesso.");
-    },
-  });
+  if (remoteLoginLoading) return;
+  const epoch = signerEpoch;
+  const button = document.querySelector("#remote-login");
+  remoteLoginLoading = true;
+  button.disabled = true;
+  try {
+    const [{ createRemoteSession }, { showRemoteLogin }] = await Promise.all([
+      import("../services/remote-signer.js"),
+      import("./login-dialog.js"),
+    ]);
+    if (pubkey || signerEpoch !== epoch) return;
+    remoteSession ||= createRemoteSession({ onAuth: (url) => remoteAuth(url) });
+    remoteAuth = showRemoteLogin({
+      session: remoteSession,
+      getRelays: () => relays,
+      onConnected: async (result) => {
+        pubkey = result.identity;
+        const identity = pubkey;
+        const version = ++signerEpoch;
+        signer = guardSigner(
+          result.signer,
+          identity,
+          () => pubkey === identity && version === signerEpoch,
+        );
+        composer.switchIdentity();
+        switchAccountLists();
+        social.resetIdentity();
+        document.querySelector("#login").textContent =
+          profileName(pubkey, profiles.get(pubkey));
+        loadExperience();
+        loadOwnRelays();
+        loadFollows();
+        startNotifications();
+        fetchProfile(pubkey);
+        render();
+        message("Signer remoto connesso.");
+      },
+    });
+  } catch {
+    message("Caricamento non riuscito.");
+  } finally {
+    remoteLoginLoading = false;
+    button.disabled = false;
+  }
 };
 document.querySelectorAll(".nav").forEach(
   (b) =>
@@ -2193,6 +2218,7 @@ window.addEventListener("outkast-privacy", () => {
   cards.refresh();
 });
 window.addEventListener("pagehide", () => {
+  signerEpoch++;
   deletionWatcher.close();
   profileCache.close();
   nwc.disconnect();
@@ -2201,7 +2227,7 @@ window.addEventListener("pagehide", () => {
   stats.close();
   social.stop();
   pool.destroy();
-  remoteSession.close();
+  remoteSession?.close();
 });
 
 window.addEventListener("pageshow", (event) => {

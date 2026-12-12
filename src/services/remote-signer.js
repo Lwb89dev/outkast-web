@@ -1,5 +1,6 @@
 import * as nip46 from "nostr-tools/nip46";
-import { generateSecretKey, getPublicKey, SimplePool } from "nostr-tools";
+import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
+import { SimplePool } from "nostr-tools/pool";
 import { secureRelay } from "./relay-directory.js";
 import { SIGNABLE_KINDS } from "./signer.js";
 import { safeWebUrl } from "../lib/safe-url.js";

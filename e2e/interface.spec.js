@@ -11,15 +11,17 @@ async function noOverflow(page) {
 }
 async function settle(page) {
   await page.evaluate(async () => {
-    await document.fonts.ready;
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter(
-          (animation) => animation.effect?.getTiming().iterations !== Infinity,
-        )
-        .map((animation) => animation.finished.catch(() => {})),
-    );
+    // Orbit schedules navigation across two frames. Wait for that DOM and any
+    // label/style transitions it starts before measuring colors with axe.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await document.fonts.ready;
+      const animations = document.getAnimations().filter(
+        (animation) => animation.effect?.getTiming().iterations !== Infinity,
+      );
+      if (!animations.length) return;
+      await Promise.all(animations.map((animation) => animation.finished.catch(() => {})));
+    }
   });
 }
 async function screenshot(page, path, fullPage = true) {
@@ -67,7 +69,6 @@ test("desktop: readable controls, navigation, composer and remote signer", async
   for (const view of [
     "discover",
     "articles",
-    "polls",
     "communities",
     "bookmarks",
     "notifications",
@@ -168,7 +169,6 @@ test("all sections fit narrow phones, tablets and smaller desktop windows", asyn
   for (const view of [
     "discover",
     "articles",
-    "polls",
     "communities",
     "bookmarks",
     "notifications",
@@ -228,7 +228,8 @@ test("avatars, follower graph, hover actions, WoT and blocking stay usable", asy
   await accessible(page);
   await screenshot(page, "artifacts/ui-profile-hover.png", false);
   await page.locator('[data-person-action="dm"]').click();
-  await expect(page.locator("#chat-peer")).toHaveValue(/^npub1/);
+  await expect(page.locator("#chat-person")).toContainText("Marco");
+  await expect(page.locator("#chat-form")).toBeVisible();
   await page.locator('.nav[data-view="me"]').click();
   await expect(page.locator("#follower-count")).toHaveText("1+");
   await expect(page.locator("#following-count")).toHaveText("1");
@@ -355,12 +356,14 @@ test("the installed offline shell includes worker and locale catalogs, with no p
     return (await cache.keys()).map((request) => new URL(request.url).pathname);
   });
   expect(paths.some((path) => path.includes("pow-worker"))).toBe(true);
+  expect(paths.some((path) => path.includes("social-pages-"))).toBe(true);
+  expect(paths.some((path) => path.includes("remote-signer-"))).toBe(true);
   expect(
     paths.filter((path) => /^\/locales\/..\.json$/.test(path)).length,
   ).toBe(27);
   expect(
     paths.every((path) =>
-      /^\/(?:$|index\.html$|logo\.png$|manifest\.webmanifest$|assets\/|fonts\/|locales\/)/.test(
+      /^\/(?:$|index\.html$|logo\.png$|icon-(?:192|512)\.png$|manifest\.webmanifest$|assets\/|fonts\/|locales\/)/.test(
         path,
       ),
     ),
@@ -368,6 +371,11 @@ test("the installed offline shell includes worker and locale catalogs, with no p
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator("#page-title")).toBeVisible();
+  // Neither feature was opened online: all split chunks must work from cache.
+  await page.locator('.nav[data-view="articles"]').click();
+  await expect(page.getByRole("button", { name: "Crea articolo", exact: true })).toBeVisible();
+  await page.locator("#remote-login").click();
+  await expect(page.locator("dialog[open]")).toBeVisible();
   const maltese = await page.evaluate(async () => {
     const response = await fetch("/locales/mt.json");
     return response.ok;

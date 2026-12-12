@@ -1,6 +1,8 @@
 import { secureRelay } from "./relay-directory.js";
 import { inspectInvoice, sha256Hex } from "./invoices.js";
-import { finalizeEvent, getPublicKey, nip04, nip44 } from "nostr-tools";
+import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
+import * as nip04 from "nostr-tools/nip04";
+import * as nip44 from "nostr-tools/nip44";
 
 export function parseNwc(uri) {
   const u = new URL(uri);

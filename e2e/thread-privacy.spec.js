@@ -67,49 +67,26 @@ test("click and keyboard open a complete reply tree, including legacy branches",
   expect(errors).toEqual([]);
 });
 
-test("avatars require consent and image redirects cannot leak requests", async ({
-  page,
-}) => {
+test("disabled avatars make no requests; enabling them uses lazy native images without referrers", async ({ page }) => {
   const { requests, errors } = await isolatedClient(page, {
     avatars: true,
     privateAvatars: true,
   });
   await expect(page.locator("[data-avatar-image]")).toHaveCount(0);
   expect(requests).toEqual([]);
-  await page.locator("[data-avatar-key]").first().hover();
-  await page
-    .getByRole("button", { name: "Carica immagine del profilo", exact: true })
-    .click();
-  await expect
-    .poll(
-      () =>
-        requests.filter((url) => url.startsWith("https://avatars.example/"))
-          .length,
-    )
-    .toBeGreaterThan(0);
-  await expect(page.locator("[data-avatar-image]").first()).toHaveAttribute(
-    "src",
-    /^blob:/,
-  );
-  await page.mouse.move(0, 0);
   await page.locator('.nav[data-view="settings"]').click();
   await page.locator("#privacy-avatars").check();
-  await page.route(/^https:\/\/avatars\.example\//, (route) =>
-    route.fulfill({
-      status: 302,
-      headers: {
-        location: "https://redirect-target.example/tracker",
-        "Access-Control-Allow-Origin": "*",
-      },
-    }),
-  );
   await page.locator('.nav[data-view="global"]').click();
-  await expect
-    .poll(() => page.locator("[data-avatar-image][hidden]").count())
-    .toBeGreaterThan(0);
-  expect(requests.some((url) => url.includes("redirect-target.example"))).toBe(
-    false,
-  );
+  const image = page.locator("[data-avatar-image]").first();
+  await expect(image).toBeVisible();
+  await expect(image).toHaveAttribute("src", /^https:\/\/avatars\.example\//);
+  await expect(image).toHaveAttribute("loading", "lazy");
+  await expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+  expect(requests.some((url) => url.startsWith("https://avatars.example/"))).toBe(true);
+  await page.locator('.nav[data-view="settings"]').click();
+  await page.locator("#privacy-avatars").uncheck();
+  await page.locator('.nav[data-view="global"]').click();
+  await expect(page.locator("[data-avatar-image]")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
