@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-// Porta configurabile: permette di eseguire i test in parallelo ad altri processi locali.
+// Configurable port: lets the tests run alongside other local processes.
 const port = Number(process.env.OUTKAST_E2E_PORT || 4175);
 export default defineConfig({
   testDir: "./e2e",

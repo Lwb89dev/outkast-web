@@ -3,7 +3,7 @@ import { generateSecretKey, finalizeEvent } from "nostr-tools";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { isolatedClient } from "./helpers/client.js";
 
-test("raffica di note: latenza e aggiornamenti del feed", async ({ page }) => {
+test("burst of notes: latency and feed updates", async ({ page }) => {
   test.setTimeout(120000);
   const { errors } = await isolatedClient(page);
   const keys = Array.from({ length: 4 }, generateSecretKey);
