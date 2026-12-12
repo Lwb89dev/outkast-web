@@ -1,10 +1,11 @@
 import { publicNetworkUrl } from "../lib/safe-url.js";
+import { DEFAULT_BLOSSOM_SERVERS } from "./blossom.js";
 export const DEFAULT_PREFERENCES = Object.freeze({
-  textSize: 18, badgeMode: "solid", badgeColor: "#1d9bf0", badgeColorB: "#a855f7",
+  textSize: 20, badgeMode: "solid", badgeColor: "#1d9bf0", badgeColorB: "#a855f7",
   nsfw: "blur", mutedWords: [], mutedTags: [], groupNotifications: true,
   threadMentions: true, bookmarksVisibility: "local", zapAmount: 21,
   zapPresets: [21, 100, 500, 1000], articleLanguage: "all", customFeeds: [],
-  mediaServers: [], nip05Verification: true, developerMode: false,
+  mediaServers: [...DEFAULT_BLOSSOM_SERVERS], nip05Verification: true, developerMode: false,
 });
 let owner = "guest", revision = 0;
 const color = (value, fallback) => /^#[a-f0-9]{6}$/i.test(value || "") ? value : fallback;
@@ -12,7 +13,7 @@ const terms = (value) => [...new Set((Array.isArray(value) ? value : String(valu
 export function sanitizePreferences(input = {}) {
   const d = DEFAULT_PREFERENCES;
   return {
-    textSize: [16, 18, 20, 22].includes(Number(input.textSize)) ? Number(input.textSize) : d.textSize,
+    textSize: [16, 18, 20, 22, 24].includes(Number(input.textSize)) ? Number(input.textSize) : d.textSize,
     badgeMode: input.badgeMode === "gradient" ? "gradient" : "solid",
     badgeColor: color(input.badgeColor, d.badgeColor), badgeColorB: color(input.badgeColorB, d.badgeColorB),
     nsfw: ["blur", "hide", "show"].includes(input.nsfw) ? input.nsfw : d.nsfw,
@@ -23,14 +24,15 @@ export function sanitizePreferences(input = {}) {
     zapPresets: (Array.isArray(input.zapPresets) ? input.zapPresets : String(input.zapPresets || "21,100,500,1000").split(/[,\s]+/)).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0 && n <= 1000000).slice(0, 8),
     articleLanguage: /^(all|[a-z]{2})$/.test(input.articleLanguage || "") ? input.articleLanguage : "all",
     customFeeds: (Array.isArray(input.customFeeds) ? input.customFeeds : []).filter((v) => v && typeof v.name === "string" && typeof v.query === "string").slice(0, 20).map((v) => ({ name: v.name.slice(0, 60), query: v.query.slice(0, 500) })),
-    mediaServers: [...new Set((Array.isArray(input.mediaServers) ? input.mediaServers : String(input.mediaServers || "").split(/[,\n]/)).map((url) => {
+    // Every profile always has a Blossom server set: an empty list means "the defaults", never "none".
+    mediaServers: ((list) => (list.length ? list : [...d.mediaServers]))([...new Set((Array.isArray(input.mediaServers) ? input.mediaServers : String(input.mediaServers || "").split(/[,\n]/)).map((url) => {
       const safe = publicNetworkUrl(String(url).trim());
       if (!safe) return null;
       const parsed = new URL(safe);
       if (parsed.search || parsed.hash) return null;
       parsed.pathname = parsed.pathname.replace(/\/?$/, "/");
       return parsed.href;
-    }).filter(Boolean))].slice(0, 4),
+    }).filter(Boolean))].slice(0, 4)),
     nip05Verification: input.nip05Verification !== false, developerMode: input.developerMode === true,
   };
 }

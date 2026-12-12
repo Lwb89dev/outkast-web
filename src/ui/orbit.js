@@ -6,7 +6,8 @@ import { avatar } from "./profile-card.js";
 import { profileName } from "../services/profiles.js";
 import { translate, getLocale } from "../i18n/index.js";
 import { relativeTime } from "./time.js";
-import { hashtagsOf, webNotes, trendingTags, recommendedPeople } from "../services/orbit-insights.js";
+import { hashtagsOf, webNotes, trendingTags, trendingNotes, recommendedPeople, WINDOWS } from "../services/orbit-insights.js";
+import { excerptOf } from "../lib/content.js";
 export { hashtagsOf };
 
 const HOUR = 3600;
@@ -25,10 +26,20 @@ export function createOrbit({
   isHidden,
   isInWeb = () => false,
   getEvents = () => [],
+  getPulse = () => ({ notes: [], events: [], loading: false, loaded: true }),
+  storage = globalThis.localStorage,
   relayState,
   onSearch,
   onProfile,
+  onNote = () => {},
+  onFollow = () => {},
 }) {
+  const WINDOW_KEY = "outkast-orbit-windows";
+  const windows = { tags: 24, notes: 24 };
+  try {
+    const saved = JSON.parse(storage?.getItem(WINDOW_KEY) || "{}");
+    for (const key of Object.keys(windows)) if (WINDOWS.includes(saved[key])) windows[key] = saved[key];
+  } catch {}
   const arrivals = new Map(); // minute index -> events received
   let timer = 0;
   let last = 0;
@@ -81,41 +92,135 @@ export function createOrbit({
     return li;
   }
 
+  // Everything the cards say comes from the web of trust (three levels): notes by people in it, and only the
+  // reactions of people in it. What this client has already received is joined with what the pulse read.
+  function webData() {
+    const pulse = getPulse();
+    const notes = new Map();
+    for (const n of getNotes().values()) notes.set(n.id, n);
+    for (const n of pulse.notes) notes.set(n.id, n);
+    const events = new Map();
+    for (const e of getEvents()) events.set(e.id, e);
+    for (const e of pulse.events) events.set(e.id, e);
+    return { notes: [...notes.values()], events: [...events.values()], loading: pulse.loading, loaded: pulse.loaded };
+  }
+  const entriesFor = (data, hours) =>
+    webNotes({ notes: data.notes, events: data.events, isInWeb, isHidden, hours });
+
+  const card = (name, title, windowKey) => {
+    const node = el("section", "orbit-card");
+    node.dataset.orbitCard = name;
+    const head = el("div", "orbit-card-head");
+    head.append(el("h3", "orbit-section-title", translate(title)));
+    if (windowKey) {
+      const group = el("div", "orbit-window");
+      group.setAttribute("role", "group");
+      group.setAttribute("aria-label", translate("Periodo"));
+      for (const hours of WINDOWS) {
+        const button = el("button", "", hours + " h");
+        button.type = "button";
+        button.dataset.orbitWindow = windowKey + ":" + hours;
+        button.setAttribute("aria-pressed", String(windows[windowKey] === hours));
+        group.append(button);
+      }
+      head.append(group);
+    }
+    node.append(head);
+    return node;
+  };
+  const status = (data, empty) =>
+    el("p", "orbit-note", translate(data.loading && !data.loaded ? "Sto leggendo la tua rete di fiducia…" : empty));
+
+  function noteRow({ note, likes, replies, reposts }) {
+    const li = el("li");
+    const button = el("button", "orbit-link orbit-note-row");
+    button.type = "button";
+    button.dataset.orbitNote = note.id;
+    const profile = getProfile(note.pubkey);
+    const who = el("span", "orbit-person");
+    who.insertAdjacentHTML("beforeend", avatar(note.pubkey, profile, { interactive: false }));
+    who.append(el("span", "", profileName(note.pubkey, profile)));
+    button.append(who);
+    button.append(el("span", "orbit-excerpt", excerptOf(note.content, 140) || translate("Nota con allegati")));
+    const stats = el("small", "orbit-stats");
+    for (const [name, value, label] of [
+      ["messages", replies, "risposte"],
+      ["repost", reposts, "repost"],
+      ["like", likes, "mi piace"],
+    ]) {
+      const part = el("span");
+      part.title = value + " " + translate(label);
+      part.insertAdjacentHTML("beforeend", icon(name, 14));
+      part.append(String(value));
+      stats.append(part);
+    }
+    button.append(stats);
+    li.append(button);
+    return li;
+  }
+  function followRow(key, posts) {
+    const li = personRow(key, posts + " " + translate("note"));
+    li.className = "orbit-row";
+    const follow = el("button", "orbit-follow", translate("Segui"));
+    follow.type = "button";
+    follow.dataset.orbitFollow = key;
+    follow.setAttribute("aria-label", translate("Segui") + " " + profileName(key, getProfile(key)));
+    li.append(follow);
+    return li;
+  }
+
   function contextFor(view) {
     const out = [];
     if (FEED_VIEWS.has(view)) {
-      const entries = getIdentity()
-        ? webNotes({ notes: getNotes().values(), events: getEvents(), isInWeb, isHidden, hours: 24 })
-        : [];
-      const tags = trendingTags(entries).map((row) => [row.tag, row.notes]);
-      if (tags.length) {
-        const s = section("Nella conversazione");
-        const ul = el("ul", "orbit-list");
-        for (const [tag, count] of tags)
-          ul.append(link({ label: "#" + tag, count, tag: true, search: "#" + tag }));
-        s.append(ul);
-        out.push(s);
+      if (!getIdentity()) {
+        const s = card("hint", "Cosa sta succedendo");
+        s.append(el("p", "orbit-note", translate("Connetti la tua identità: qui compaiono solo i temi, le note e le persone che muove la tua rete di fiducia.")));
+        return [s];
       }
-      // A row without a name yet would read "Utente Nostr": ask for the profile and show the row once known.
-      const people = recommendedPeople({ entries, follows: getFollows(), identity: getIdentity(), limit: 3 })
-        .map((row) => [row.key, row.posts])
-        .filter(([key]) => {
-        if (getProfile(key)) return true;
-        requestProfile(key);
+      const data = webData();
+
+      const tagsCard = card("tags", "Cosa sta succedendo", "tags");
+      const tags = trendingTags(entriesFor(data, windows.tags), { limit: 6 });
+      if (tags.length) {
+        const ul = el("ul", "orbit-list");
+        for (const row of tags) ul.append(link({ label: "#" + row.tag, count: row.notes, tag: true, search: "#" + row.tag }));
+        tagsCard.append(ul);
+      } else tagsCard.append(status(data, "Nessun tema in comune nella tua rete in questo periodo."));
+      out.push(tagsCard);
+
+      const notesCard = card("notes", "Note in tendenza", "notes");
+      const hot = trendingNotes({ entries: entriesFor(data, windows.notes), events: data.events, isInWeb, limit: 5 })
+        // A row without a name yet would read "Utente Nostr": ask for the profile and show the row once known.
+        .filter((row) => {
+          if (getProfile(row.note.pubkey)) return true;
+          requestProfile(row.note.pubkey);
+          return false;
+        });
+      if (hot.length) {
+        const ul = el("ul", "orbit-list");
+        for (const row of hot) ul.append(noteRow(row));
+        notesCard.append(ul);
+      } else notesCard.append(status(data, "Ancora nessuna nota con reazioni dalla tua rete in questo periodo."));
+      out.push(notesCard);
+
+      const peopleCard = card("people", "Persone da seguire");
+      const people = recommendedPeople({
+        entries: entriesFor(data, 24),
+        follows: getFollows(),
+        identity: getIdentity(),
+        limit: 5,
+      }).filter((row) => {
+        if (getProfile(row.key)) return true;
+        requestProfile(row.key);
         return false;
       });
       if (people.length) {
-        const s = section("Voci attive");
         const ul = el("ul", "orbit-list");
-        for (const [key, count] of people) ul.append(personRow(key, String(count)));
-        s.append(ul);
-        out.push(s);
-      }
-      if (!getIdentity()) {
-        const s = section("Nella conversazione");
-        s.append(el("p", "orbit-note", translate("Connetti la tua identità: qui compaiono solo i temi che muove la tua rete di fiducia.")));
-        out.push(s);
-      }
+        for (const row of people) ul.append(followRow(row.key, row.posts));
+        peopleCard.append(ul);
+        peopleCard.append(el("p", "orbit-note", translate("Dalla tua rete allargata, per note pubblicate nelle ultime 24 ore.")));
+      } else peopleCard.append(status(data, "Nessuna persona nuova da suggerire per ora."));
+      out.push(peopleCard);
     } else if (view === "thread") {
       const counts = new Map();
       const ids = getThreadIds();
@@ -204,7 +309,7 @@ export function createOrbit({
     if (!host) return;
     const sections = contextFor(getView());
     // Only touch the DOM when something visible changed, so hover/focus inside the panel survives.
-    const signature = sections.map((s) => s.textContent).join("|");
+    const signature = JSON.stringify(windows) + sections.map((s) => s.textContent).join("|");
     if (host.dataset.signature !== signature) {
       host.dataset.signature = signature;
       host.replaceChildren(...sections);
@@ -222,6 +327,22 @@ export function createOrbit({
   }
 
   document.addEventListener("click", (event) => {
+    const switcher = event.target.closest("[data-orbit-window]");
+    if (switcher) {
+      const [key, hours] = switcher.dataset.orbitWindow.split(":");
+      if (key in windows && WINDOWS.includes(Number(hours))) {
+        windows[key] = Number(hours);
+        try {
+          storage?.setItem(WINDOW_KEY, JSON.stringify(windows));
+        } catch {}
+        render();
+      }
+      return;
+    }
+    const noteLink = event.target.closest("[data-orbit-note]");
+    if (noteLink) return onNote(noteLink.dataset.orbitNote);
+    const follow = event.target.closest("[data-orbit-follow]");
+    if (follow) return onFollow(follow.dataset.orbitFollow);
     const search = event.target.closest("[data-orbit-search]");
     if (search) onSearch(search.dataset.orbitSearch);
     const person = event.target.closest("[data-orbit-profile]");

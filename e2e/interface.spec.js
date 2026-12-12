@@ -313,7 +313,10 @@ test("language changes are local, preserve user text and survive navigation and 
     "Un internet costruito dalle persone.",
   );
   await page.reload();
-  // Guest preference is restored; reconnect restores the identity's Japanese preference.
+  // The signed-in session is restored on its own (it is persistent now), with the identity's own preference...
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  // ...logging out brings back the guest's preference, and signing in again the identity's.
+  await page.locator("#login").click();
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
   await page.locator("#login").click();
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");

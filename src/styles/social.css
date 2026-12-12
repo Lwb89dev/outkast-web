@@ -119,7 +119,7 @@
   border-radius: var(--r-md);
   background: var(--hover);
   border: 1px solid var(--line);
-  font-size: 0.875rem;
+  font-size: 0.95rem;
 }
 .article-content blockquote {
   margin-inline: 0;
@@ -230,7 +230,7 @@
 }
 .community-author .avatar {
   --avatar: 26px;
-  font-size: 0.7rem;
+  font-size: 0.8rem;
 }
 .community-author .profile-link,
 .community-author span {

@@ -801,7 +801,7 @@ details.advanced-search[open] > summary {
   border-radius: var(--r-pill);
   background: var(--ember);
   color: var(--on-ember);
-  font-size: 0.6875rem;
+  font-size: 0.8rem;
   text-align: center;
 }
 .chat-tools {
@@ -931,7 +931,7 @@ details.advanced-search[open] > summary {
   display: block;
   margin-top: 3px;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: 0.8rem;
   text-align: right;
 }
 .chat-message button {
@@ -1452,7 +1452,7 @@ dialog.palette::backdrop {
 .palette-group {
   padding: 12px 12px 6px;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: 0.8rem;
   font-weight: 650;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1472,7 +1472,7 @@ dialog.palette::backdrop {
 }
 .palette-item .avatar {
   --avatar: 30px;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
 }
 .palette-icon {
   display: grid;

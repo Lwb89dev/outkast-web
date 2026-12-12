@@ -3,6 +3,7 @@
 // follow). A stranger's note, and a stranger's reaction, never count: that is what stops a wave of spam
 // (or a compromised-account campaign) from steering the panel, however loud it is.
 import { spamAssessment } from "./feed-policy.js";
+import { isSensitive } from "../lib/sensitive.js";
 
 export const WINDOWS = [4, 12, 24]; // hours
 const HOUR = 3600;
@@ -38,7 +39,7 @@ export function webNotes({ notes, events, isInWeb, isHidden = () => false, hours
   const out = [];
   for (const note of notes) {
     if (note.kind !== 1 || note.created_at < since || note.created_at > now + 300) continue;
-    if (!isInWeb(note.pubkey) || isHidden(note) || spamAssessment(note, { trusted: false }).hidden) continue;
+    if (!isInWeb(note.pubkey) || isHidden(note) || isSensitive(note) || spamAssessment(note, { trusted: false }).hidden) continue;
     const people = [...(traction.get(note.id) || [])].filter((key) => key !== note.pubkey);
     out.push({ note, heat: people.length });
   }

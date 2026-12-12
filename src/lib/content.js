@@ -1,7 +1,9 @@
-import { privacyEnabled } from "../services/privacy.js";
+import { privacyEnabled, avatarAllowed } from "../services/privacy.js";
 import { publicNetworkUrl } from "./safe-url.js";
-import { profileName } from "../services/profiles.js";
-import { sensitiveContent } from "./sensitive.js";
+import { profileName, avatarUrl } from "../services/profiles.js";
+import { sensitiveContent, isSensitive } from "./sensitive.js";
+import { getPreferences } from "../services/preferences.js";
+import { timeMarkup } from "../ui/time.js";
 import { safeWebUrl } from "./safe-url.js";
 import { nip19 } from "nostr-tools";
 import { routeHash } from "./routes.js";
@@ -14,10 +16,11 @@ export function escapeHtml(s) {
       ],
   );
 }
-let contentProfiles = () => null, requestProfile = () => {}, contentEvent = () => null, requestEvent = () => {};
+let contentProfiles = () => null, requestProfile = () => {}, contentEvent = () => null, requestEvent = () => {}, contentHidden = () => false;
 export function configureContent(options) {
   contentProfiles = options.getProfile; requestProfile = options.requestProfile;
   contentEvent = options.getEvent || contentEvent; requestEvent = options.requestEvent || requestEvent;
+  contentHidden = options.isHidden || contentHidden;
 }
 // References that resolve to a note this client has already received render as a quote card.
 export function quotedIds(event) {
@@ -47,18 +50,55 @@ export function renderMedia(url, type = "image/png", alt = "Immagine della nota"
   if (/^audio\/(mpeg|ogg|webm|wav)$/.test(type)) return `<audio class="note-media" src="${escapeHtml(safe)}" controls preload="none"></audio>`;
   return "";
 }
-function quoteCard(id) {
+export const excerptOf = (text, max = 320) =>
+  String(text)
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/(?:nostr:)?(?:nevent|note|naddr|nprofile|npub)1[023456789acdefghjklmnpqrstuvwxyz]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+// The first picture a quoted note carries (imeta first, then a bare image link), shown small.
+function quoteThumb(quoted) {
+  if (!privacyEnabled("media")) return "";
+  const urls = [
+    ...(quoted.tags || []).filter((t) => t[0] === "imeta").map((t) => (t.find((v) => v.startsWith("url ")) || "").slice(4)),
+    ...(String(quoted.content).match(/https?:\/\/[^\s<>]+\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>]*)?/gi) || []),
+  ];
+  for (const url of urls) {
+    const safe = publicNetworkUrl(url);
+    if (safe) return `<span class="quote-thumb"><img data-avatar-src="${escapeHtml(safe)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
+  }
+  return "";
+}
+// A quoted note reads as a quotation: its own framed card with the author, the time and the start of the text.
+// Until the note arrives, a quiet placeholder keeps the frame so the layout does not jump when it does.
+function quoteCard(id, { placeholder = false } = {}) {
   const quoted = contentEvent(id);
-  if (!quoted || quoted.kind !== 1) return "";
-  const excerpt = String(quoted.content).replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 240);
-  return `<a class="quote-card" href="${routeHash("thread", id)}"><strong data-user-content data-profile-name="${quoted.pubkey}">${escapeHtml(profileName(quoted.pubkey, contentProfiles(quoted.pubkey)))}</strong><span class="quote-text" data-user-content>${escapeHtml(excerpt) || "…"}</span></a>`;
+  const href = routeHash("thread", id);
+  if (!quoted || quoted.kind !== 1) {
+    return placeholder
+      ? `<a class="quote-card is-pending" href="${href}" aria-label="Nota citata"><span class="quote-head"><strong>Nota citata</strong></span><span class="quote-text">Apri la nota per leggerla.</span></a>`
+      : "";
+  }
+  const name = escapeHtml(profileName(quoted.pubkey, contentProfiles(quoted.pubkey)));
+  const picture = avatarAllowed(quoted.pubkey) && avatarUrl(contentProfiles(quoted.pubkey)?.picture);
+  const avatarMark = `<span class="quote-avatar" aria-hidden="true"><span>${name.slice(0, 1).toUpperCase()}</span>${picture ? `<img data-avatar-image="${quoted.pubkey}" data-avatar-src="${escapeHtml(picture)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</span>`;
+  let body;
+  if (contentHidden(quoted)) body = '<span class="quote-text is-note">Nota nascosta dalle tue impostazioni.</span>';
+  else if (isSensitive(quoted) && getPreferences().nsfw !== "show")
+    body = '<span class="quote-text is-note">Contenuto sensibile · aprila per vederlo.</span>';
+  else {
+    const excerpt = excerptOf(quoted.content);
+    body = (excerpt ? `<span class="quote-text" data-user-content>${escapeHtml(excerpt)}</span>` : "") + quoteThumb(quoted);
+  }
+  return `<a class="quote-card" href="${href}" aria-label="Nota citata di ${name}"><span class="quote-head">${avatarMark}<strong data-user-content data-profile-name="${quoted.pubkey}">${name}</strong>${timeMarkup(quoted.created_at)}<span class="quote-tag">Nota citata</span></span>${body}</a>`;
 }
 export function renderText(text, { event = null } = {}) {
   const metadata = new Map((event?.tags || []).filter((t) => t[0] === "imeta").slice(0, 8).map((tag) => {
     const fields = Object.fromEntries(tag.slice(1).map((value) => { const i = value.indexOf(" "); return [value.slice(0, i), value.slice(i + 1)]; }));
     return [fields.url, { type: fields.m, dim: fields.dim }];
   }));
-  const mediaSeen = new Set(), pictures = [], players = [], cards = [];
+  const mediaSeen = new Set(), pictures = [], players = [], cards = [], shownQuotes = new Set();
   const markup = text
     .split(
       /(https?:\/\/[^\s<>]+|(?:nostr:)?(?:nevent|note|npub|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]+)/g,
@@ -83,6 +123,7 @@ export function renderText(text, { event = null } = {}) {
                 : decoded.data.id;
           if (isProfile) requestProfile(id);
           else if (cards.length < 2) {
+            shownQuotes.add(id);
             const card = quoteCard(id);
             if (card) { if (!cards.includes(card)) cards.push(card); return ""; }
             requestEvent(id);
@@ -109,6 +150,15 @@ export function renderText(text, { event = null } = {}) {
     })
     .join("");
   const attachments = (pictures.length > 1 ? `<span class="note-gallery" data-n="${pictures.length}">${pictures.join("")}</span>` : pictures.join("")) + players.join("");
+  // A client that quotes only with a `q` tag (no reference in the text) still gets its quotation frame.
+  if (event)
+    for (const id of quotedIds(event)) {
+      if (cards.length >= 2 || shownQuotes.has(id)) continue;
+      shownQuotes.add(id);
+      const card = quoteCard(id, { placeholder: true });
+      if (!contentEvent(id)) requestEvent(id);
+      if (!cards.includes(card)) cards.push(card);
+    }
   const tail = attachments + cards.join("");
   return sensitiveContent((tail ? markup.trimEnd() : markup) + tail, event);
 }

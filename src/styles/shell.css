@@ -5,8 +5,8 @@
    ========================================================================== */
 .layout {
   display: grid;
-  grid-template-columns: var(--nav-w) minmax(0, var(--main-w)) var(--orbit-w);
-  justify-content: center;
+  grid-template-columns: var(--nav-w) minmax(0, 1fr) var(--orbit-w);
+  justify-content: stretch;
   gap: var(--gutter);
   padding: 20px var(--gutter);
   min-height: 100dvh;
@@ -16,13 +16,10 @@
   --nav-w: var(--nav-w-collapsed);
 }
 .layout[data-orbit="off"] {
-  grid-template-columns: var(--nav-w) minmax(0, var(--main-w));
+  grid-template-columns: var(--nav-w) minmax(0, 1fr);
 }
 .layout[data-orbit="off"] .right {
   display: none;
-}
-.layout[data-wide="true"] {
-  --main-w: 1040px;
 }
 main {
   min-width: 0;
@@ -83,9 +80,9 @@ main {
 }
 .brand-text small {
   font-family: var(--font-display);
-  font-size: 0.5rem;
+  font-size: 0.56rem;
   font-weight: 500;
-  letter-spacing: 0.28em;
+  letter-spacing: 0.13em;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -182,7 +179,7 @@ main {
 }
 .rail-more .nav {
   min-height: 42px;
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 .nav-badge {
   margin-left: auto;
@@ -191,7 +188,7 @@ main {
   border-radius: var(--r-pill);
   background: var(--ember);
   color: var(--on-ember);
-  font-size: 0.6875rem;
+  font-size: 0.8rem;
   font-weight: 700;
   line-height: 18px;
   text-align: center;
@@ -736,6 +733,99 @@ main {
   padding-top: 18px;
   animation: menu-in var(--dur-menu) var(--ease);
 }
+/* Orbit cards: each one is its own small surface. */
+.orbit-card {
+  margin-top: 10px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--hover) 60%, transparent);
+}
+.orbit-context > .orbit-card {
+  padding-top: 14px;
+}
+.orbit-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.orbit-card-head .orbit-section-title {
+  margin: 0;
+}
+.orbit-window {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  background: var(--press);
+}
+.orbit-window button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.orbit-window button[aria-pressed="true"] {
+  background: var(--ember);
+  color: var(--on-ember);
+}
+.orbit-window button:not([aria-pressed="true"]):hover {
+  color: var(--text);
+}
+.orbit-link.orbit-note-row {
+  display: grid;
+  gap: 4px;
+  align-items: start;
+  justify-content: stretch;
+  text-align: start;
+}
+.orbit-note-row .orbit-person {
+  min-width: 0;
+  font-weight: 600;
+}
+.orbit-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.orbit-stats {
+  display: flex;
+  gap: 14px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.orbit-stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.orbit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.orbit-row > .orbit-link {
+  flex: 1;
+  min-width: 0;
+}
+.orbit-follow {
+  flex: none;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-sm);
+}
 .orbit-section-title {
   margin-bottom: 8px;
   font-family: var(--font-display);
@@ -745,7 +835,7 @@ main {
   color: var(--text);
 }
 .orbit-network .orbit-section-title {
-  font-size: 0.6875rem;
+  font-size: 0.8rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--muted);
@@ -872,7 +962,7 @@ main {
   line-height: 1.5;
 }
 .orbit-foot small {
-  font-size: 0.6875rem;
+  font-size: 0.8rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
@@ -1054,9 +1144,6 @@ dialog > textarea {
 
 /* Laptop: rail collapses, Orbit steps aside (JS mirrors this in data-rail/data-orbit). */
 @media (max-width: 1199px) {
-  .layout {
-    --main-w: 740px;
-  }
   .header-search {
     display: inline-flex;
   }
@@ -1129,7 +1216,7 @@ dialog > textarea {
     border-radius: 20px;
     background: transparent;
     color: var(--text-2);
-    font-size: 0.6875rem;
+    font-size: 0.8rem;
     font-weight: 550;
   }
   .mobile-dock button.active {
@@ -1162,7 +1249,7 @@ dialog > textarea {
     border-radius: 8px;
     background: var(--ember);
     color: var(--on-ember);
-    font-size: 0.625rem;
+    font-size: 0.75rem;
     line-height: 14px;
   }
   .mobile-dock b:empty {

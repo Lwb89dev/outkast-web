@@ -62,12 +62,13 @@
   --font-ui: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --font-display: "Space Grotesk", "Geist", ui-sans-serif, system-ui, sans-serif;
   --text-scale: 1; /* user text-size preference multiplies the whole rem scale */
-  --fs-xs: 0.75rem; /* 12 — metadata */
-  --fs-sm: 0.8125rem; /* 13 */
-  --fs-base: 0.9375rem; /* 15 — UI */
-  --content-scale: 1.0625; /* set by the text-size preference (px / 16); default 17px */
-  --fs-note: calc(var(--content-scale) * 1rem); /* note body */
-  --fs-title: 1.375rem; /* 22 — section headings */
+  --fs-xs: 0.8125rem; /* ~14 — metadata */
+  --fs-sm: 0.9rem; /* ~15 */
+  --fs-base: 1rem; /* 17 — UI */
+  --content-scale: 1.25; /* set by the text-size preference (px / 16); default 20px */
+  /* Note text is the person's own size choice in real pixels, independent of the interface scale. */
+  --fs-note: calc(var(--content-scale) * 16px * var(--text-scale));
+  --fs-title: 1.5rem; /* ~25 — section headings */
   --lh-note: 1.6;
 
   /* --- Space / shape ------------------------------------------------------- */
@@ -87,11 +88,10 @@
   --note-gap: 0.875rem;
 
   /* --- Layout -------------------------------------------------------------- */
-  --nav-w: 244px;
+  --nav-w: clamp(260px, 15vw, 330px);
   --nav-w-collapsed: 76px;
-  --main-w: 760px;
-  --orbit-w: 322px;
-  --gutter: 24px;
+  --orbit-w: clamp(340px, 22vw, 470px);
+  --gutter: clamp(20px, 1.6vw, 36px);
   --header-h: 64px;
 
   /* --- Motion -------------------------------------------------------------- */
@@ -162,20 +162,18 @@
   --link: var(--ember-hi);
   --shadow: var(--shadow-3);
 
-  font-size: calc(16px * var(--text-scale));
+  font-size: calc(17px * var(--text-scale));
 }
 
-/* --- Larger monitors: scale the whole rem system instead of stranding space ---- */
-@media (min-width: 1760px) {
-  :root {
-    --nav-w: 256px;
-    --main-w: 800px;
-    --orbit-w: 344px;
-  }
-}
-@media (min-width: 2200px) {
+/* --- Larger monitors: the page keeps filling the screen and the whole rem system steps up ---- */
+@media (min-width: 1920px) {
   :root {
     font-size: calc(18px * var(--text-scale));
+  }
+}
+@media (min-width: 2560px) {
+  :root {
+    font-size: calc(20px * var(--text-scale));
   }
 }
 
@@ -237,7 +235,7 @@
 
 /* --- Density ------------------------------------------------------------------ */
 :root[data-density="compact"] {
-  --fs-note: calc(var(--content-scale) * 0.92rem);
+  --fs-note: calc(var(--content-scale) * 14.7px * var(--text-scale));
   --lh-note: 1.5;
   --note-pad-y: 0.75rem;
   --note-gap: 0.625rem;

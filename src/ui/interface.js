@@ -69,7 +69,9 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
   }
   function openComposer() {
     afterOrbit(() => {
-      if (!document.querySelector("#note")) go("global", false);
+      // "Scrivi una nota" always starts a standalone note. Inside a conversation the only box on the page is the
+      // reply box, so go to the home composer first instead of turning the note into a comment.
+      if (document.querySelector("#thread-composer") || !document.querySelector("#note")) go("global", false);
       const input = document.querySelector("#note");
       const guestComposer = input?.closest(".guest-composer");
       if (guestComposer) guestComposer.open = true;

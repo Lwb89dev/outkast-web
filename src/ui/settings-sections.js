@@ -73,7 +73,7 @@ export function appearanceSection({ message }) {
       panel(
         "Dimensione del testo",
         "Vale per note e articoli. Navigazione e pulsanti restano uguali, così il layout non si sposta; usa lo zoom del browser per ingrandire tutto.",
-        segmented("textSize", prefs.textSize, [[16, "Piccola"], [18, "Normale"], [20, "Grande"], [22, "Molto grande"]]),
+        segmented("textSize", prefs.textSize, [[16, "Piccola"], [18, "Media"], [20, "Normale"], [22, "Grande"], [24, "Molto grande"]]),
       ),
     ),
   );
@@ -353,7 +353,7 @@ export function mediaSection({ message }) {
   const servers = el(
     panel(
       "Server Blossom",
-      "Dove vengono caricati foto, video e audio che alleghi alle note. Il file è pubblico sul server scelto. Un indirizzo HTTPS per riga (massimo 4): il primo è quello predefinito.",
+      "Dove vengono caricati foto, video e audio che alleghi alle note. Il file è pubblico sul server scelto e le foto vengono caricate così come sono, con i loro metadati (posizione compresa). Ogni profilo parte con un server già impostato, così puoi incollare un’immagine in una nota e pubblicarla subito. Un indirizzo HTTPS per riga (massimo 4): il primo è quello usato; se non risponde, OUTKAST prova gli altri e poi quelli predefiniti. Svuotando la lista tornano i predefiniti.",
       `<div class="settings-form"><textarea id="pref-mediaServers" rows="3" placeholder="https://blossom.example/" aria-label="Server Blossom">${esc(prefs.mediaServers.join("\n"))}</textarea><div class="inline-actions"><button type="button" class="primary" id="save-media">Salva</button><small id="media-status" role="status"></small></div></div>`,
     ),
   );
@@ -364,7 +364,7 @@ export function mediaSection({ message }) {
     const given = area.value.split(/[\s,]+/).filter(Boolean).length;
     area.value = stored.join("\n");
     servers.querySelector("#media-status").textContent =
-      stored.length < given ? `${stored.length} salvati: gli altri non erano indirizzi HTTPS pubblici validi.` : stored.length ? `${stored.length} server salvati.` : "Nessun server: userai quello inserito nel compositore.";
+      !given ? "Lista vuota: sono tornati i server predefiniti." : stored.length < given ? `${stored.length} salvati: gli altri non erano indirizzi HTTPS pubblici validi.` : `${stored.length} server salvati.`;
   });
   const relays = el(
     panel(

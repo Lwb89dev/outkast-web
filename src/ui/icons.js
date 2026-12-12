@@ -78,6 +78,8 @@ import {
   Type,
   Contrast,
   Monitor,
+  Smile,
+  Clapperboard,
   Tag,
   AtSign,
   Cake,
@@ -168,6 +170,8 @@ const icons = {
   cake: Cake,
   gauge: Gauge,
   paint: Paintbrush,
+  emoji: Smile,
+  gif: Clapperboard,
 };
 // Only application-owned names reach this helper. SVGs never contain event content.
 export function icon(name, size = 20) {

@@ -42,6 +42,7 @@ import {
   DEFAULT_RELAYS,
   MAX_RELAYS,
   relaySelection,
+  bulkRelays,
 } from "../services/relay-policy.js";
 import { isLocalRelay, localRelayUrl } from "../lib/safe-url.js";
 import { avatar, createProfileCards } from "../ui/profile-card.js";
@@ -85,6 +86,8 @@ import {
   secureRelay,
 } from "../services/relay-directory.js";
 import { createComposer } from "./composer.js";
+import { createScheduledNotes, dueEvent, pollEnded } from "../services/scheduled-notes.js";
+import { createOrbitPulse } from "../services/orbit-pulse.js";
 import { parseRoute, routeHash } from "../lib/routes.js";
 import { SimplePool, nip19 } from "nostr-tools";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
@@ -209,6 +212,7 @@ configureContent({
   getProfile: (key) => profiles.get(key),
   requestProfile: (key) => profileCache.request(key),
   getEvent: (id) => store.get(id),
+  isHidden: (e) => muted.has(e.pubkey) || blocked.has(e.pubkey),
   requestEvent: (id) => {
     if (askedQuotes.has(id) || askedQuotes.size > 600) return;
     askedQuotes.add(id);
@@ -231,6 +235,8 @@ const trust = createTrustGraph({
       drawTrustStatus();
       social.refresh?.();
       orbit.refresh();
+      // Orbit's cards read the web's last 24 hours once the first ring of the graph is known.
+      if (pubkey && !trust.loading && trust.graph.trusted.size > 1) pulse.start();
     }, 30);
   },
   // The third ring (follows of follows of follows) only widens what Orbit can recognise.
@@ -332,12 +338,22 @@ const stats = createNoteStats({
   },
 });
 let publishing = false;
+const scheduledNotes = createScheduledNotes();
 const composer = createComposer({
   getIdentity: () => pubkey,
   getSigner: () => getSigner(),
   message,
   onPublish: publish,
   getProfileName: (key) => profileName(key, profiles.get(key)),
+  getRelays: () => relays,
+  scheduled: {
+    list: () => (pubkey ? scheduledNotes.list(pubkey) : []),
+    remove: (id) => {
+      if (pubkey) scheduledNotes.remove(pubkey, id);
+      armSchedule();
+    },
+    publishNow: (id) => sendScheduledNow(id),
+  },
 });
 const app = document.querySelector("#app");
 app.innerHTML = renderShell();
@@ -405,8 +421,23 @@ const interfaceUI = createInterface({
 });
 startTimeUpdates();
 let relaysReady = false;
+// Refresh what Orbit says every few minutes while the page is open (the pulse itself skips a run that is too soon).
+setInterval(() => {
+  if (pubkey && !document.hidden && !trust.loading) pulse.start();
+}, 10 * 60 * 1000);
+// What the web of trust did in the last 24 hours, read in the background for Orbit's cards.
+const pulse = createOrbitPulse({
+  pool,
+  getRelays: () => bulkRelays(relays),
+  // The people closest to you: everyone you follow, then the best-endorsed friends of friends.
+  getAuthors: () => [...(trust.graph.direct || []), ...(trust.graph.second || [])],
+  onChange: () => orbit.refresh(),
+});
 const orbit = createOrbit({
   getNotes: () => notes,
+  getPulse: () => ({ notes: [...pulse.notes()], events: pulse.events(), loading: pulse.loading, loaded: pulse.loaded }),
+  onNote: (id) => openEvent(id),
+  onFollow: (key) => toggleFollow(key),
   getView: () => selected,
   getFollows: () => follows,
   getIdentity: () => pubkey,
@@ -631,7 +662,7 @@ function render() {
     return;
   }
   content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="new-notes"><button type="button" id="feed-new" hidden></button></div><div id="feed"></div>`;
-  composer.bind();
+  composer.bind({ context: null });
   document.querySelector("#feed-new").onclick = () => {
     refreshTimeline();
     drawNotesNow();
@@ -1125,6 +1156,105 @@ function updateStatsNow() {
     }
   });
 }
+// Mines (if the person asked for proof of work), signs, routes and files one note. Shared by "Pubblica" and by
+// scheduled notes that come due, so both take exactly the same path to the relays.
+async function sendNote(template, { signal, onProgress } = {}) {
+  const identity = pubkey;
+  const mined = outgoingPow
+    ? await mineEventLocally(template, outgoingPow, { signal, onProgress })
+    : template;
+  if (pubkey !== identity) throw new Error("Sessione cambiata.");
+  const event = await getSigner().signEvent(mined);
+  if (pubkey !== identity || event.pubkey !== identity || !verifyEvent(event))
+    throw new Error("Sessione cambiata.");
+  const destinations = await directory.destinations(event);
+  if (pubkey !== identity) throw new Error("Sessione cambiata.");
+  await publishRouted(destinations, event);
+  receiveNote(event);
+  return event;
+}
+const whenText = (ms) =>
+  new Date(ms).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+function scheduleSnapshot(snapshot) {
+  const { kind, tags, content } = snapshot.event;
+  scheduledNotes.add(pubkey, { due: snapshot.scheduleAt, event: { kind, tags, content } });
+  composer.clear(snapshot);
+  composer.refreshScheduled();
+  armSchedule();
+  message(
+    `Nota programmata per ${whenText(snapshot.scheduleAt)}. Resta su questo dispositivo: OUTKAST deve essere aperto a quell’ora.`,
+  );
+}
+let scheduleTimer = 0,
+  scheduleBusy = false,
+  missedAnnounced = "";
+function armSchedule() {
+  clearTimeout(scheduleTimer);
+  if (!pubkey) return;
+  const wait = scheduledNotes.nextIn(pubkey);
+  if (!Number.isFinite(wait)) return;
+  // Never sleep long: a laptop that wakes up late must notice within a minute.
+  scheduleTimer = setTimeout(runScheduled, Math.min(Math.max(wait, 1000), 60000));
+}
+async function sendScheduledItem(item, owner) {
+  if (pollEnded(item)) {
+    message("Il sondaggio programmato era già scaduto: non è stato pubblicato.");
+    return false;
+  }
+  await sendNote(dueEvent(item, owner));
+  return true;
+}
+async function runScheduled() {
+  clearTimeout(scheduleTimer);
+  const owner = pubkey;
+  if (!owner || scheduleBusy) return armSchedule();
+  scheduleBusy = true;
+  try {
+    const { ready, missed } = scheduledNotes.due(owner);
+    const missedKey = missed.map((m) => m.id).join(",");
+    if (missed.length && missedKey !== missedAnnounced) {
+      missedAnnounced = missedKey;
+      message(
+        missed.length === 1
+          ? "Una nota programmata è scaduta mentre OUTKAST era chiuso. Aprila da “Programma” per pubblicarla o annullarla."
+          : `${missed.length} note programmate sono scadute mentre OUTKAST era chiuso. Aprile da “Programma” per pubblicarle o annullarle.`,
+      );
+    }
+    for (const entry of ready) {
+      const item = scheduledNotes.take(owner, entry.id);
+      if (!item) continue;
+      try {
+        if (await sendScheduledItem(item, owner)) message("Nota programmata pubblicata.");
+      } catch (error) {
+        scheduledNotes.restore(owner, item);
+        message(`Nota programmata non inviata, riprovo: ${error.message || "controlla firmatario e relay."}`);
+      }
+    }
+  } finally {
+    scheduleBusy = false;
+    composer.refreshScheduled();
+    armSchedule();
+  }
+}
+async function sendScheduledNow(id) {
+  const owner = pubkey;
+  if (!owner) return;
+  const item = scheduledNotes.take(owner, id);
+  if (!item) return;
+  try {
+    if (await sendScheduledItem(item, owner)) message("Nota pubblicata.");
+  } catch (error) {
+    scheduledNotes.restore(owner, item);
+    message(error.message || "Pubblicazione non riuscita: controlla estensione e relay.");
+  } finally {
+    composer.refreshScheduled();
+    armSchedule();
+  }
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) runScheduled();
+});
+window.addEventListener("online", () => runScheduled());
 async function publish() {
   if (publishing) return;
   if (!pubkey) return message("Connetti prima un’estensione Nostr.");
@@ -1135,13 +1265,13 @@ async function publish() {
     snapshot = composer.snapshot({
       replyTo: selected === "thread" ? store.get(threadId) : null,
     });
+    if (snapshot.scheduleAt) return scheduleSnapshot(snapshot);
   } catch (err) {
     return message(err.message);
   }
   publishing = true;
   composer.setBusy(true);
   try {
-    const identity = pubkey;
     miningController = new AbortController();
     const cancelMining = document.querySelector("#cancel-mining");
     if (cancelMining) {
@@ -1149,27 +1279,17 @@ async function publish() {
       cancelMining.hidden = outgoingPow === 0;
       cancelMining.onclick = () => miningController.abort();
     }
-    const template = outgoingPow
-      ? await mineEventLocally(snapshot.event, outgoingPow, {
-          signal: miningController.signal,
-          onProgress: () => {
-            const status = document.querySelector("#mining-status");
-            if (status) status.textContent = "Proof of work in corso…";
-          },
-        })
-      : snapshot.event;
+    await sendNote(snapshot.event, {
+      signal: miningController.signal,
+      onProgress: () => {
+        const status = document.querySelector("#mining-status");
+        if (status) status.textContent = "Proof of work in corso…";
+      },
+    });
     miningController = null;
     document.querySelector("#mining-indicator").hidden = true;
-    if (pubkey !== identity) throw new Error("Sessione cambiata.");
-    const event = await getSigner().signEvent(template);
-    if (pubkey !== identity || event.pubkey !== identity || !verifyEvent(event))
-      throw new Error("Sessione cambiata.");
-    const destinations = await directory.destinations(event);
-    if (pubkey !== identity) throw new Error("Sessione cambiata.");
-    await publishRouted(destinations, event);
-    receiveNote(event);
     composer.clear(snapshot);
-    message("Nota pubblicata su almeno un relay.");
+    message(snapshot.event.kind === 1068 ? "Sondaggio pubblicato." : "Nota pubblicata su almeno un relay.");
     feedback.celebrate("publish", document.querySelector("#publish"));
   } catch (error) {
     message(
@@ -1215,6 +1335,8 @@ document.querySelector("#login").onclick = async () => {
     publisher.clear();
     relayAccess.reset();
     composer.switchIdentity();
+    armSchedule();
+    pulse.reset();
     switchAccountLists();
     notificationState.load();
     updateBadges();
@@ -1264,6 +1386,9 @@ function startSession(identity, raw, { kind } = {}) {
   if (kind === "nip07") saveSession({ kind, identity });
   else if (kind === "nip46") persistRemoteSession(identity);
   composer.switchIdentity();
+  armSchedule();
+  pulse.reset();
+  setTimeout(runScheduled, 2500);
   switchAccountLists();
   notificationState.load();
   updateBadges();
@@ -1599,7 +1724,7 @@ function renderExplore() {
               "",
             )}</select></label><input id="search-input" placeholder="Cerca nome, nome@dominio, #hashtag o riferimenti Nostr" value="${escape(searchTerm)}"><button>Cerca</button></form><p class="search-help">Ricerca NIP-50 sui relay configurati che la supportano, con filtro locale sui risultati. Puoi aprire anche profili ed eventi.</p>`
   }<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="search-results"></div><div id="feed"></div>`;
-  composer.bind();
+  composer.bind({ context: isThread ? "thread:" + threadId : null });
   if (isThread) {
     const hint = document.createElement("p");
     hint.className = "search-help";
