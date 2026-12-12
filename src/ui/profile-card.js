@@ -6,10 +6,14 @@ import { avatarAllowed } from "../services/privacy.js";
 export function avatar(
   key,
   profile,
-  { interactive = true, large = false } = {},
+  { interactive = true, large = false, zoom = false } = {},
 ) {
   const name = profileName(key, profile),
     url = avatarAllowed(key) && avatarUrl(profile?.picture);
+  // `zoom`: on a profile the picture itself opens enlarged (the card/profile it would link to is already open).
+  if (zoom && url)
+    return `<button type="button" class="avatar ${large ? "avatar-large" : ""} avatar-zoom" data-user-content data-open-picture aria-haspopup="dialog" aria-label="${escapeHtml(`Apri la foto profilo di ${name}`)}"><span aria-hidden="true">${escapeHtml(name.slice(0, 1).toUpperCase())}</span><img data-avatar-image="${key}" data-avatar-src="${escapeHtml(url)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>`;
+  if (zoom) interactive = false;
   return `<${interactive ? "button" : "div"} ${interactive ? 'type="button"' : ""} class="avatar ${large ? "avatar-large" : ""}" data-user-content ${interactive ? `data-avatar-key="${key}" aria-haspopup="dialog" aria-label="${escapeHtml(name)}"` : ""}><span aria-hidden="true">${escapeHtml(name.slice(0, 1).toUpperCase())}</span>${url ? `<img data-avatar-image="${key}" data-avatar-src="${escapeHtml(url)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}</${interactive ? "button" : "div"}>`;
 }
 export function createProfileCards({
@@ -75,7 +79,7 @@ export function createProfileCards({
     const focusedAction = card.querySelector(":focus")?.dataset.personAction;
     const p = getProfile(key) || {},
       name = profileName(key, p);
-    card.innerHTML = `<div class="hover-profile-header">${avatar(key, p, { interactive: false, large: true })}<div><strong data-user-content>${escapeHtml(name)}</strong><small>@<span data-user-content>${escapeHtml(p.name || name)}</span></small></div><button type="button" class="icon-button" data-card-close aria-label="Chiudi">${icon("close")}</button></div><p class="profile-bio" data-user-content>${escapeHtml((typeof p.about === "string" ? p.about : "").slice(0, 180))}</p><div class="hover-profile-actions">${key !== getIdentity() ? `<button type="button" data-person-action="follow" aria-pressed="${isFollowed(key)}">${icon("follow")}${isFollowed(key) ? "Non seguire più" : "Segui"}</button><button type="button" data-person-action="dm">${icon("messages")}Messaggio</button><button type="button" data-person-action="block" aria-pressed="${isBlocked(key)}">${icon("lock")}${isBlocked(key) ? "Sblocca" : "Blocca"}</button><button type="button" data-person-action="mute" aria-pressed="${isMuted(key)}">${icon("mute")}${isMuted(key) ? "Riattiva" : "Silenzia"}</button>` : ""}</div>`;
+    card.innerHTML = `<div class="hover-profile-header">${avatar(key, p, { large: true, zoom: true })}<div><strong data-user-content>${escapeHtml(name)}</strong><small>@<span data-user-content>${escapeHtml(p.name || name)}</span></small></div><button type="button" class="icon-button" data-card-close aria-label="Chiudi">${icon("close")}</button></div><p class="profile-bio" data-user-content>${escapeHtml((typeof p.about === "string" ? p.about : "").slice(0, 180))}</p><div class="hover-profile-actions">${key !== getIdentity() ? `<button type="button" data-person-action="follow" aria-pressed="${isFollowed(key)}">${icon("follow")}${isFollowed(key) ? "Non seguire più" : "Segui"}</button><button type="button" data-person-action="dm">${icon("messages")}Messaggio</button><button type="button" data-person-action="block" aria-pressed="${isBlocked(key)}">${icon("lock")}${isBlocked(key) ? "Sblocca" : "Blocca"}</button><button type="button" data-person-action="mute" aria-pressed="${isMuted(key)}">${icon("mute")}${isMuted(key) ? "Riattiva" : "Silenzia"}</button>` : ""}</div>`;
     card.querySelector("[data-card-close]").onclick = () => {
       const t = trigger;
       close();

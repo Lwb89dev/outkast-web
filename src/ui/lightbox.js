@@ -7,6 +7,17 @@ import { publicNetworkUrl } from "../lib/safe-url.js";
 let trigger = null;
 export function initLightbox() {
   document.addEventListener("click", (event) => {
+    // A profile picture: one image, named after the person.
+    const picture = event.target.closest("[data-open-picture]");
+    if (picture && event.button <= 0) {
+      const image = picture.querySelector("img[data-avatar-src]");
+      const src = publicNetworkUrl(image?.dataset.avatarSrc);
+      if (!src) return;
+      event.preventDefault();
+      trigger = picture;
+      open([{ src, alt: image.alt || "" }], 0, "Foto profilo");
+      return;
+    }
     const frame = event.target.closest(".media-frame[data-lightbox]");
     if (!frame || event.button > 0) return;
     event.preventDefault();
@@ -22,12 +33,12 @@ export function initLightbox() {
   });
 }
 
-function open(items, start) {
+function open(items, start, label = "Immagini della nota") {
   if (!items.length) return;
   let index = start;
   const dialog = document.createElement("dialog");
   dialog.className = "lightbox";
-  dialog.setAttribute("aria-label", translate("Immagini della nota"));
+  dialog.setAttribute("aria-label", translate(label));
   const figure = document.createElement("figure");
   const image = document.createElement("img");
   image.referrerPolicy = "no-referrer";

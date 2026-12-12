@@ -187,11 +187,15 @@ export function buildFixture({ stress = false } = {}) {
 }
 
 // ---- page bootstrap --------------------------------------------------------------------
-export async function richClient(page, { port, login = true, theme, clock = true, stress = false } = {}) {
+// `extra(fixture)` returns more signed events for the mock relay (another app's lists, a newer profile…);
+// `routes(route, url, fixture)` may answer an https request itself (a Lightning service) and return true.
+export async function richClient(page, { port, login = true, theme, clock = true, stress = false, extra = null, routes = null, authorReplies = false } = {}) {
   const fixture = buildFixture({ stress });
+  if (extra) fixture.events.push(...extra(fixture));
   if (clock) await page.clock.setFixedTime(new Date(FIXED_NOW));
-  await page.route(/^https:\/\//, (route) => {
+  await page.route(/^https:\/\//, async (route) => {
     const url = new URL(route.request().url());
+    if (routes && (await routes(route, url, fixture))) return;
     if (url.hostname === "media.example") {
       const body = mediaFor(url.pathname);
       if (body)
@@ -210,7 +214,7 @@ export async function richClient(page, { port, login = true, theme, clock = true
     return op === "encrypt" ? nip44.encrypt(text, conversationKey) : nip44.decrypt(text, conversationKey);
   });
   await page.addInitScript(
-    ({ events, pubkey, theme }) => {
+    ({ events, pubkey, theme, authorReplies }) => {
       try {
         localStorage.setItem("outkast-privacy:avatars", "true");
         if (theme) localStorage.setItem("outkast-ui-theme", theme);
@@ -218,7 +222,8 @@ export async function richClient(page, { port, login = true, theme, clock = true
       } catch {}
       const store = new Map(events.map((e) => [e.id, e]));
       const matches = (filter, event) => {
-        if (event.kind === 1 && event.tags.some((t) => t[0] === "e") && !filter["#e"] && !filter["#p"] && !filter.ids) return false;
+        // Replies stay out of general timelines; a query for one author's notes (a profile) gets them, as on a real relay.
+        if (event.kind === 1 && event.tags.some((t) => t[0] === "e") && !filter["#e"] && !filter["#p"] && !filter.ids && !(authorReplies && filter.authors)) return false;
         if (filter.kinds && !filter.kinds.includes(event.kind)) return false;
         if (filter.authors && !filter.authors.includes(event.pubkey)) return false;
         if (filter.ids && !filter.ids.includes(event.id)) return false;
@@ -270,7 +275,7 @@ export async function richClient(page, { port, login = true, theme, clock = true
         nip44: { encrypt: (peer, text) => window.__visualNip44("encrypt", peer, text), decrypt: (peer, text) => window.__visualNip44("decrypt", peer, text) },
       };
     },
-    { events: fixture.events, pubkey: fixture.pub.nadia, theme },
+    { events: fixture.events, pubkey: fixture.pub.nadia, theme, authorReplies },
   );
   await page.goto("/");
   await page.waitForSelector(".note[data-note-id]");

@@ -2,7 +2,7 @@ import { publicNetworkUrl } from "../lib/safe-url.js";
 import { DEFAULT_BLOSSOM_SERVERS } from "./blossom.js";
 export const TEXT_SIZES = Object.freeze([0, 16, 20, 28, 32]);
 export const DEFAULT_PREFERENCES = Object.freeze({
-  // Note text size in px. 0 = automatic: the stylesheet picks 25 px on desktop screens and 20 px on phones.
+  // Note text size in px. 0 = automatic: the stylesheet picks 22 px on desktop screens and 20 px on phones.
   textSize: 0, badgeMode: "solid", badgeColor: "#1d9bf0", badgeColorB: "#a855f7",
   nsfw: "blur", mutedWords: [], mutedTags: [], groupNotifications: true,
   threadMentions: true, bookmarksVisibility: "local", zapAmount: 21,

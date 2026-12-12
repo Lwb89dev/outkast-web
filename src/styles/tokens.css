@@ -65,7 +65,7 @@
   --fs-xs: 0.8125rem; /* ~14 — metadata */
   --fs-sm: 0.9rem; /* ~15 */
   --fs-base: 1rem; /* 17 — UI */
-  --content-scale: 1.25; /* note text size / 16: 20px here, 25px from 900px wide; a chosen size overrides it inline */
+  --content-scale: 1.25; /* note text size / 16: 20px here, 22px from 900px wide; a chosen size overrides it inline */
   /* Note text is the person's own size choice in real pixels, independent of the interface scale. */
   --fs-note: calc(var(--content-scale) * 16px * var(--text-scale));
   --fs-title: 1.5rem; /* ~25 — section headings */
@@ -145,6 +145,7 @@
   /* --- Status ---------------------------------------------------------------- */
   --success: #65c995;
   --danger: #ff8a80;
+  --on-danger: #2b0b09; /* text on a solid --danger fill */
   --warning: #f2c14e;
 
   /* --- Ambient light (static; positioned, never animated) ---------------------- */
@@ -165,10 +166,10 @@
   font-size: calc(17px * var(--text-scale));
 }
 
-/* --- Note text: 25 px on desktop screens, 20 px on phones (unless the person picks a size) ---- */
+/* --- Note text: 22 px on desktop screens, 20 px on phones (unless the person picks a size) ---- */
 @media (min-width: 900px) {
   :root {
-    --content-scale: 1.5625;
+    --content-scale: 1.375;
   }
 }
 
@@ -215,6 +216,7 @@
   --press: rgba(40, 30, 20, 0.09);
   --success: #1f7a47;
   --danger: #b3261e;
+  --on-danger: #ffffff;
   --warning: #8a5a00;
   --light-1: radial-gradient(60vw 60vh at -8% var(--nav-glow-y), rgba(255, 120, 70, 0.2), transparent 70%);
   --light-2: radial-gradient(46vw 52vh at 104% 108%, rgba(255, 120, 70, 0.14), transparent 70%);

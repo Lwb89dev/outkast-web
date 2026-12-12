@@ -1,7 +1,6 @@
 import "../ui/appearance.js";
 import { timeMarkup, startTimeUpdates } from "../ui/time.js";
 import { createOrbit } from "../ui/orbit.js";
-import { appearanceSection, filtersSection, preferencesSection, privacySection, consoleSection, mediaSection } from "../ui/settings-sections.js";
 import { initLightbox } from "../ui/lightbox.js";
 import { createPalette } from "../ui/palette.js";
 import { pollCard, createFeedPolls } from "../ui/poll-card.js";
@@ -44,7 +43,7 @@ import {
   relaySelection,
   bulkRelays,
 } from "../services/relay-policy.js";
-import { isLocalRelay, localRelayUrl } from "../lib/safe-url.js";
+import { isLocalRelay, localRelayUrl, publicNetworkUrl } from "../lib/safe-url.js";
 import { avatar, createProfileCards } from "../ui/profile-card.js";
 import { createFeedback } from "../ui/feedback.js";
 import { mineEventLocally } from "../services/mining.js";
@@ -59,6 +58,7 @@ import { createRelayAccess } from "../services/relay-access.js";
 import { createPager } from "../services/pager.js";
 import { includeNotification } from "../services/notification-policy.js";
 import { createBookmarkManager } from "../services/bookmark-manager.js";
+import { PROFILE_TABS, articleSummary, belongsToProfileTab, isProfileTab, latestArticles, repostTarget } from "../lib/profile-tabs.js";
 import { createNotificationState } from "../services/notification-state.js";
 import { createZapValidator } from "../services/zap-receipts.js";
 import { createProfileDiscovery } from "../services/profile-discovery.js";
@@ -130,6 +130,16 @@ let follows = new Set(),
 let savedRefs = new Set(storedArray("outkast-saved-refs:guest")),
   privateSavedRefs = new Set();
 const savedContents = new Map();
+// Things the person removed here; an import from another app does not bring them back.
+let dismissedSaved = new Set(storedArray("outkast-saved-dismissed:guest"));
+let savedImportAt = 0,
+  savedImporting = false;
+// The open profile: which tab, the notes the person reposted (original id → when), their articles.
+let profileTab = "notes",
+  profileRelays = [],
+  profileSubFamily = "";
+const profileReposts = new Map(),
+  profileArticles = new Map();
 let privateMuted = new Set(),
   privateBookmarks = new Set();
 let contactsReady = false,
@@ -471,10 +481,44 @@ const bookmarkManager = createBookmarkManager({
       bookmarks.delete(id);
       privateBookmarks.delete(id);
     }
+    rememberSavedChoice(id, saved);
     persistAccountList("bookmarks", bookmarks);
     drawNotes();
   },
 });
+// The picker and the custom emoji library are only needed once somebody opens the picker, so they stay out of
+// the startup bundle and load on the first click.
+let reactionPicker = null;
+async function openReactionPicker(button, note) {
+  if (!note) return;
+  if (!reactionPicker) {
+    try {
+      const [{ createCustomEmoji }, { createReactionPicker }] = await Promise.all([
+        import("../services/custom-emoji-library.js"),
+        import("../ui/reaction-picker.js"),
+      ]);
+      reactionPicker ||= createReactionPicker({
+        getIdentity: () => pubkey,
+        library: createCustomEmoji({
+          pool,
+          getRelays: () => [...new Set([...relays, ...(pubkey ? directory.relaysFor(pubkey, "write") : [])])],
+          getIdentity: () => pubkey,
+          publish: (template) => publishTemplate(template),
+        }),
+        message: (text) => message(text),
+        onPick: (target, reaction) => interact(7, target, reaction.content, reaction.tags),
+      });
+    } catch {
+      return message("Caricamento non riuscito.");
+    }
+  }
+  // Anchor the picker to something that stays on screen: a menu item disappears as the menu closes, and the
+  // timeline may have been redrawn while the picker was loading.
+  const shown = (el) => el?.isConnected && el.getClientRects().length > 0;
+  const menu = button.closest(".note-more");
+  const anchor = [menu ? menu.querySelector("summary") : button, ...[...document.querySelectorAll("[data-react]")].filter((b) => b.dataset.react === note.id)].find(shown);
+  if (anchor) reactionPicker.open(anchor, note);
+}
 const palette = createPalette({
   getProfiles: () => profiles,
   getNotes: () => notes,
@@ -798,6 +842,8 @@ function drawNotesNow() {
     : selected === "thread"
       ? visibleRows.map((row) => row.event)
       : [...notes.values()].sort((a, b) => b.created_at - a.created_at);
+  // A profile's Repost tab is ordered by when it was reposted, not by the age of the original note.
+  if (selected === "profile" && profileTab === "reposts") candidates.sort((a, b) => (profileReposts.get(b.id) || 0) - (profileReposts.get(a.id) || 0));
   if (selected === "discover" && searchPlan?.order === "top") candidates.sort((a,b) => { const score = (e) => { const c = stats.counts(e.id); return c.reactions + c.reposts * 2 + c.replies * 3; }; return score(b)-score(a) || b.created_at-a.created_at; });
   let items;
   if (gated) {
@@ -823,7 +869,7 @@ function drawNotesNow() {
         !muted.has(n.pubkey) &&
         !blocked.has(n.pubkey) &&
         (selected !== "following" || follows.has(n.pubkey)) &&
-        (selected !== "profile" || n.pubkey === profileKey) &&
+        (selected !== "profile" || belongsToProfileTab(n, profileTab, { key: profileKey, reposts: profileReposts })) &&
         (selected !== "discover" || !searchPlan || searchPlan.matches(n)) &&
         (selected !== "discover" || ["all", "notes"].includes(searchKind)) &&
         (selected !== "bookmarks" || bookmarks.has(n.id)) &&
@@ -842,6 +888,7 @@ function drawNotesNow() {
           bookmarks.has(n.id),
           n.pubkey === pubkey,
           selected,
+          selected === "profile" ? profileTab : "",
           threadId,
           store.isDeleted(n),
           getLocale(),
@@ -891,7 +938,7 @@ function drawNotesNow() {
             : "";
           return `<article class="${classes.join(" ")}" data-note-id="${n.id}" ${branch ? `data-thread-depth="${branch.depth}"` : ""} tabindex="0" aria-label="Apri conversazione">`
             + `<div class="note-rail">${avatar(n.pubkey, p)}</div>`
-            + `<div class="note-body">${context}`
+            + `<div class="note-body">${selected === "profile" && profileTab === "reposts" ? `<div class="thread-context repost-context">${icon("repost", 13)}<span data-user-content>${escape(profileName(profileKey, profiles.get(profileKey)))}</span> ha fatto repost</div>` : ""}${context}`
             + `<div class="note-head"><div class="note-who"><button class="profile-link" data-user-content data-profile="${n.pubkey}">${identityLabel(n.pubkey, p)}</button><div class="note-meta"><span class="handle" data-user-content>${escape(typeof p.name === "string" && p.name ? "@" + p.name : "")}</span>${timeMarkup(n.created_at)}</div></div>${noteMenu(n, { followed: follows.has(n.pubkey), own })}</div>`
             + body
             + `<div class="note-counts" data-counts="${n.id}" aria-live="polite"></div>`
@@ -900,6 +947,8 @@ function drawNotesNow() {
             + `</div></article>`;
         },
       }))
+    : selected === "profile"
+      ? `<div class="empty feed-empty"><strong>${{ notes: "Nessuna nota trovata.", replies: "Nessuna risposta trovata.", reposts: "Nessun repost trovato.", media: "Nessun media trovato." }[profileTab] || "Nessun contenuto trovato."}</strong><p>I relay consultati non ne hanno restituiti.</p></div>`
     : `<div class="empty feed-empty"><strong>${pubkey && wotEnabled ? "Nessuna nota nella rete fidata." : selected === "trending" ? "Nessuna tendenza verificata al momento." : "Qui iniziano le conversazioni."}</strong><p>${pubkey && wotEnabled ? "Segui alcune persone per costruire la tua rete. Il filtro non viene disattivato automaticamente." : "Le note arriveranno dai relay selezionati."}</p><button type="button" data-go="discover">Esplora Nostr</button></div>`;
   if (Array.isArray(rows) && threadComposer) {
     const index = rows.findIndex((row) => row.id === threadId);
@@ -1035,6 +1084,7 @@ function drawNotesNow() {
         if (visibility === "local") {
           saved ? bookmarks.add(id) : bookmarks.delete(id);
           privateBookmarks.delete(id);
+          rememberSavedChoice(id, saved);
           persistAccountList("bookmarks", bookmarks);
           drawNotes();
           return;
@@ -1071,6 +1121,11 @@ function drawNotesNow() {
     .querySelectorAll("[data-like]")
     .forEach(
       (b) => (b.onclick = () => interact(7, notes.get(b.dataset.like), "+")),
+  );
+  feed
+    .querySelectorAll("[data-react]")
+    .forEach(
+      (b) => (b.onclick = () => openReactionPicker(b, notes.get(b.dataset.react))),
     );
   feed
     .querySelectorAll("[data-repost]")
@@ -1556,7 +1611,7 @@ async function sendEvent(kind, tags, content) {
   }
 }
 const interactionPending = new Set();
-async function interact(kind, n, content) {
+async function interact(kind, n, content, extraTags = []) {
   if (!n || !pubkey) return message("Connetti la tua identità.");
   const key = kind + ":" + n.id;
   if (interactionPending.has(key)) return;
@@ -1578,7 +1633,9 @@ async function interact(kind, n, content) {
       deletes.forEach((e) => stats.ingest(e));
     }
     if (identity !== pubkey) return;
-    const own = stats.own(n.id, identity, kind);
+    let own = stats.own(n.id, identity, kind);
+    // The heart removes whatever reaction you left; an emoji only toggles itself.
+    if (kind === 7 && content !== "+") own = own.filter((e) => e.content === content);
     const event = own.length
       ? await sendEvent(
           5,
@@ -1591,6 +1648,7 @@ async function interact(kind, n, content) {
             ["e", n.id],
             ["p", n.pubkey],
             ["k", String(n.kind)],
+            ...extraTags,
           ],
           content,
         );
@@ -1738,6 +1796,11 @@ async function startFollowing() {
     message("Impossibile caricare i relay dei seguiti.");
   }
 }
+function profileTabsMarkup() {
+  return `<div class="feed-mode-tabs profile-tabs" role="tablist" aria-label="Contenuti del profilo">${PROFILE_TABS.map(
+    ([id, label]) => `<button type="button" role="tab" data-profile-tab="${id}" aria-selected="${id === profileTab}" tabindex="${id === profileTab ? 0 : -1}">${label}</button>`,
+  ).join("")}</div>`;
+}
 function renderExplore() {
   interfaceUI.page(selected);
   const isProfile = selected === "profile",
@@ -1748,7 +1811,7 @@ function renderExplore() {
     isProfile
       ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p></div>`
       : isThread || isBookmarks
-        ? `<p class="search-help">${isBookmarks ? "I segnalibri sono salvati solo in questo browser." : "Risposte trovate sui relay configurati."}</p>`
+        ? `<p class="search-help">${isBookmarks ? (pubkey ? "Qui trovi i tuoi salvati: quelli fatti con OUTKAST e quelli delle altre app Nostr." : "Qui trovi i salvati di questo browser. Connetti la tua identità per importare anche quelli delle altre app Nostr.") : "Risposte trovate sui relay configurati."}</p>`
         : `<form id="search-form" role="search"><label><span class="sr-only">Tipo</span><select id="search-kind">${Object.entries(
             {
               all: "Tutti",
@@ -1766,7 +1829,7 @@ function renderExplore() {
             .join(
               "",
             )}</select></label><input id="search-input" placeholder="Cerca nome, nome@dominio, #hashtag o riferimenti Nostr" value="${escape(searchTerm)}"><button>Cerca</button></form><p class="search-help">Ricerca NIP-50 sui relay configurati che la supportano, con filtro locale sui risultati. Puoi aprire anche profili ed eventi.</p>`
-  }<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="search-results"></div><div id="feed"></div>`;
+  }<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div>${isProfile ? profileTabsMarkup() : ""}<div id="search-results"></div><div id="feed"></div>${isProfile ? '<div id="profile-articles" hidden></div>' : ""}`;
   composer.bind({ context: isThread ? "thread:" + threadId : null });
   if (isThread) {
     const hint = document.createElement("p");
@@ -1784,18 +1847,28 @@ function renderExplore() {
     const controls = document.createElement("div");
     controls.className = "message-controls";
     controls.innerHTML =
-      '<button id="import-bookmarks">Importa salvati pubblici</button><button id="publish-bookmarks">Aggiungi ai salvati pubblici Nostr</button><button id="manage-bookmarks">Gestisci note pubbliche e private</button><button id="manage-saved-refs">Gestisci articoli e community salvati</button>';
+      '<button id="import-bookmarks">Importa dalle altre app</button><button id="publish-bookmarks">Aggiungi ai salvati pubblici Nostr</button><button id="manage-bookmarks">Gestisci note pubbliche e private</button><button id="manage-saved-refs">Gestisci articoli e community salvati</button>';
     content.prepend(controls);
+    const importStatus = document.createElement("p");
+    importStatus.id = "saved-import-status";
+    importStatus.className = "search-help";
+    importStatus.setAttribute("role", "status");
+    controls.after(importStatus);
     const savedNode = document.createElement("div");
     savedNode.id = "saved-content";
     content.querySelector("#search-results").after(savedNode);
     drawSavedContent();
+    importSavedWithStatus();
     document.querySelector("#manage-saved-refs").onclick = () =>
       manageList(10003, "a");
     document.querySelector("#manage-bookmarks").onclick = () =>
       manageList(10003, "e");
-    document.querySelector("#import-bookmarks").onclick = () =>
-      syncList(10003, "e", bookmarks, false);
+    document.querySelector("#import-bookmarks").onclick = async () => {
+      if (!pubkey) return message("Connetti la tua identità.");
+      await importSavedWithStatus({ includePrivate: true, force: true });
+      drawNotes();
+      drawSavedContent();
+    };
     document.querySelector("#publish-bookmarks").onclick = () =>
       syncList(10003, "e", bookmarks, true);
   }
@@ -1824,6 +1897,20 @@ function renderExplore() {
           (b.onclick = () => personAction(b.dataset.profilePerson, profileKey)),
       );
     updateProfileCounts();
+    const tabs = document.querySelector(".profile-tabs");
+    tabs.addEventListener("click", (e) => {
+      const tab = e.target.closest("[data-profile-tab]");
+      if (tab) selectProfileTab(tab.dataset.profileTab);
+    });
+    tabs.addEventListener("keydown", (e) => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+      const ids = PROFILE_TABS.map(([id]) => id);
+      const at = ids.indexOf(profileTab);
+      const next = e.key === "Home" ? 0 : e.key === "End" ? ids.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + ids.length) % ids.length;
+      e.preventDefault();
+      selectProfileTab(ids[next], true);
+    });
+    paintProfileTabs();
     document
       .querySelector("#verify-nip05")
       ?.addEventListener("click", async (e) => {
@@ -1945,6 +2032,12 @@ function goBack() {
 }
 function openProfile(key, hints = []) {
   if (!/^[a-f0-9]{64}$/.test(key)) return;
+  if (!(selected === "profile" && profileKey === key)) {
+    profileTab = "notes";
+    profileReposts.clear();
+    profileArticles.clear();
+    profileSubFamily = "";
+  }
   profileKey = key;
   selected = "profile";
   setRoute("profile", key);
@@ -1958,15 +2051,108 @@ function openProfile(key, hints = []) {
     .load([key])
     .then(() => {
       if (selected !== "profile" || profileKey !== key) return;
-      profileSub?.close();
-      profileSub = pool.subscribeMany(
-        [...new Set([...hints, ...directory.relaysFor(key, "write")])],
-        { kinds: [1], authors: [key], limit: 100 },
-        { onevent: receiveNote },
-      );
+      profileRelays = [...new Set([...hints, ...directory.relaysFor(key, "write")])];
+      profileSubFamily = "";
+      subscribeProfile();
     })
     .catch(() => message("Relay del profilo non disponibili."));
   render();
+}
+// Notes, replies and media all come from the person's short notes; reposts and articles are their own kinds
+// and are only requested once their tab is opened.
+function subscribeProfile() {
+  if (selected !== "profile" || !profileKey || !profileRelays.length) return;
+  const family = profileTab === "reposts" || profileTab === "articles" ? profileTab : "notes";
+  if (family === profileSubFamily && profileSub) return;
+  profileSubFamily = family;
+  profileSub?.close();
+  const key = profileKey;
+  const filter =
+    family === "reposts" ? { kinds: [6, 16], authors: [key], limit: 100 }
+    : family === "articles" ? { kinds: [30023], authors: [key], limit: 60 }
+    : { kinds: [1], authors: [key], limit: 200 };
+  profileSub = pool.subscribeMany(profileRelays, filter, { onevent: (event) => receiveProfileEvent(event, key) });
+}
+function receiveProfileEvent(event, key) {
+  if (selected !== "profile" || profileKey !== key) return;
+  if (event.kind === 30023) {
+    if (!store.put(event) && !store.get(event.id)) return;
+    const address = contentRef(event);
+    const held = profileArticles.get(address);
+    if (!held || event.created_at > held.created_at) profileArticles.set(address, event);
+    drawProfileArticles();
+  } else if (event.kind === 6 || event.kind === 16) receiveRepost(event, key);
+  else receiveNote(event);
+}
+let repostLookups = new Set(),
+  repostTimer = null;
+function receiveRepost(repost, key) {
+  if (repost.pubkey !== key || (!store.put(repost) && !store.get(repost.id))) return;
+  const target = repostTarget(repost);
+  if (!target) return;
+  profileReposts.set(target.id, Math.max(profileReposts.get(target.id) || 0, repost.created_at));
+  if (target.embedded && verifyNostrEvent(target.embedded)) receiveNote(target.embedded);
+  else if (!notes.has(target.id)) {
+    // No usable copy inside the repost: ask the relays for the original, in one batch.
+    repostLookups.add(target.id);
+    clearTimeout(repostTimer);
+    repostTimer = setTimeout(() => {
+      const ids = [...repostLookups];
+      repostLookups = new Set();
+      for (let i = 0; i < ids.length; i += 100) {
+        const part = ids.slice(i, i + 100);
+        const sub = pool.subscribeMany([...new Set([...profileRelays, ...relays])], { ids: part, limit: part.length }, {
+          onevent: (event) => { if (selected === "profile") receiveNote(event); },
+          oneose: () => sub.close(),
+        });
+      }
+    }, 200);
+  }
+  drawNotes();
+}
+function drawProfileArticles() {
+  const node = document.querySelector("#profile-articles");
+  if (!node || selected !== "profile" || profileTab !== "articles") return;
+  const articles = latestArticles([...profileArticles.values()]).filter((e) => store.visible(e) && !hiddenByPreferences(e));
+  node.innerHTML = articles.length
+    ? articles
+        .map((e) => {
+          const a = articleSummary(e);
+          const cover = publicNetworkUrl(a.image);
+          return `<article class="note social-card profile-article" data-note-id="${e.id}"><div class="note-body">${cover ? `<img class="article-cover" data-avatar-src="${escape(cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<h3 data-user-content>${escape(a.title)}</h3>${a.summary ? `<p data-user-content>${escape(a.summary)}</p>` : ""}<small class="social-byline">${new Date(a.publishedAt * 1000).toLocaleDateString(getLocale())}</small><button type="button" data-profile-article="${e.id}">Leggi l’articolo</button></div></article>`;
+        })
+        .join("")
+    : '<div class="empty feed-empty"><strong>Nessun articolo trovato.</strong><p>I relay consultati non ne hanno restituiti.</p></div>';
+  node.querySelectorAll("[data-profile-article]").forEach((b) => {
+    b.onclick = () => {
+      const e = [...profileArticles.values()].find((x) => x.id === b.dataset.profileArticle);
+      if (e) openSocial("article", nip19.naddrEncode({ kind: 30023, pubkey: e.pubkey, identifier: e.tags.find((t) => t[0] === "d")?.[1] || "" }));
+    };
+  });
+}
+function paintProfileTabs() {
+  const bar = document.querySelector(".profile-tabs");
+  if (!bar) return;
+  bar.querySelectorAll("[role=tab]").forEach((tab) => {
+    const on = tab.dataset.profileTab === profileTab;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  });
+  const articles = profileTab === "articles";
+  const feedNode = document.querySelector("#feed"),
+    articleNode = document.querySelector("#profile-articles");
+  if (feedNode) feedNode.hidden = articles;
+  if (articleNode) articleNode.hidden = !articles;
+  if (articles) drawProfileArticles();
+  else drawNotesNow();
+}
+function selectProfileTab(id, focus = false) {
+  if (!isProfileTab(id) || id === profileTab) return;
+  profileTab = id;
+  visibleLimit = 40;
+  subscribeProfile();
+  paintProfileTabs();
+  if (focus) document.querySelector(`.profile-tabs [data-profile-tab="${id}"]`)?.focus();
 }
 
 let settingsTab = "appearance";
@@ -2007,10 +2193,25 @@ function renderSettings() {
   content.querySelector("#settings-panel").addEventListener("settings-reset", () => paintSettings());
   paintSettings();
 }
-function paintSettings() {
+// The settings sections are a page few people open per session: they load on first use, not at startup.
+let settingsSections = null;
+async function paintSettings() {
   const host = content.querySelector("#settings-panel");
   if (!host) return;
+  const tab = settingsTab;
+  let sections = null;
+  if (tab !== "account") {
+    try {
+      sections = await (settingsSections ||= import("../ui/settings-sections.js"));
+    } catch {
+      settingsSections = null;
+      return message("Caricamento non riuscito.");
+    }
+    // Somebody may have changed tab, or left the settings, while the sections were loading.
+    if (!host.isConnected || tab !== settingsTab) return;
+  }
   host.replaceChildren();
+  const { appearanceSection, filtersSection, preferencesSection, privacySection, consoleSection, mediaSection } = sections || {};
   const deps = { message };
   if (settingsTab === "appearance") host.append(appearanceSection(deps));
   else if (settingsTab === "filters") {
@@ -2141,14 +2342,12 @@ function loadBookmarks() {
       drawSavedContent();
     }
   };
-  if (bookmarks.size) {
+  const all = [...bookmarks];
+  for (let i = 0; i < all.length; i += 100) {
+    const ids = all.slice(i, i + 100);
     const sub = pool.subscribeMany(
       relays,
-      {
-        ids: [...bookmarks],
-        kinds: [1, 1068, 30023, 34550],
-        limit: bookmarks.size,
-      },
+      { ids, kinds: [1, 1068, 30023, 34550], limit: ids.length },
       {
         onevent: receive,
         oneose() {
@@ -2291,7 +2490,7 @@ function renderMessages() { messagesPage.render(); }
 function drawMessages() { messagesPage.refresh(); updateBadges(); }
 
 function renderNwc() {
-  content.innerHTML = `<div class="feed-head"><h2>Nostr Wallet Connect</h2></div><p class="search-help">Collega un wallet esterno. La connessione resta solo nella memoria di questa scheda.</p><form id="nwc-connect" class="settings-form"><label>Connessione NWC<input id="nwc-uri" type="password" autocomplete="off" required placeholder="nostr+walletconnect://…"></label><button>Collega</button></form><p class="search-help" id="nwc-state">${nwc.connected ? "Wallet collegato" : "Nessun wallet collegato"}</p><button id="nwc-disconnect">Scollega</button><form id="nwc-pay" class="settings-form"><label>Fattura BOLT11<textarea id="nwc-invoice" required></textarea></label><p id="nwc-invoice-details" class="search-help" role="status"></p><p class="search-help">Controlla importo e destinatario nel wallet. Il pulsante invia una richiesta di pagamento reale.</p><button ${nwc.connected ? "" : "disabled"}>Paga fattura</button></form><p id="nwc-result" role="status"></p>`;
+  content.innerHTML = `<div class="feed-head"><h2>Nostr Wallet Connect</h2></div><p class="search-help">Collega un wallet esterno. La connessione resta solo nella memoria di questa scheda.</p><form id="nwc-connect" class="settings-form"><label>Connessione NWC<input id="nwc-uri" type="password" autocomplete="off" required placeholder="nostr+walletconnect://…"></label><button>Collega</button></form><p class="search-help" id="nwc-state">${nwc.connected ? "Wallet collegato" : "Nessun wallet collegato"}</p><button id="nwc-disconnect">Scollega</button><form id="nwc-pay" class="settings-form"><label>Fattura BOLT11<textarea id="nwc-invoice" required></textarea></label><p id="nwc-invoice-details" class="search-help" role="status"></p><p class="search-help">Controlla importo e destinatario nel wallet. Il pulsante invia una richiesta di pagamento reale.</p><button ${nwc.connected ? "" : "disabled"}>Paga fattura</button></form><p id="nwc-result" class="status-line" role="status"></p>`;
   document.querySelector("#nwc-connect").onsubmit = (e) => {
     e.preventDefault();
     try {
@@ -2320,12 +2519,17 @@ function renderNwc() {
     const button = e.submitter;
     button.disabled = true;
     const result = document.querySelector("#nwc-result");
-    result.textContent = "Richiesta in corso…";
+    const show = (text, failed = false) => {
+      result.classList.toggle("is-error", failed);
+      result.setAttribute("role", failed ? "alert" : "status");
+      result.textContent = text;
+    };
+    show("Richiesta in corso…");
     try {
       await nwc.pay(document.querySelector("#nwc-invoice").value.trim());
-      result.textContent = "Pagamento confermato dal wallet.";
+      show("Pagamento confermato dal wallet.");
     } catch (err) {
-      result.textContent = err.message;
+      show(err.message, true);
     } finally {
       button.disabled = false;
     }
@@ -2346,6 +2550,21 @@ async function loadMore(items) {
     filter.authors = [...follows];
   }
   if (selected === "profile") filter.authors = [profileKey];
+  if (selected === "profile" && profileTab === "reposts") {
+    const oldest = Math.min(...items.map((e) => profileReposts.get(e.id) || Infinity));
+    const key = profileKey;
+    const older = await pool.querySync(directory.relaysFor(key, "write"), {
+      kinds: [6, 16],
+      authors: [key],
+      until: (Number.isFinite(oldest) ? oldest : Math.floor(Date.now() / 1000)) - 1,
+      limit: 100,
+    });
+    older.forEach((event) => receiveRepost(event, key));
+    visibleLimit += 40;
+    drawNotes();
+    if (!older.length) message("Nessun altro repost ricevuto dai relay.");
+    return;
+  }
   if (selected === "thread") filter["#e"] = [threadId];
   if (selected === "discover" && searchTerm) {
     visibleLimit += 40;
@@ -2643,6 +2862,8 @@ function switchAccountLists() {
   privateSavedRefs.clear();
   savedContents.clear();
   savedRefs = new Set(storedArray(accountListKey("saved-refs")));
+  dismissedSaved = new Set(storedArray(accountListKey("saved-dismissed")));
+  savedImportAt = 0;
   muted = new Set(
     storedArray(
       accountListKey("muted"),
@@ -2684,6 +2905,7 @@ function manageList(kind, type) {
         privateMuted = hidden;
         muted = new Set([...publicValues, ...privateValues]);
       } else {
+        const before = [...bookmarks, ...savedRefs];
         privateBookmarks = hidden;
         bookmarks = new Set([...publicValues, ...privateValues]);
         const publicRefs = publicTags
@@ -2696,6 +2918,8 @@ function manageList(kind, type) {
           privateRefs.filter((ref) => !publicRefs.includes(ref)),
         );
         savedRefs = new Set([...publicRefs, ...privateRefs]);
+        for (const value of before) if (!bookmarks.has(value) && !savedRefs.has(value)) rememberSavedChoice(value, false);
+        for (const value of [...bookmarks, ...savedRefs]) rememberSavedChoice(value, true);
         localStorage.setItem(
           accountListKey("saved-refs"),
           JSON.stringify(publicRefs),
@@ -2709,6 +2933,73 @@ function manageList(kind, type) {
       render();
     },
   });
+}
+
+function rememberSavedChoice(value, saved) {
+  if (saved) dismissedSaved.delete(value);
+  else dismissedSaved.add(value);
+  while (dismissedSaved.size > 2000) dismissedSaved.delete(dismissedSaved.values().next().value);
+  try {
+    localStorage.setItem(accountListKey("saved-dismissed"), JSON.stringify([...dismissedSaved]));
+  } catch {}
+}
+// Saved notes and articles made in other Nostr apps live on the person's relays, not in this browser.
+// Opening Saved reads the public ones by itself (at most every two minutes); the button also reads the
+// private ones, because a signer may ask for approval to decrypt them.
+async function importSaved({ includePrivate = false, force = false } = {}) {
+  if (!pubkey || savedImporting) return null;
+  if (!force && Date.now() - savedImportAt < 120000) return null;
+  const identity = pubkey,
+    epoch = signerEpoch,
+    current = () => identity === pubkey && epoch === signerEpoch;
+  savedImporting = true;
+  try {
+    const { newBookmarks, readBookmarks } = await import("../services/bookmark-import.js");
+    await directory.load([identity]).catch(() => {});
+    if (!current()) return null;
+    const found = await readBookmarks({
+      pool,
+      relays: [...new Set([...relays, ...directory.relaysFor(identity, "write")])],
+      identity,
+      signer: includePrivate ? getSigner() : null,
+      includePrivate,
+      isCurrent: current,
+    });
+    if (!current()) return null;
+    savedImportAt = Date.now();
+    const fresh = newBookmarks(found, { ids: bookmarks, refs: savedRefs, dismissed: dismissedSaved });
+    for (const id of [...fresh.ids, ...fresh.privateIds]) bookmarks.add(id);
+    for (const id of fresh.privateIds) privateBookmarks.add(id);
+    for (const ref of [...fresh.refs, ...fresh.privateRefs]) savedRefs.add(ref);
+    for (const ref of fresh.privateRefs) privateSavedRefs.add(ref);
+    persistAccountList("bookmarks", bookmarks);
+    localStorage.setItem(accountListKey("saved-refs"), JSON.stringify([...savedRefs].filter((ref) => !privateSavedRefs.has(ref))));
+    const added = fresh.ids.length + fresh.refs.length + fresh.privateIds.length + fresh.privateRefs.length;
+    if (added) loadBookmarks();
+    return { added, lists: found.lists, unreadable: found.unreadable };
+  } catch {
+    return { failed: true };
+  } finally {
+    savedImporting = false;
+  }
+}
+async function importSavedWithStatus(options) {
+  const line = () => document.querySelector("#saved-import-status");
+  if (!pubkey) {
+    if (line()) line().textContent = "";
+    return;
+  }
+  if (line()) line().textContent = "Cerco i salvati fatti con le altre app…";
+  const result = await importSaved(options);
+  const node = line();
+  if (!node || selected !== "bookmarks") return;
+  if (!result) node.textContent = "";
+  else if (result.failed) node.textContent = "Non sono riuscito a leggere i salvati dai relay.";
+  else {
+    const parts = [result.added ? `Importati ${result.added} salvati dalle altre app.` : "Nessun nuovo salvato dalle altre app."];
+    if (result.unreadable) parts.push(`${result.unreadable} liste private non si sono potute leggere con questo accesso.`);
+    node.textContent = parts.join(" ");
+  }
 }
 
 function persistAccountList(name, ids) {
@@ -2961,12 +3252,14 @@ function toggleContentSaved(event) {
   const ref = contentRef(event);
   if ([30023, 34550].includes(event.kind)) {
     savedRefs.has(ref) ? savedRefs.delete(ref) : savedRefs.add(ref);
+    rememberSavedChoice(ref, savedRefs.has(ref));
     localStorage.setItem(
       accountListKey("saved-refs"),
       JSON.stringify([...savedRefs].filter((v) => !privateSavedRefs.has(v))),
     );
   } else {
     bookmarks.has(ref) ? bookmarks.delete(ref) : bookmarks.add(ref);
+    rememberSavedChoice(ref, bookmarks.has(ref));
     persistAccountList("bookmarks", bookmarks);
   }
   savedContents.set(event.id, event);

@@ -238,6 +238,49 @@ button.danger,
 [data-delete] {
   color: var(--danger);
 }
+/* A failure reads as a failure: red alert box, red solid button for the one thing that fixes it. */
+.status-line.is-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 60%, transparent);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+  color: var(--danger);
+  font-weight: 600;
+  line-height: 1.4;
+}
+button.danger-solid {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-danger);
+  font-weight: 650;
+}
+button.danger-solid:hover {
+  background: color-mix(in srgb, var(--danger) 86%, black);
+  border-color: color-mix(in srgb, var(--danger) 86%, black);
+}
+/* Lightning invoice QR: always black on white with its own quiet zone, whatever the theme. */
+.zap-qr {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+.zap-qr svg {
+  width: min(300px, 100%);
+  height: auto;
+  border-radius: var(--r-sm);
+}
+.zap-qr small {
+  color: var(--muted);
+  text-align: center;
+}
+.zap-qr a {
+  font-weight: 600;
+}
 button.text-button,
 button.ghost {
   border-color: transparent;
