@@ -33,8 +33,10 @@ import {
 import {
   createTrustGraph,
   createProfileGraph,
+  withinWeb,
 } from "../services/social-graph.js";
 import { rankFeed } from "../services/feed-policy.js";
+import { createFeedGate } from "../services/feed-gate.js";
 import {
   boundedPool,
   DEFAULT_RELAYS,
@@ -71,6 +73,7 @@ import { showListDialog } from "./list-dialog.js";
 import { createSocialPages } from "./social-pages.js";
 import { guardSigner } from "../services/signer.js";
 import { createRemoteSession } from "../services/remote-signer.js";
+import { loadSession, saveSession, clearSession } from "../services/session-store.js";
 import { showRemoteLogin } from "./login-dialog.js";
 import { createNoteStats } from "../services/note-stats.js";
 import { inspectInvoice } from "../services/invoices.js";
@@ -217,8 +220,11 @@ const trust = createTrustGraph({
       drawNotes();
       drawTrustStatus();
       social.refresh?.();
+      orbit.refresh();
     }, 30);
   },
+  // The third ring (follows of follows of follows) only widens what Orbit can recognise.
+  onWide: () => orbit.refresh(),
 });
 const profileGraph = createProfileGraph({
   pool,
@@ -228,6 +234,11 @@ const profileGraph = createProfileGraph({
   },
 });
 let visibleLimit = 40;
+// Timelines hold still once loaded; arrivals wait behind a pill and the Home badge (see feed-gate.js).
+const GATED_VIEWS = new Set(["global", "following", "wot", "trending"]);
+const feedGate = createFeedGate();
+const gateKey = (mode) =>
+  [mode, pubkey || "", wotEnabled ? 1 : 0, wotMinimum, incomingPow, feedRelay || ""].join("|");
 const removed = new Set();
 let contactSub = null,
   notificationSub = null,
@@ -394,6 +405,8 @@ const orbit = createOrbit({
   getProfileKey: () => profileKey,
   getThreadIds: () => thread.ids,
   isHidden: (n) => muted.has(n.pubkey) || blocked.has(n.pubkey) || removed.has(n.id) || hiddenByPreferences(n),
+  isInWeb: (key) => withinWeb(trust.graph, key),
+  getEvents: () => store.values(),
   relayState: () => ({
     ready: relaysReady,
     offline: navigator.onLine === false,
@@ -595,18 +608,93 @@ function render() {
     renderExplore();
     return;
   }
-  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="feed"></div>`;
+  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="new-notes"><button type="button" id="feed-new" hidden></button></div><div id="feed"></div>`;
   composer.bind();
+  document.querySelector("#feed-new").onclick = () => {
+    refreshTimeline();
+    drawNotesNow();
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+  };
   mountFeedControls();
   drawNotes();
 }
-let drawFrame = null;
+let drawFrame = null, drawDelay = null;
+const drawnTimelines = new Set();
 function drawNotes() {
+  // While a timeline is still settling, batch arrivals instead of re-sorting on every single note.
+  // (Only when rows are already on screen: a freshly opened page must paint at once.)
+  const settling =
+    GATED_VIEWS.has(selected) &&
+    !feedGate.isFrozen(gateKey(selected)) &&
+    drawnTimelines.has(gateKey(selected)) &&
+    !!document.querySelector("#feed .note");
+  if (settling) {
+    if (drawFrame !== null || drawDelay !== null) return;
+    drawDelay = setTimeout(() => {
+      drawDelay = null;
+      drawNotesNow();
+    }, 450);
+    return;
+  }
+  // An urgent draw (new page, own note) overtakes a batched one that is still waiting.
+  if (drawDelay !== null) {
+    clearTimeout(drawDelay);
+    drawDelay = null;
+  }
   if (drawFrame !== null) return;
   drawFrame = requestAnimationFrame(() => {
     drawFrame = null;
     drawNotesNow();
   });
+}
+// The notes a timeline view would show right now, best first (nothing is cut off here).
+function timelineNotes(mode) {
+  const ranked = rankFeed(
+    [...notes.values()].sort((a, b) => b.created_at - a.created_at),
+    { mode, identity: pubkey, follows, graph: trust.graph, wot: wotEnabled, minimumPow: incomingPow, events: store.values() },
+  );
+  const onFeedRelay = (n) =>
+    [...(pool.seenOn.get(n.id) || [])].some((r) => new URL(r.url).href === new URL(feedRelay).href);
+  return ranked.filter(
+    (n) =>
+      !removed.has(n.id) &&
+      !hiddenByPreferences(n) &&
+      !store.isDeleted(n) &&
+      (mode !== "global" || !feedRelay || onFeedRelay(n)) &&
+      !muted.has(n.pubkey) &&
+      !blocked.has(n.pubkey) &&
+      (mode !== "following" || follows.has(n.pubkey)),
+  );
+}
+let settleTimer = 0, homePendingTimer = 0, homePending = 0;
+function showNewNotes(count) {
+  const pill = document.querySelector("#feed-new");
+  if (pill) {
+    pill.hidden = !count;
+    const label = count + " " + translate(count === 1 ? "nuova nota" : "nuove note");
+    if (count && pill.textContent !== label) pill.textContent = label;
+  }
+  if (selected === "global") setHomePending(count);
+}
+function setHomePending(count) {
+  if (homePending === count) return;
+  homePending = count;
+  updateBadges();
+}
+// Off the Home page the feed is not drawn, but the badge on Home must still learn about new notes.
+function scheduleHomePending() {
+  if (homePendingTimer || selected === "global") return;
+  homePendingTimer = setTimeout(() => {
+    homePendingTimer = 0;
+    const key = gateKey("global");
+    if (feedGate.isFrozen(key))
+      setHomePending(feedGate.pending(key, timelineNotes("global"), { limit: 40, identity: pubkey }));
+  }, 1500);
+}
+function refreshTimeline(mode = selected) {
+  if (!GATED_VIEWS.has(mode)) return;
+  feedGate.refresh(gateKey(mode));
+  if (mode === "global") setHomePending(0);
 }
 let pendingThreadFocus = null;
 const collapsedBranches = new Set();
@@ -639,22 +727,25 @@ function drawNotesNow() {
       : [];
   const visibleRows = selected === "thread" ? visibleThreadRows(layout) : [];
   const tree = new Map(visibleRows.map((row) => [row.event.id, row]));
-  let candidates =
-    selected === "thread"
+  const gated = GATED_VIEWS.has(selected);
+  let candidates = gated
+    ? []
+    : selected === "thread"
       ? visibleRows.map((row) => row.event)
       : [...notes.values()].sort((a, b) => b.created_at - a.created_at);
-  if (["global", "following", "wot", "trending"].includes(selected))
-    candidates = rankFeed(candidates, {
-      mode: selected,
-      identity: pubkey,
-      follows,
-      graph: trust.graph,
-      wot: wotEnabled,
-      minimumPow: incomingPow,
-      events: store.values(),
-    });
   if (selected === "discover" && searchPlan?.order === "top") candidates.sort((a,b) => { const score = (e) => { const c = stats.counts(e.id); return c.reactions + c.reposts * 2 + c.replies * 3; }; return score(b)-score(a) || b.created_at-a.created_at; });
-  const items = candidates
+  let items;
+  if (gated) {
+    const out = feedGate.update(gateKey(selected), timelineNotes(selected), { limit: visibleLimit, identity: pubkey });
+    items = out.notes;
+    showNewNotes(out.pending);
+    clearTimeout(settleTimer);
+    // From the first non-empty draw on, arrivals are batched while the list settles.
+    if (items.length) drawnTimelines.add(gateKey(selected));
+    // Still settling: look again shortly, so the list freezes even if no further note arrives.
+    // An empty list needs no timer: the first arrival draws it.
+    if (out.phase === "loading" && items.length) settleTimer = setTimeout(drawNotes, 800);
+  } else items = candidates
     .filter(
       (n) =>
         !removed.has(n.id) && !hiddenByPreferences(n) &&
@@ -1075,6 +1166,7 @@ async function publish() {
     composer.setBusy(false);
   }
 }
+let restoring = false, restoreRetry = 0, restoreTimer = 0, manualRestoreTried = false;
 document.querySelector("#login").onclick = async () => {
   if (pubkey) {
     contactSub?.close();
@@ -1089,6 +1181,7 @@ document.querySelector("#login").onclick = async () => {
     notificationState.load();
     chatPeer = null;
     remoteSession.logout();
+    clearSession();
     signer = null;
     signerEpoch++;
     miningController?.abort();
@@ -1117,37 +1210,59 @@ document.querySelector("#login").onclick = async () => {
     message("Sessione disconnessa.");
     return;
   }
+  // A remembered remote signer that could not be reached yet: the first click tries it again, the next
+  // one falls through to the browser extension.
+  if (loadSession()?.kind === "nip46" && !manualRestoreTried) {
+    manualRestoreTried = true;
+    restoreRetry = 0;
+    return restoreSession();
+  }
   if (!getSigner())
     return message("Installa un’estensione Nostr compatibile con NIP-07.");
   try {
     const raw = window.nostr;
-    pubkey = await raw.getPublicKey();
-    const identity = pubkey;
-    const version = ++signerEpoch;
-    signer = guardSigner(
-      raw,
-      identity,
-      () => pubkey === identity && version === signerEpoch,
-    );
-    composer.switchIdentity();
-    switchAccountLists();
-    notificationState.load();
-    updateBadges();
-    social.resetIdentity();
-    document.querySelector("#login").textContent =
-      profileName(pubkey, profiles.get(pubkey));
-    loadExperience();
-    loadOwnRelays();
-    loadFollows();
-    startNotifications();
-    fetchProfile(pubkey);
-    render();
+    const identity = await raw.getPublicKey();
+    startSession(identity, raw, { kind: "nip07" });
     message("Identità connessa.");
   } catch {
     message("Connessione annullata o non disponibile.");
   }
 };
+// One path for every way of signing in (extension, remote signer, automatic restore), so they cannot drift.
+function startSession(identity, raw, { kind } = {}) {
+  pubkey = identity;
+  const version = ++signerEpoch;
+  signer = guardSigner(
+    raw,
+    identity,
+    () => pubkey === identity && version === signerEpoch,
+  );
+  restoreRetry = 0;
+  manualRestoreTried = false;
+  if (kind === "nip07") saveSession({ kind, identity });
+  else if (kind === "nip46") persistRemoteSession(identity);
+  composer.switchIdentity();
+  switchAccountLists();
+  notificationState.load();
+  updateBadges();
+  social.resetIdentity();
+  const login = document.querySelector("#login");
+  login.disabled = false;
+  login.textContent = profileName(pubkey, profiles.get(pubkey));
+  loadExperience();
+  loadOwnRelays();
+  loadFollows();
+  startNotifications();
+  fetchProfile(pubkey);
+  render();
+}
+function persistRemoteSession(identity) {
+  const snapshot = remoteSession.snapshot();
+  if (snapshot && !saveSession({ kind: "nip46", identity, ...snapshot }))
+    message("Questo browser non permette di ricordare la sessione: dovrai ricollegare il signer dopo la chiusura.");
+}
 document.querySelector("#remote-login").onclick = () => {
+  if (restoring) return message("Riconnessione in corso…");
   if (pubkey)
     return message(
       "Disconnetti la sessione attuale prima di collegare un signer remoto.",
@@ -1156,29 +1271,23 @@ document.querySelector("#remote-login").onclick = () => {
     session: remoteSession,
     getRelays: () => relays,
     onConnected: async (result) => {
-      pubkey = result.identity;
-      const identity = pubkey;
-      const version = ++signerEpoch;
-      signer = guardSigner(
-        result.signer,
-        identity,
-        () => pubkey === identity && version === signerEpoch,
-      );
-      composer.switchIdentity();
-      switchAccountLists();
-      social.resetIdentity();
-      document.querySelector("#login").textContent =
-        profileName(pubkey, profiles.get(pubkey));
-      loadExperience();
-      loadOwnRelays();
-      loadFollows();
-      startNotifications();
-      fetchProfile(pubkey);
-      render();
+      startSession(result.identity, result.signer, { kind: "nip46" });
       message("Signer remoto connesso.");
     },
   });
 };
+// A person tapping a destination (rail, dock, brand, Orbit) asks for it fresh; browser Back/Forward and
+// deep links go through the same handler programmatically and must keep the list as it was.
+let personNavigated = false;
+document.addEventListener(
+  "click",
+  (event) => {
+    if (!event.isTrusted || !event.target.closest?.(".nav, [data-go]")) return;
+    personNavigated = true;
+    setTimeout(() => (personNavigated = false), 600);
+  },
+  true,
+);
 document.querySelectorAll(".nav").forEach(
   (b) =>
     (b.onclick = () => {
@@ -1191,6 +1300,7 @@ document.querySelectorAll(".nav").forEach(
       socialId = "";
       setRoute(selected);
       visibleLimit = 40;
+      if (personNavigated) refreshTimeline(selected);
       if (profileSub) {
         profileSub.close();
         profileSub = null;
@@ -1222,7 +1332,9 @@ function startGlobalFeed() {
       },
       oneose() {
         relaysReady = true;
+        feedGate.endOfStoredEvents();
         orbit.render();
+        drawNotes();
       },
     },
   );
@@ -1387,6 +1499,7 @@ function receiveNote(e) {
     fetchProfile(e.pubkey);
     orbit.record(e.created_at);
     drawNotes();
+    scheduleHomePending();
   }
 }
 async function fetchProfile(key) {
@@ -1926,7 +2039,9 @@ function notificationItems() {
 }
 function updateBadges() {
   const n = document.querySelector("#notifications-badge"),
-    m = document.querySelector("#messages-badge");
+    m = document.querySelector("#messages-badge"),
+    h = document.querySelector("#home-badge");
+  if (h) h.textContent = homePending ? (homePending > 99 ? "99+" : String(homePending)) : "";
   if (n)
     n.textContent = pubkey
       ? notificationState.count(notificationItems()) || ""
@@ -2089,6 +2204,11 @@ async function loadMore(items) {
     filter,
   );
   page.forEach(receiveNote);
+  // Older pages the person asked for join the end of a frozen timeline.
+  if (GATED_VIEWS.has(selected)) {
+    const ids = new Set(page.map((e) => e.id));
+    feedGate.append(gateKey(selected), timelineNotes(selected).filter((n) => ids.has(n.id)));
+  }
   drawNotes();
   if (!page.length) message("Nessun’altra nota ricevuta dai relay.");
 }
@@ -2454,6 +2574,8 @@ window.addEventListener("outkast-privacy", () => {
   cards.refresh();
 });
 window.addEventListener("pagehide", () => {
+  // The signer may have moved us to other relays since sign-in: remember the current ones.
+  if (pubkey && loadSession()?.kind === "nip46") persistRemoteSession(pubkey);
   deletionWatcher.close();
   profileCache.close();
   nwc.disconnect();
@@ -2811,6 +2933,7 @@ function mountFeedControls() {
         if (selected === b.dataset.feedMode) return;
         selected = b.dataset.feedMode;
         visibleLimit = 40;
+        refreshTimeline(selected);
         setRoute(selected);
         render();
       }),
@@ -3015,3 +3138,74 @@ function showConnections(key, mode) {
 loadExperience();
 
 initI18n();
+
+// --- Persistent sign-in -------------------------------------------------------------------------------
+// The signer link is remembered (session-store.js) and re-established on every load, so reloads,
+// back/forward-cache returns, relay changes and new tabs do not sign the person out. Only an explicit
+// "Disconnetti" (or a signer that refuses us / a different extension account) forgets it.
+const waitForExtension = (ms) =>
+  new Promise((resolve) => {
+    const started = Date.now();
+    const look = () => {
+      if (window.nostr) return resolve(window.nostr);
+      if (Date.now() - started >= ms) return resolve(null);
+      setTimeout(look, 100);
+    };
+    look();
+  });
+// Transient problems keep the saved session (the signer may just be asleep); only a clear refusal drops it.
+const TRANSIENT = /timeout|non risponde|closed|failed to send|network|offline|not open|Failed to fetch/i;
+async function restoreSession() {
+  const saved = loadSession();
+  if (!saved || pubkey || restoring) return;
+  restoring = true;
+  clearTimeout(restoreTimer);
+  const login = document.querySelector("#login");
+  const idle = login.textContent;
+  login.disabled = true;
+  login.textContent = translate("Riconnessione…");
+  try {
+    if (saved.kind === "nip07") {
+      const raw = await waitForExtension(3000);
+      if (!raw) throw new Error("estensione non disponibile");
+      const identity = await raw.getPublicKey();
+      if (identity !== saved.identity) {
+        clearSession();
+        message("L’account dell’estensione è cambiato: collegati di nuovo.");
+        return;
+      }
+      startSession(identity, raw, { kind: "nip07" });
+    } else {
+      const result = await remoteSession.restore(saved);
+      if (result.identity !== saved.identity) {
+        remoteSession.close();
+        clearSession();
+        message("Il signer remoto ora usa un’altra identità: collegati di nuovo.");
+        return;
+      }
+      startSession(result.identity, result.signer, { kind: "nip46" });
+    }
+    restoreRetry = 0;
+  } catch (error) {
+    remoteSession.close();
+    const keep = saved.kind === "nip07" || TRANSIENT.test(String(error?.message));
+    if (!keep) {
+      clearSession();
+      message("Il signer ha revocato questo accesso: collegati di nuovo.");
+    } else if (restoreRetry++ < 3) {
+      // The signer or the network may simply be asleep: try again soon, and as soon as the tab is back.
+      message("Signer non raggiungibile: riprovo tra poco.");
+      restoreTimer = setTimeout(restoreSession, 15000 * restoreRetry);
+    } else message("Sessione non ripristinata: premi Connetti per riprovare.");
+  } finally {
+    restoring = false;
+    login.disabled = false;
+    if (!pubkey) login.textContent = idle;
+  }
+}
+window.addEventListener("online", () => restoreSession());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") restoreSession();
+});
+restoreSession();
+

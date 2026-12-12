@@ -609,13 +609,15 @@ details.advanced-search[open] > summary {
 }
 /* Arrivals wait behind this pill; it floats inside a zero-height anchor (.new-notes), so showing it
    never moves a single row. */
-#notification-new {
+#notification-new,
+#feed-new {
   background: var(--glass-sheen), var(--e3);
   border: 1px solid var(--edge-lit);
   box-shadow: var(--shadow-3);
   color: var(--ember-hi);
 }
-#notification-new[hidden] {
+#notification-new[hidden],
+#feed-new[hidden] {
   display: none;
 }
 

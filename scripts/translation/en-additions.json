@@ -328,5 +328,21 @@
   "Salvata in privato.": "Saved privately.",
   "Salvata tra i segnalibri pubblici.": "Saved to your public bookmarks.",
   "Segnalibro rimosso.": "Bookmark removed.",
-  "Rimuovi {4}": "Remove {4}"
+  "Rimuovi {4}": "Remove {4}",
+  "Connetti la tua identità: qui compaiono solo i temi che muove la tua rete di fiducia.": "Sign in: only topics moved by your web of trust show up here.",
+  "Il signer ha revocato questo accesso: collegati di nuovo.": "The signer revoked this access: connect again.",
+  "Il signer non risponde.": "The signer is not responding.",
+  "Il signer remoto ora usa un’altra identità: collegati di nuovo.": "The remote signer now uses a different identity: connect again.",
+  "La chiave dell’identità resta nel signer. Questo browser conserva solo una chiave di comunicazione per riconnettersi da solo; «Disconnetti» la elimina.": "Your identity key stays in the signer. This browser only keeps a communication key so it can reconnect by itself; “Disconnect” deletes it.",
+  "L’account dell’estensione è cambiato: collegati di nuovo.": "The extension account has changed: connect again.",
+  "Questo browser non permette di ricordare la sessione: dovrai ricollegare il signer dopo la chiusura.": "This browser cannot remember the session: you will have to reconnect the signer after closing.",
+  "Riconnessione in corso…": "Reconnecting…",
+  "Riconnessione…": "Reconnecting…",
+  "Sessione del signer non valida.": "Invalid signer session.",
+  "Sessione non ripristinata: premi Connetti per riprovare.": "Session not restored: press Connect to try again.",
+  "Sessione non valida.": "Invalid session.",
+  "Signer non raggiungibile: riprovo tra poco.": "Signer unreachable: trying again shortly.",
+  "estensione non disponibile": "extension not available",
+  "nuova nota": "new note",
+  "nuove note": "new notes"
 }

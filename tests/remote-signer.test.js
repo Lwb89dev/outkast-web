@@ -17,6 +17,7 @@ function transport() {
     identity = getPublicKey(userKey),
     subs = [];
   let requests = [];
+  let failures = 0;
   const pool = {
     subscribe(urls, filter, handlers) {
       const sub = {
@@ -34,6 +35,10 @@ function transport() {
       return sub;
     },
     publish(urls, event) {
+      if (failures > 0) {
+        failures--;
+        return [Promise.reject(new Error("offline"))];
+      }
       const conv = nip44.getConversationKey(bunkerKey, event.pubkey),
         request = JSON.parse(nip44.decrypt(event.content, conv));
       requests.push(request);
@@ -72,7 +77,7 @@ function transport() {
       if (!sub.closed && matchFilter(sub.filter, event))
         sub.handlers.onevent(event);
   }
-  return { pool, identity, bunker, requests, emit, subs };
+  return { pool, identity, bunker, requests, emit, subs, failNext: (n = 1) => (failures = n) };
 }
 test("real NIP-46 RPC handshake uses returned user identity, signs exact events and closes pending channels", async () => {
   const mock = transport(),
@@ -116,4 +121,64 @@ test("nostrconnect pairing ignores a spoofed secret before accepting the matchin
   const established = await result;
   assert.equal(established.identity, mock.identity);
   session.close();
+});
+
+test("a saved session resumes with the same client key, without a secret and without a new approval", async () => {
+  const mock = transport();
+  const first = createRemoteSession({ makePool: () => mock.pool });
+  const connected = await first.connect(
+    `bunker://${mock.bunker}?relay=wss://example.org&secret=one-time`,
+  );
+  const saved = { ...first.snapshot(), identity: connected.identity };
+  assert.match(saved.clientKey, /^[a-f0-9]{64}$/);
+  assert.equal(saved.bunker.pubkey, mock.bunker);
+  first.close(); // what pagehide does: memory is wiped, the remembered record is what survives
+  assert.equal(first.snapshot(), null);
+  const before = mock.requests.length;
+  const second = createRemoteSession({ makePool: () => mock.pool });
+  const resumed = await second.restore({ kind: "nip46", ...saved });
+  assert.equal(resumed.identity, connected.identity);
+  const resumedRequests = mock.requests.slice(before);
+  assert.deepEqual(resumedRequests.map((r) => r.method), ["get_public_key"], "no connect, no secret");
+  const guarded = guardSigner(resumed.signer, resumed.identity, () => true);
+  const signed = await guarded.signEvent({ kind: 1, pubkey: resumed.identity, created_at: 100, tags: [], content: "after reload" });
+  assert.equal(signed.content, "after reload");
+  second.close();
+});
+
+test("restoring announces the client again only when the signer does not recognise it", async () => {
+  const mock = transport();
+  const first = createRemoteSession({ makePool: () => mock.pool });
+  const connected = await first.connect(`bunker://${mock.bunker}?relay=wss://example.org`);
+  const saved = { kind: "nip46", ...first.snapshot(), identity: connected.identity };
+  first.close();
+  const before = mock.requests.length;
+  mock.failNext(0);
+  const second = createRemoteSession({ makePool: () => mock.pool });
+  await second.restore(saved);
+  assert.equal(mock.requests.slice(before).some((r) => r.method === "connect"), false);
+  second.close();
+});
+
+test("a request that fails only because the channel dropped is retried once on a fresh channel", async () => {
+  const mock = transport();
+  const session = createRemoteSession({ makePool: () => mock.pool });
+  const result = await session.connect(`bunker://${mock.bunker}?relay=wss://example.org`);
+  const guarded = guardSigner(result.signer, result.identity, () => true);
+  mock.failNext(1);
+  const signed = await guarded.signEvent({ kind: 1, pubkey: result.identity, created_at: 100, tags: [], content: "survives a dropped relay" });
+  assert.equal(signed.content, "survives a dropped relay");
+  // A second consecutive failure is reported, not retried forever.
+  mock.failNext(2);
+  await assert.rejects(guarded.signEvent({ kind: 1, pubkey: result.identity, created_at: 101, tags: [], content: "x" }));
+  session.close();
+});
+
+test("restore refuses a record with unsafe relays", async () => {
+  const mock = transport();
+  const session = createRemoteSession({ makePool: () => mock.pool });
+  await assert.rejects(
+    session.restore({ clientKey: "c".repeat(64), bunker: { pubkey: mock.bunker, relays: ["ws://127.0.0.1:7777"] } }),
+    /non valida/,
+  );
 });

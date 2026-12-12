@@ -6,20 +6,12 @@ import { avatar } from "./profile-card.js";
 import { profileName } from "../services/profiles.js";
 import { translate, getLocale } from "../i18n/index.js";
 import { relativeTime } from "./time.js";
+import { hashtagsOf, webNotes, trendingTags, recommendedPeople } from "../services/orbit-insights.js";
+export { hashtagsOf };
 
 const HOUR = 3600;
 const BUCKETS = 30; // minutes of arrival activity kept for the sparkline
-const TAG = /(?:^|[\s(])#([\p{L}\p{N}_]{2,40})/gu;
 const FEED_VIEWS = new Set(["global", "following", "wot", "trending", "discover", "bookmarks"]);
-
-export function hashtagsOf(event) {
-  const found = new Set();
-  for (const tag of event.tags || [])
-    if (tag[0] === "t" && typeof tag[1] === "string" && /^[\p{L}\p{N}_]{2,40}$/u.test(tag[1]))
-      found.add(tag[1].toLowerCase());
-  for (const match of String(event.content || "").matchAll(TAG)) found.add(match[1].toLowerCase());
-  return [...found];
-}
 
 export function createOrbit({
   getNotes,
@@ -31,6 +23,8 @@ export function createOrbit({
   getProfileKey,
   getThreadIds,
   isHidden,
+  isInWeb = () => false,
+  getEvents = () => [],
   relayState,
   onSearch,
   onProfile,
@@ -71,22 +65,6 @@ export function createOrbit({
     return list;
   }
 
-  function trendingTags() {
-    const counts = new Map();
-    for (const note of recent(24 * HOUR))
-      for (const tag of hashtagsOf(note)) counts.set(tag, (counts.get(tag) || 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
-  }
-
-  function activePeople(limit = 3) {
-    const follows = getFollows();
-    const me = getIdentity();
-    const counts = new Map();
-    for (const note of recent(24 * HOUR))
-      if (note.pubkey !== me && !follows.has(note.pubkey)) counts.set(note.pubkey, (counts.get(note.pubkey) || 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, limit);
-  }
-
   function personRow(key, detail) {
     const li = el("li");
     const button = el("button", "orbit-link");
@@ -106,7 +84,10 @@ export function createOrbit({
   function contextFor(view) {
     const out = [];
     if (FEED_VIEWS.has(view)) {
-      const tags = trendingTags();
+      const entries = getIdentity()
+        ? webNotes({ notes: getNotes().values(), events: getEvents(), isInWeb, isHidden, hours: 24 })
+        : [];
+      const tags = trendingTags(entries).map((row) => [row.tag, row.notes]);
       if (tags.length) {
         const s = section("Nella conversazione");
         const ul = el("ul", "orbit-list");
@@ -116,7 +97,9 @@ export function createOrbit({
         out.push(s);
       }
       // A row without a name yet would read "Utente Nostr": ask for the profile and show the row once known.
-      const people = activePeople().filter(([key]) => {
+      const people = recommendedPeople({ entries, follows: getFollows(), identity: getIdentity(), limit: 3 })
+        .map((row) => [row.key, row.posts])
+        .filter(([key]) => {
         if (getProfile(key)) return true;
         requestProfile(key);
         return false;
@@ -126,6 +109,11 @@ export function createOrbit({
         const ul = el("ul", "orbit-list");
         for (const [key, count] of people) ul.append(personRow(key, String(count)));
         s.append(ul);
+        out.push(s);
+      }
+      if (!getIdentity()) {
+        const s = section("Nella conversazione");
+        s.append(el("p", "orbit-note", translate("Connetti la tua identità: qui compaiono solo i temi che muove la tua rete di fiducia.")));
         out.push(s);
       }
     } else if (view === "thread") {
