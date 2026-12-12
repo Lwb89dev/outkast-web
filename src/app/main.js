@@ -1,0 +1,2824 @@
+import { pollCard, createFeedPolls } from "../ui/poll-card.js";
+import { compileSearch } from "../services/advanced-search.js";
+import { mountSearchControls } from "../ui/search-controls.js";
+import { createMessagesPage } from "./messages-page.js";
+import { createPersonResolver } from "../services/people.js";
+import { createNotificationsPage } from "./notifications-page.js";
+import { getPreferences, loadPreferences, preferencesRevision, hiddenByPreferences } from "../services/preferences.js";
+import { identityLabel, initIdentityBadges, verifiedIdentity } from "../ui/identity.js";
+import { initSensitiveContent } from "../lib/sensitive.js";
+import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
+import { BoundedMap } from "../lib/bounded-collections.js";
+import {
+  privacyEnabled,
+  setPrivacy,
+  privacyRevision,
+} from "../services/privacy.js";
+import {
+  initI18n,
+  translate,
+  getLocale,
+  languageControl,
+} from "../i18n/index.js";
+import {
+  createProfiles,
+  profileName,
+  cleanProfile,
+} from "../services/profiles.js";
+import {
+  createTrustGraph,
+  createProfileGraph,
+} from "../services/social-graph.js";
+import { rankFeed } from "../services/feed-policy.js";
+import {
+  boundedPool,
+  DEFAULT_RELAYS,
+  relaySelection,
+} from "../services/relay-policy.js";
+import { avatar, createProfileCards } from "../ui/profile-card.js";
+import { createFeedback } from "../ui/feedback.js";
+import { mineEventLocally } from "../services/mining.js";
+import { updateFeed } from "../ui/feed.js";
+import { guardedWebSocket } from "../services/guarded-socket.js";
+import { verifyNostrEvent } from "../lib/event-verification.js";
+import { renderShell, noteActions } from "../ui/shell.js";
+import { createInterface } from "../ui/interface.js";
+import { icon, labelButton } from "../ui/icons.js";
+import { createPublisher } from "../services/publisher.js";
+import { createRelayAccess } from "../services/relay-access.js";
+import { createPager } from "../services/pager.js";
+import { createNotificationState } from "../services/notification-state.js";
+import { createZapValidator } from "../services/zap-receipts.js";
+import { createProfileDiscovery } from "../services/profile-discovery.js";
+import {
+  createEventStore,
+  createDeletionWatcher,
+} from "../services/event-store.js";
+import {
+  createThreadLoader,
+  threadLayout,
+  parentId,
+} from "../services/thread.js";
+import { notificationTarget } from "../lib/notification-target.js";
+import { showListDialog } from "./list-dialog.js";
+import { createSocialPages } from "./social-pages.js";
+import { guardSigner } from "../services/signer.js";
+import { createRemoteSession } from "../services/remote-signer.js";
+import { showRemoteLogin } from "./login-dialog.js";
+import { createNoteStats } from "../services/note-stats.js";
+import { inspectInvoice } from "../services/invoices.js";
+import { openZapDialog } from "./zap-dialog.js";
+import {
+  createRelayDirectory,
+  secureRelay,
+} from "../services/relay-directory.js";
+import { createComposer } from "./composer.js";
+import { parseRoute, routeHash } from "../lib/routes.js";
+import { SimplePool, nip19 } from "nostr-tools";
+import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+import "../../style.css";
+import { renderText, configureContent } from "../lib/content.js";
+import { mergePublicList } from "../lib/lists.js";
+import { createMessaging, publicKey } from "../services/messaging.js";
+import { createNwc } from "../services/nwc.js";
+function storedArray(key, fallback = []) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(value)
+      ? value.filter((v) => typeof v === "string")
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+const defaults = DEFAULT_RELAYS;
+let relays = relaySelection(storedArray("outkast-relays", defaults));
+if (!relays.length) relays = [...defaults];
+let blocked = new Set(),
+  wotEnabled = true,
+  wotMinimum = 1,
+  incomingPow = 0,
+  outgoingPow = 12;
+let miningController;
+const feedback = createFeedback();
+let follows = new Set(),
+  muted = new Set(
+    storedArray("outkast-muted:guest", storedArray("outkast-muted")),
+  );
+let savedRefs = new Set(storedArray("outkast-saved-refs:guest")),
+  privateSavedRefs = new Set();
+const savedContents = new Map();
+let privateMuted = new Set(),
+  privateBookmarks = new Set();
+let contactsReady = false,
+  contactTags = [],
+  contactContent = "",
+  followingSub = null,
+  profileSub = null,
+  profileKey = null,
+  searchTerm = "",
+  profileRequests = new Set(),
+  bookmarks = new Set(
+    storedArray("outkast-bookmarks:guest", storedArray("outkast-bookmarks")),
+  ),
+  threadId = null,
+  threadSub = null;
+const rawPool = new SimplePool({
+  enableReconnect: true,
+  verifyEvent: verifyNostrEvent,
+  websocketImplementation: guardedWebSocket(),
+});
+const pool = boundedPool(rawPool, relays);
+const store = createEventStore();
+const deletionWatcher = createDeletionWatcher({
+  pool,
+  getRelays: () => relays,
+  store,
+});
+pool.trackRelays = true;
+let feedRelay = "",
+  globalSub = null;
+const profileDiscovery = createProfileDiscovery({
+  pool,
+  getRelays: () => relays,
+});
+const directory = createRelayDirectory({
+  pool,
+  getRelays: () => relays,
+  configuredOnly: true,
+});
+let followingGeneration = 0;
+const nwc = createNwc(
+  new SimplePool({
+    verifyEvent: verifyNostrEvent,
+    websocketImplementation: guardedWebSocket(),
+  }),
+);
+let signerEpoch = 0;
+let signer = null,
+  remoteAuth = () => {};
+const remoteSession = createRemoteSession({ onAuth: (url) => remoteAuth(url) });
+function getSigner() {
+  return signer || window.nostr;
+}
+let pubkey = null,
+  notes = new Map(),
+  profiles,
+  selected = "global";
+const profileCache = createProfiles({
+  pool,
+  getRelays: () => relays,
+  onChange: profileChanged,
+});
+profiles = profileCache.profiles;
+configureContent({ getProfile: (key) => profiles.get(key), requestProfile: (key) => profileCache.request(key) });
+const resolvePerson = createPersonResolver({ getProfiles: () => profiles, discover: profileDiscovery,
+  ingest: ({ pubkey, profile }) => profiles.set(pubkey, cleanProfile(profile)),
+});
+let trustTimer, feedRefreshTimer;
+const trust = createTrustGraph({
+  pool,
+  getRelays: () => relays,
+  onChange: () => {
+    clearTimeout(trustTimer);
+    trustTimer = setTimeout(() => {
+      drawNotes();
+      drawTrustStatus();
+      social.refresh?.();
+    }, 30);
+  },
+});
+const profileGraph = createProfileGraph({
+  pool,
+  getRelays: () => relays,
+  onChange: (key) => {
+    if (selected === "profile" && profileKey === key) updateProfileCounts();
+  },
+});
+let visibleLimit = 40;
+const removed = new Set();
+let contactSub = null,
+  notificationSub = null,
+  searchSub = null,
+  chatPeer = null;
+const publisher = createPublisher({
+  pool,
+  getIdentity: () => pubkey,
+  getSession: () => signerEpoch,
+  onChange: () => drawRelayDiagnostics(),
+});
+const relayAccess = createRelayAccess({
+  pool,
+  getIdentity: () => pubkey,
+  getSigner,
+  getSession: () => signerEpoch,
+  onChange: () => drawRelayDiagnostics(),
+});
+const notifications = new BoundedMap(2000);
+const notificationState = createNotificationState({
+  getIdentity: () => pubkey,
+});
+let notificationPager = null,
+  notificationFilter = "all",
+  notificationUnread = false;
+const zapValidator = createZapValidator({
+  isDeleted: (id) => store.isDeleted(store.get(id)),
+  getProfile: resolvePublicProfile,
+  getTarget: async (id, address) => {
+    if (id) {
+      if (store.get(id)) return store.get(id);
+      const events = await pool.querySync(relays, {
+        ids: [id],
+        kinds: [1, 30023, 1068, 1111],
+        limit: 1,
+      });
+      events.forEach((e) => store.put(e));
+      return events[0];
+    }
+    const [kind, author, ...parts] = address.split(":");
+    const events = await pool.querySync(relays, {
+      kinds: [Number(kind)],
+      authors: [author],
+      "#d": [parts.join(":")],
+      limit: 1,
+    });
+    events.forEach((e) => store.put(e));
+    return events.sort((a, b) => b.created_at - a.created_at)[0];
+  },
+  onChange: () => {
+    updateStats();
+    updateBadges();
+    if (selected === "notifications") notificationsPage.refresh();
+  },
+});
+
+const allowedZapNotes = new Set();
+function validateZap(event) {
+  const target = event.tags.find((t) => t[0] === "e")?.[1];
+  if (!privacyEnabled("zap-verification") && !allowedZapNotes.has(target))
+    return Promise.resolve(null);
+  return zapValidator.validate(event);
+}
+
+const chats = createMessaging({
+  pool,
+  getRelays: () => relays,
+  getIdentity: () => pubkey,
+  getSigner: () => getSigner(),
+  isBlocked: (key) => blocked.has(key),
+  onChange: () => {
+    if (selected === "messages") drawMessages();
+    updateBadges();
+  },
+});
+const stats = createNoteStats({
+  store,
+  pool,
+  getRelays: () => relays,
+  onChange: () => {
+    updateStats();
+    scheduleFeedRefresh();
+  },
+});
+let publishing = false;
+const composer = createComposer({
+  getIdentity: () => pubkey,
+  getSigner: () => getSigner(),
+  message,
+  onPublish: publish,
+  getProfileName: (key) => profileName(key, profiles.get(key)),
+});
+const app = document.querySelector("#app");
+app.innerHTML = renderShell();
+const content = document.querySelector("#content");
+initIdentityBadges((identifier, key) => profileDiscovery.verify(identifier, key));
+initSensitiveContent();
+content.addEventListener("click", (event) => {
+  const note = event.target.closest(".note[data-note-id]:not(.notification-item)");
+  if (
+    !note ||
+    event.button > 0 ||
+    event.target.closest(
+      "a,button,input,textarea,select,summary,details,video,audio,.composer,.guest-composer,[contenteditable]",
+    )
+  )
+    return;
+  const selection = window.getSelection();
+  if (
+    selection &&
+    !selection.isCollapsed &&
+    note.contains(selection.anchorNode)
+  )
+    return;
+  openEvent(note.dataset.noteId);
+});
+content.addEventListener("keydown", (event) => {
+  if (
+    !["Enter", " "].includes(event.key) ||
+    !event.target.matches(".note[data-note-id]:not(.notification-item)")
+  )
+    return;
+  event.preventDefault();
+  openThread(event.target.dataset.noteId);
+});
+const notificationsPage = createNotificationsPage({ container: content, getIdentity: () => pubkey, getItems: notificationItems,
+  getProfile: (key) => profiles.get(key), getTarget: notificationTarget, getZap: (id) => zapValidator.valid.get(id),
+  isRead: (id) => notificationState.isRead(id), markRead: (items) => notificationState.mark(items), onChange: updateBadges,
+  onProfile: openProfile, onOpen: (target) => { if (target) target.page === "thread" ? openEvent(target.id) : openSocial(target.page, target.id); },
+  more: () => notificationPager?.more(), onError: message,
+});
+const messagesPage = createMessagesPage({ container: content, chats, getIdentity: () => pubkey, getPeer: () => chatPeer,
+  setPeer: (key) => chatPeer = key, getProfile: (key) => profiles.get(key), requestProfile: (key) => profileCache.request(key),
+  follows: () => follows, resolvePerson, isBlocked: (key) => blocked.has(key), onBlock: (key) => personAction("block", key), message,
+});
+const feedPolls = createFeedPolls({ pool, store, getRelays: () => relays, getIdentity: () => pubkey,
+  publish: publishTemplate, open: (id) => openSocial("poll",id), onError: message,
+});
+const toast = document.querySelector("#toast");
+let toastTimeout;
+const cards = createProfileCards({
+  getProfile: (key) => profiles.get(key),
+  requestProfile: (key) => profileCache.request(key),
+  getIdentity: () => pubkey,
+  isFollowed: (key) => follows.has(key),
+  isMuted: (key) => muted.has(key),
+  isBlocked: (key) => blocked.has(key),
+  onAction: personAction,
+});
+const interfaceUI = createInterface({
+  getIdentity: () => pubkey,
+  getProfile: () => profileKey,
+});
+const thread = createThreadLoader({
+  pool,
+  getRelays: () => relays,
+  receive: receiveNote,
+  getEvent: (id) => store.get(id),
+  onChange: () => drawNotes(),
+});
+let searchKind = "all",
+  searchPager = null,
+  searchGeneration = 0;
+const searchResults = new BoundedMap(2000);
+let searchPlan = null;
+const searchCandidateIds = new Set();
+let socialId = "";
+const social = createSocialPages({
+  container: content,
+  store,
+  isSaved: isContentSaved,
+  toggleSaved: toggleContentSaved,
+  getProfile: (key) => profiles.get(key),
+  getFollows: () => follows, getTrust: () => trust.graph,
+  requestProfile: (key) => profileCache.request(key),
+  isBlocked: (key) => blocked.has(key),
+  getAuthorRelays: async (key) => {
+    await directory.load([key]);
+    return [...new Set([...relays, ...directory.relaysFor(key, "write")])];
+  },
+  pool,
+  getRelays: () => relays,
+  getIdentity: () => pubkey,
+  sendTemplate: publishTemplate,
+  message,
+  navigate: openSocial,
+});
+function openSocial(page, id = "") {
+  selected = page;
+  socialId = id;
+  setRoute(page, id);
+  render();
+}
+async function publishTemplate(template, extra = []) {
+  const identity = pubkey;
+  if (!identity || template.pubkey !== identity)
+    throw new Error("Connetti la tua identità.");
+  const event = await getSigner().signEvent(template);
+  if (pubkey !== identity) throw new Error("Sessione cambiata.");
+  const routed = await directory.destinations(event);
+  if (pubkey !== identity) throw new Error("Sessione cambiata.");
+  await publishRouted([...new Set([...routed, ...extra])], event);
+  return event;
+}
+
+function message(t) {
+  toast.textContent = translate(t);
+  toast.classList.add("show");
+  interfaceUI.toast();
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => toast.classList.remove("show"), 5000);
+}
+function escape(s) {
+  return String(s).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+}
+function render() {
+  interfaceUI.page(selected);
+  cards.close();
+  if (selected !== "profile") profileGraph.stop();
+  if (selected !== "thread") thread.stop();
+  feedPolls.close();
+  stats.close();
+  social.stop();
+  if (
+    [
+      "articles",
+      "article",
+      "polls",
+      "poll",
+      "communities",
+      "community",
+    ].includes(selected)
+  ) {
+    social.open(selected, socialId);
+    return;
+  }
+  if (selected === "nwc") {
+    renderNwc();
+    return;
+  }
+  if (selected === "messages") {
+    renderMessages();
+    return;
+  }
+  if (selected === "notifications") {
+    renderNotifications();
+    return;
+  }
+  if (selected === "settings") {
+    renderSettings();
+    return;
+  }
+  if (selected === "relays") {
+    content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">THE NETWORK</span><h2>Relay</h2></div></div><div class="empty">Scegli dove leggere e pubblicare. Le connessioni che aggiungi qui vengono salvate in questo browser.</div><form id="relay-form"><input id="relay-input" placeholder="wss://relay.example" required><button>Aggiungi</button></form><div id="relay-list"></div>`;
+    document.querySelector("#relay-list").innerHTML = relays
+      .map(
+        (url, i) =>
+          `<p>${escape(url)} <button data-remove-relay="${i}">Rimuovi</button></p>`,
+      )
+      .join("");
+    document.querySelector("#relay-form").onsubmit = (e) => {
+      e.preventDefault();
+      try {
+        const u = new URL(document.querySelector("#relay-input").value);
+        if (u.protocol !== "wss:") throw 0;
+        if (!relays.includes(u.href.replace(/\/$/, "")))
+          relays.push(u.href.replace(/\/$/, ""));
+        if (relays.length > 4) {
+          relays.pop();
+          return message("Puoi selezionare al massimo quattro relay.");
+        }
+        localStorage.setItem(
+          pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
+          JSON.stringify(relays),
+        );
+        location.reload();
+      } catch {
+        message("Inserisci un indirizzo wss:// valido.");
+      }
+    };
+    document.querySelectorAll("[data-remove-relay]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          relays.splice(Number(b.dataset.removeRelay), 1);
+          localStorage.setItem(
+            pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
+            JSON.stringify(relays),
+          );
+          location.reload();
+        }),
+    );
+    mountRelayPreferences();
+    mountRelayDiagnostics();
+    return;
+  }
+  if (
+    selected === "discover" ||
+    selected === "profile" ||
+    selected === "thread" ||
+    selected === "bookmarks"
+  ) {
+    renderExplore();
+    return;
+  }
+  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">${selected === "discover" ? "EXPLORE THE NETWORK" : "CONVERSAZIONI APERTE"}</span><h2>${selected === "following" ? "Dalla tua rete" : "Il tuo feed"}</h2></div><div class="feed-tab">${selected === "following" ? "Seguiti" : "Globale"} <span>●</span></div></div><div class="composer"><div class="avatar me"><img src="/logo.png" alt="OUTKAST"></div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="feed-label"><span>NOTE RECENTI</span><span>DALLA RETE NOSTR</span></div><div id="feed"></div>`;
+  composer.bind();
+  if (selected === "global") {
+    const control = document.createElement("label");
+    control.className = "feed-relay";
+    control.innerHTML =
+      'Esplora relay <select id="feed-relay"><option value="">Tutti i relay configurati</option>' +
+      relays
+        .map(
+          (url) =>
+            `<option value="${escape(url)}" ${url === feedRelay ? "selected" : ""}>${escape(url)}</option>`,
+        )
+        .join("") +
+      "</select>";
+    document.querySelector(".feed-head").after(control);
+    document.querySelector("#feed-relay").onchange = (e) => {
+      feedRelay = e.target.value;
+      visibleLimit = 40;
+      startGlobalFeed();
+      drawNotes();
+    };
+  }
+  mountFeedControls();
+  drawNotes();
+}
+let drawFrame = null;
+function drawNotes() {
+  if (drawFrame !== null) return;
+  drawFrame = requestAnimationFrame(() => {
+    drawFrame = null;
+    drawNotesNow();
+  });
+}
+let pendingThreadFocus = null;
+function drawNotesNow() {
+  const feed = document.querySelector("#feed");
+  if (!feed) return;
+  const layout =
+    selected === "thread"
+      ? threadLayout(
+          [...notes.values()].filter((e) => thread.ids.has(e.id)),
+          threadId,
+        )
+      : [];
+  const tree = new Map(layout.map((row) => [row.event.id, row]));
+  let candidates =
+    selected === "thread"
+      ? layout.map((row) => row.event)
+      : [...notes.values()].sort((a, b) => b.created_at - a.created_at);
+  if (["global", "following", "wot", "trending"].includes(selected))
+    candidates = rankFeed(candidates, {
+      mode: selected,
+      identity: pubkey,
+      follows,
+      graph: trust.graph,
+      wot: wotEnabled,
+      minimumPow: incomingPow,
+      events: store.values(),
+    });
+  if (selected === "discover" && searchPlan?.order === "top") candidates.sort((a,b) => { const score = (e) => { const c = stats.counts(e.id); return c.reactions + c.reposts * 2 + c.replies * 3; }; return score(b)-score(a) || b.created_at-a.created_at; });
+  const items = candidates
+    .filter(
+      (n) =>
+        !removed.has(n.id) && !hiddenByPreferences(n) &&
+        (selected === "thread" || !store.isDeleted(n)) &&
+        (selected !== "global" ||
+          !feedRelay ||
+          [...(pool.seenOn.get(n.id) || [])].some(
+            (r) => new URL(r.url).href === new URL(feedRelay).href,
+          )) &&
+        !muted.has(n.pubkey) &&
+        !blocked.has(n.pubkey) &&
+        (selected !== "following" || follows.has(n.pubkey)) &&
+        (selected !== "profile" || n.pubkey === profileKey) &&
+        (selected !== "discover" || !searchPlan || searchPlan.matches(n)) &&
+        (selected !== "discover" || ["all", "notes"].includes(searchKind)) &&
+        (selected !== "bookmarks" || bookmarks.has(n.id)) &&
+        (selected !== "thread" || thread.ids.has(n.id)),
+    )
+    .slice(0, visibleLimit);
+  const threadComposer =
+    selected === "thread" ? document.querySelector("#thread-composer") : null;
+  const rows = items.length
+    ? items.map((n) => ({
+        id: n.id,
+        revision: JSON.stringify([
+          n.id,
+          profiles.get(n.pubkey),
+          follows.has(n.pubkey),
+          bookmarks.has(n.id),
+          n.pubkey === pubkey,
+          selected,
+          threadId,
+          store.isDeleted(n),
+          getLocale(),
+          privacyRevision(),
+          tree.get(n.id)?.depth,
+          tree.get(n.id)?.relation,
+        ]),
+        render: () => {
+          const p = profiles.get(n.pubkey) || {};
+          const name =
+            (typeof p.display_name === "string" && p.display_name) ||
+            (typeof p.name === "string" && p.name) ||
+            "Utente Nostr";
+          const date = new Date(n.created_at * 1000);
+          const branch = tree.get(n.id);
+          const context =
+            branch?.relation === "selected"
+              ? '<div class="thread-label">Nota selezionata</div>'
+              : branch?.relation === "ancestor"
+                ? '<div class="thread-label">Contesto della conversazione</div>'
+                : branch?.parent
+                  ? `<div class="thread-context"><button type="button" data-thread="${branch.parent}">In risposta a <span data-user-content>${escape(profileName(notes.get(branch.parent)?.pubkey || n.pubkey, profiles.get(notes.get(branch.parent)?.pubkey)))}</span></button></div>`
+                  : "";
+          return `<article class="note ${branch ? "thread-note thread-level-" + Math.min(branch.depth, 4) + (branch.relation === "selected" ? " thread-selected" : "") : ""}" data-note-id="${n.id}" ${branch ? `data-thread-depth="${branch.depth}"` : ""} tabindex="0" aria-label="Apri conversazione">${avatar(n.pubkey, p)}<div class="note-body">${context}<div class="note-top"><button class="profile-link" data-user-content data-profile="${n.pubkey}">${identityLabel(n.pubkey, p)}</button><span>· ${escape(date.toLocaleString(getLocale(), { dateStyle: "short", timeStyle: "short" }))}</span></div><div class="handle">${escape(p.name ? "@" + p.name : "")} ${selected === "thread" && n.id === threadId ? "· Nota selezionata" : ""}${selected === "thread" && parentId(n) ? " · Risposta" : ""}</div>${n.kind === 1068 ? pollCard(n) : `<p data-user-content>${store.isDeleted(n) ? "Nota eliminata dall’autore" : renderText(n.content, { event: n })}</p>`}<div class="note-counts" data-counts="${n.id}" aria-live="polite"></div>${noteActions(n, { followed: follows.has(n.pubkey), saved: bookmarks.has(n.id), own: n.pubkey === pubkey })}</div></article>`;
+        },
+      }))
+    : `<div class="empty feed-empty"><strong>${pubkey && wotEnabled ? "Nessuna nota nella rete fidata." : selected === "trending" ? "Nessuna tendenza verificata al momento." : "Qui iniziano le conversazioni."}</strong><p>${pubkey && wotEnabled ? "Segui alcune persone per costruire la tua rete. Il filtro non viene disattivato automaticamente." : "Le note arriveranno dai relay selezionati."}</p><button type="button" data-go="discover">Esplora Nostr</button></div>`;
+  if (Array.isArray(rows) && threadComposer) {
+    const index = rows.findIndex((row) => row.id === threadId);
+    if (index >= 0)
+      rows.splice(index + 1, 0, {
+        id: "thread-composer",
+        node: threadComposer,
+      });
+  }
+  updateFeed(feed, rows);
+
+  if (pendingThreadFocus && selected === "thread") {
+    const note = feed.querySelector(`[data-note-id="${pendingThreadFocus}"]`);
+    if (note) {
+      pendingThreadFocus = null;
+      requestAnimationFrame(() => {
+        if (note.isConnected) {
+          note.scrollIntoView({ block: "start", behavior: "instant" });
+          note.focus({ preventScroll: true });
+        }
+      });
+    }
+  }
+  if (selected === "thread" && thread.missing.size) {
+    const missing = document.createElement("p");
+    missing.className = "search-help";
+    missing.textContent =
+      "Uno o più messaggi precedenti non sono disponibili sui relay selezionati.";
+    feed.prepend(missing);
+  }
+  if (selected === "thread" && thread.limited) {
+    const status = document.createElement("p");
+    status.className = "search-help";
+    status.textContent =
+      "Questa conversazione è molto grande: apri un ramo per continuare la lettura.";
+    feed.append(status);
+  }
+  const more = document.createElement("button");
+  more.className = "load-more";
+  more.textContent = "Carica altre note";
+  more.onclick = () => loadMore(items);
+  feed.append(more);
+  feed.querySelectorAll("[data-verify-zaps]").forEach((button) => {
+    button.onclick = async () => {
+      const id = button.dataset.verifyZaps;
+      if (allowedZapNotes.size >= 200)
+        allowedZapNotes.delete(allowedZapNotes.values().next().value);
+      allowedZapNotes.add(id);
+      button.disabled = true;
+      await Promise.all(
+        [...store.events.values()]
+          .filter(
+            (e) =>
+              e.kind === 9735 &&
+              e.tags.some((t) => t[0] === "e" && t[1] === id),
+          )
+          .map(validateZap),
+      );
+      if (button.isConnected) button.disabled = false;
+      updateStats();
+      message("Verifica delle ricevute disponibili completata.");
+    };
+  });
+  feed.querySelectorAll("[data-delete]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        if (
+          await sendEvent(
+            5,
+            [
+              ["e", b.dataset.delete],
+              ["k", "1"],
+            ],
+            "",
+          )
+        ) {
+          drawNotes();
+          message("Richiesta di eliminazione pubblicata.");
+        }
+      }),
+  );
+  feed.querySelectorAll("[data-media]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const url = b.dataset.media;
+        const media = document.createElement(
+          /\.(mp4|webm)(\?|$)/i.test(url)
+            ? "video"
+            : /\.(mp3|ogg)(\?|$)/i.test(url)
+              ? "audio"
+              : "img",
+        );
+        media.src = url;
+        media.referrerPolicy = "no-referrer";
+        if (media.tagName !== "IMG") media.controls = true;
+        else media.alt = "Media della nota";
+        media.className = "note-media";
+        b.replaceWith(media);
+      }),
+  );
+  feed
+    .querySelectorAll("[data-thread]")
+    .forEach((b) => (b.onclick = () => openThread(b.dataset.thread)));
+  feed.querySelectorAll("[data-bookmark]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const id = b.dataset.bookmark;
+        bookmarks.has(id) ? bookmarks.delete(id) : bookmarks.add(id);
+        persistAccountList("bookmarks", bookmarks);
+        drawNotes();
+      }),
+  );
+  feed
+    .querySelectorAll("[data-profile]")
+    .forEach((b) => (b.onclick = () => openProfile(b.dataset.profile)));
+  feed
+    .querySelectorAll("[data-zap]")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          zap(notes.get(b.dataset.zap).pubkey, notes.get(b.dataset.zap))),
+    );
+  feed
+    .querySelectorAll("[data-quote]")
+    .forEach(
+      (b) => (b.onclick = () => composer.quote(notes.get(b.dataset.quote))),
+    );
+  feed
+    .querySelectorAll("[data-reply]")
+    .forEach(
+      (b) => (b.onclick = () => composer.reply(notes.get(b.dataset.reply))),
+    );
+  feed
+    .querySelectorAll("[data-like]")
+    .forEach(
+      (b) => (b.onclick = () => interact(7, notes.get(b.dataset.like), "+")),
+    );
+  feed
+    .querySelectorAll("[data-repost]")
+    .forEach(
+      (b) =>
+        (b.onclick = () =>
+          interact(
+            6,
+            notes.get(b.dataset.repost),
+            JSON.stringify(notes.get(b.dataset.repost)),
+          )),
+    );
+  feed
+    .querySelectorAll("[data-follow]")
+    .forEach((b) => (b.onclick = () => toggleFollow(b.dataset.follow)));
+  feed.querySelectorAll("[data-mute]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        muted.add(b.dataset.mute);
+        persistAccountList("muted", muted);
+        drawNotes();
+      }),
+  );
+  const monitored =
+    selected === "discover" && searchPlan?.needsEngagement ? candidates.filter((n) => searchCandidateIds.has(n.id)).slice(0,120) :
+    selected === "trending"
+      ? rankFeed([...notes.values()], {
+          mode: "global",
+          identity: pubkey,
+          follows,
+          graph: trust.graph,
+          wot: wotEnabled,
+          minimumPow: incomingPow,
+          events: store.values(),
+        })
+          .filter(
+            (n) =>
+              !blocked.has(n.pubkey) &&
+              !muted.has(n.pubkey) &&
+              Date.now() / 1000 - n.created_at <= 48 * 3600,
+          )
+          .slice(0, 120)
+      : items;
+  stats.watch(monitored.map((n) => n.id));
+  feedPolls.refresh(feed);
+  updateStats();
+}
+let statsFrame = null;
+function updateStats() {
+  if (statsFrame !== null) return;
+  statsFrame = requestAnimationFrame(() => {
+    statsFrame = null;
+    updateStatsNow();
+  });
+}
+function updateStatsNow() {
+  document.querySelectorAll("[data-counts]").forEach((el) => {
+    const counts = stats.counts(el.dataset.counts);
+    const zaps = zapValidator.total({ eventId: el.dataset.counts });
+    const text = `${counts.replies} risposte · ${counts.reactions} reazioni · ${counts.reposts} repost · ${zaps.sats} sat verificati`;
+    if (el.dataset.countsText !== text) {
+      el.dataset.countsText = text;
+      el.textContent = text;
+    }
+    for (const [field, kind] of [
+      ["like", 7],
+      ["repost", 6],
+    ]) {
+      const button = document.querySelector(
+        `[data-${field}="${el.dataset.counts}"]`,
+      );
+      if (button) {
+        const active = !!stats.own(el.dataset.counts, pubkey, kind).length;
+        if (button.getAttribute("aria-pressed") === String(active)) continue;
+        button.setAttribute("aria-pressed", String(active));
+        button.title = active
+          ? kind === 7
+            ? "Annulla mi piace"
+            : "Annulla repost"
+          : kind === 7
+            ? "Mi piace"
+            : "Ripubblica";
+        labelButton(
+          button,
+          kind === 7 ? "like" : "repost",
+          kind === 7 ? "Mi piace" : "Repost",
+        );
+      }
+    }
+  });
+}
+async function publish() {
+  if (publishing) return;
+  if (!pubkey) return message("Connetti prima un’estensione Nostr.");
+  let snapshot;
+  try {
+    if (selected === "thread" && !store.get(threadId))
+      return message("La nota selezionata non è disponibile.");
+    snapshot = composer.snapshot({
+      replyTo: selected === "thread" ? store.get(threadId) : null,
+    });
+  } catch (err) {
+    return message(err.message);
+  }
+  publishing = true;
+  composer.setBusy(true);
+  try {
+    const identity = pubkey;
+    miningController = new AbortController();
+    const cancelMining = document.querySelector("#cancel-mining");
+    if (cancelMining) {
+      document.querySelector("#mining-indicator").hidden = outgoingPow === 0;
+      cancelMining.hidden = outgoingPow === 0;
+      cancelMining.onclick = () => miningController.abort();
+    }
+    const template = outgoingPow
+      ? await mineEventLocally(snapshot.event, outgoingPow, {
+          signal: miningController.signal,
+          onProgress: () => {
+            const status = document.querySelector("#mining-status");
+            if (status) status.textContent = "Proof of work in corso…";
+          },
+        })
+      : snapshot.event;
+    miningController = null;
+    document.querySelector("#mining-indicator").hidden = true;
+    if (pubkey !== identity) throw new Error("Sessione cambiata.");
+    const event = await getSigner().signEvent(template);
+    if (pubkey !== identity || event.pubkey !== identity || !verifyEvent(event))
+      throw new Error("Sessione cambiata.");
+    const destinations = await directory.destinations(event);
+    if (pubkey !== identity) throw new Error("Sessione cambiata.");
+    await publishRouted(destinations, event);
+    receiveNote(event);
+    composer.clear(snapshot);
+    message("Nota pubblicata su almeno un relay.");
+    feedback.celebrate("publish", document.querySelector("#publish"));
+  } catch (error) {
+    message(
+      error.name === "AbortError"
+        ? "Mining annullato: la bozza è conservata."
+        : error.message ||
+            "Pubblicazione non riuscita: controlla estensione e relay.",
+    );
+  } finally {
+    publishing = false;
+    miningController = null;
+    document.querySelector("#mining-indicator").hidden = true;
+    document.querySelector("#cancel-mining")?.setAttribute("hidden", "");
+    const miningStatus = document.querySelector("#mining-status");
+    if (miningStatus) miningStatus.textContent = "";
+    composer.setBusy(false);
+  }
+}
+document.querySelector("#login").onclick = async () => {
+  if (pubkey) {
+    contactSub?.close();
+    notificationSub?.close();
+    chats.stop();
+    nwc.disconnect();
+    notificationPager?.reset();
+    notificationPager = null;
+    notifications.clear();
+    notificationsPage.reset();
+    notificationState.load();
+    chatPeer = null;
+    remoteSession.logout();
+    signer = null;
+    signerEpoch++;
+    miningController?.abort();
+    trust.stop();
+    profileGraph.stop();
+    pubkey = null;
+    loadExperience();
+    applyRelaySelection(storedArray("outkast-relays", defaults));
+    publisher.clear();
+    relayAccess.reset();
+    composer.switchIdentity();
+    switchAccountLists();
+    notificationState.load();
+    updateBadges();
+    social.resetIdentity();
+    followingGeneration++;
+    contactsReady = false;
+    follows = new Set();
+    contactTags = [];
+    contactContent = "";
+    if (followingSub) followingSub.close();
+    followingSub = null;
+    delete document.querySelector("#login").dataset.userContent;
+    document.querySelector("#login").textContent = "Connetti";
+    render();
+    message("Sessione disconnessa.");
+    return;
+  }
+  if (!getSigner())
+    return message("Installa un’estensione Nostr compatibile con NIP-07.");
+  try {
+    const raw = window.nostr;
+    pubkey = await raw.getPublicKey();
+    const identity = pubkey;
+    const version = ++signerEpoch;
+    signer = guardSigner(
+      raw,
+      identity,
+      () => pubkey === identity && version === signerEpoch,
+    );
+    composer.switchIdentity();
+    switchAccountLists();
+    notificationState.load();
+    updateBadges();
+    social.resetIdentity();
+    document.querySelector("#login").textContent =
+      profileName(pubkey, profiles.get(pubkey));
+    loadExperience();
+    loadOwnRelays();
+    loadFollows();
+    startNotifications();
+    fetchProfile(pubkey);
+    render();
+    message("Identità connessa.");
+  } catch {
+    message("Connessione annullata o non disponibile.");
+  }
+};
+document.querySelector("#remote-login").onclick = () => {
+  if (pubkey)
+    return message(
+      "Disconnetti la sessione attuale prima di collegare un signer remoto.",
+    );
+  remoteAuth = showRemoteLogin({
+    session: remoteSession,
+    getRelays: () => relays,
+    onConnected: async (result) => {
+      pubkey = result.identity;
+      const identity = pubkey;
+      const version = ++signerEpoch;
+      signer = guardSigner(
+        result.signer,
+        identity,
+        () => pubkey === identity && version === signerEpoch,
+      );
+      composer.switchIdentity();
+      switchAccountLists();
+      social.resetIdentity();
+      document.querySelector("#login").textContent =
+        profileName(pubkey, profiles.get(pubkey));
+      loadExperience();
+      loadOwnRelays();
+      loadFollows();
+      startNotifications();
+      fetchProfile(pubkey);
+      render();
+      message("Signer remoto connesso.");
+    },
+  });
+};
+document.querySelectorAll(".nav").forEach(
+  (b) =>
+    (b.onclick = () => {
+      if (b.dataset.view === "me") {
+        if (!pubkey) return message("Connetti la tua identità.");
+        openProfile(pubkey);
+        return;
+      }
+      selected = b.dataset.view;
+      socialId = "";
+      setRoute(selected);
+      visibleLimit = 40;
+      if (profileSub) {
+        profileSub.close();
+        profileSub = null;
+      }
+      if (threadSub) {
+        threadSub.close();
+        threadSub = null;
+      }
+      if (searchSub) {
+        searchSub.close();
+        searchSub = null;
+      }
+      if (selected === "bookmarks") loadBookmarks();
+      document
+        .querySelectorAll(".nav")
+        .forEach((n) => n.classList.toggle("active", n === b));
+      render();
+    }),
+);
+render();
+function startGlobalFeed() {
+  globalSub?.close();
+  globalSub = pool.subscribeMany(
+    feedRelay ? [feedRelay] : relays,
+    { kinds: [1,1068], limit: 50 },
+    {
+      onevent(e) {
+        receiveNote(e);
+      },
+      oneose() {
+        const online = [...pool.listConnectionStatus().values()].filter(
+          Boolean,
+        ).length;
+        document.querySelector("#relay-status").textContent = online
+          ? "Relay connessi"
+          : "Nessun relay raggiungibile";
+        document.querySelector("#relay-count").textContent =
+          online + "/" + relays.length;
+      },
+    },
+  );
+}
+startGlobalFeed();
+async function sendEvent(kind, tags, content) {
+  if (!pubkey) {
+    message("Connetti prima un’estensione Nostr.");
+    return false;
+  }
+  try {
+    const identity = pubkey;
+    const ev = await getSigner().signEvent({
+      kind,
+      created_at: Math.floor(Date.now() / 1000),
+      tags,
+      content,
+      pubkey: identity,
+    });
+    if (pubkey !== identity || ev.pubkey !== identity || !verifyEvent(ev))
+      throw new Error("Sessione cambiata");
+    const destinations = await directory.destinations(ev);
+    if (pubkey !== identity) throw new Error("Sessione cambiata.");
+    await publishRouted(destinations, ev);
+    return ev;
+  } catch {
+    message("Operazione non riuscita: controlla estensione e relay.");
+    return false;
+  }
+}
+const interactionPending = new Set();
+async function interact(kind, n, content) {
+  if (!n || !pubkey) return message("Connetti la tua identità.");
+  const key = kind + ":" + n.id;
+  if (interactionPending.has(key)) return;
+  interactionPending.add(key);
+  const identity = pubkey;
+  try {
+    const candidates = await pool.querySync(
+      [...new Set([...relays, ...directory.relaysFor(identity, "write")])],
+      { kinds: [kind], authors: [identity], "#e": [n.id], limit: 100 },
+    );
+    for (const e of candidates) stats.ingest(e);
+    if (candidates.length) {
+      const deletes = await pool.querySync(relays, {
+        kinds: [5],
+        authors: [identity],
+        "#e": candidates.map((e) => e.id),
+        limit: 100,
+      });
+      deletes.forEach((e) => stats.ingest(e));
+    }
+    if (identity !== pubkey) return;
+    const own = stats.own(n.id, identity, kind);
+    const event = own.length
+      ? await sendEvent(
+          5,
+          [...own.map((e) => ["e", e.id]), ["k", String(kind)]],
+          "",
+        )
+      : await sendEvent(
+          kind,
+          [
+            ["e", n.id],
+            ["p", n.pubkey],
+            ["k", String(n.kind)],
+          ],
+          content,
+        );
+    if (event) {
+      stats.ingest(event);
+      if (!own.length && kind === 7)
+        feedback.celebrate(
+          "like",
+          document.querySelector(`[data-like="${n.id}"]`),
+        );
+      message(
+        own.length ? "Interazione annullata." : "Interazione pubblicata.",
+      );
+    }
+  } catch {
+    message("Interazione non riuscita.");
+  } finally {
+    interactionPending.delete(key);
+    updateStats();
+  }
+}
+async function toggleFollow(author) {
+  if (author === pubkey) return message("Questo è il tuo profilo.");
+  if (!pubkey) return message("Connetti prima un’estensione Nostr.");
+  if (!contactsReady)
+    return message("Attendi il caricamento della lista seguiti.");
+  const identity = pubkey;
+  const next = new Set(follows);
+  next.has(author) ? next.delete(author) : next.add(author);
+  const tags = contactTags.filter((t) => t[0] !== "p" || next.has(t[1]));
+  for (const p of next)
+    if (!tags.some((t) => t[0] === "p" && t[1] === p)) tags.push(["p", p]);
+  if (await sendEvent(3, tags, contactContent)) {
+    if (identity !== pubkey) return;
+    follows = next;
+    trust.start(
+      pubkey,
+      [...follows].filter((key) => !blocked.has(key)),
+      wotMinimum,
+    );
+    contactTags = tags;
+    startFollowing();
+    drawNotes();
+    message("Lista seguiti aggiornata.");
+  }
+}
+function loadFollows() {
+  contactSub?.close();
+  const identity = pubkey;
+  let latest = 0;
+  contactSub = pool.subscribeMany(
+    relays,
+    { kinds: [3], authors: [pubkey], limit: 1 },
+    {
+      onevent(e) {
+        if (pubkey !== identity) return;
+        if (e.created_at > latest) {
+          latest = e.created_at;
+          contactTags = e.tags;
+          contactContent = e.content;
+          follows = new Set(
+            e.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1]),
+          );
+          trust.start(
+            pubkey,
+            [...follows].filter((key) => !blocked.has(key)),
+            wotMinimum,
+          );
+          drawNotes();
+        }
+      },
+      oneose() {
+        if (pubkey !== identity) return;
+        contactsReady = true;
+        trust.start(
+          pubkey,
+          [...follows].filter((key) => !blocked.has(key)),
+          wotMinimum,
+        );
+        startFollowing();
+      },
+    },
+  );
+}
+
+function receiveNote(e) {
+  if (e.kind === 5) {
+    store.put(e);
+    return;
+  }
+  if (!store.put(e) && !store.get(e.id)) return;
+  if (selected === "thread") thread.remember(e);
+  if (!notes.has(e.id)) {
+    notes.set(e.id, e);
+    if (notes.size > 2000) notes.delete(notes.keys().next().value);
+    fetchProfile(e.pubkey);
+    drawNotes();
+  }
+}
+async function fetchProfile(key) {
+  return profileCache.request(key);
+}
+function profileChanged(key, profile) {
+  if (key === pubkey) { document.querySelector("#login").dataset.userContent = ""; labelButton(document.querySelector("#login"), "logout", profileName(key, profile)); }
+  const event = profileCache.events.get(key);
+  if (event) store.put(event);
+  document.querySelectorAll(`[data-profile-name="${key}"]`).forEach((el) => { if (el.textContent !== profileName(key, profile)) el.textContent = profileName(key, profile); });
+  cards?.refresh();
+  if (
+    selected === "profile" &&
+    profileKey === key &&
+    !document.querySelector("#note")?.value
+  )
+    renderExplore();
+  else if (
+    selected === "settings" &&
+    pubkey === key &&
+    !document.querySelector("#profile-form")?.dataset.dirty
+  )
+    renderSettings();
+  else if (selected === "messages") messagesPage.refresh();
+  else drawNotes();
+}
+async function startFollowing() {
+  const token = ++followingGeneration;
+  followingSub?.close();
+  followingSub = null;
+  const identity = pubkey;
+  if (!follows.size) return;
+  try {
+    const requests = await directory.followingRequests([...follows]);
+    if (identity !== pubkey || token !== followingGeneration) return;
+    followingSub = pool.subscribeMap(requests, { onevent: receiveNote });
+  } catch {
+    message("Impossibile caricare i relay dei seguiti.");
+  }
+}
+function renderExplore() {
+  interfaceUI.page(selected);
+  const isProfile = selected === "profile",
+    isThread = selected === "thread",
+    isBookmarks = selected === "bookmarks";
+  const p = profiles.get(profileKey) || {};
+  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">NOSTR</span><h2>${isProfile ? "Profilo" : isThread ? "Conversazione" : isBookmarks ? "Salvati" : "Scopri"}</h2></div></div>${
+    isProfile
+      ? `<div class="panel profile-panel">${profileDetails(profileKey, p)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p><div class="message-controls"><button data-profile-person="dm">Messaggio</button><button data-profile-person="block">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</button><button data-profile-person="mute">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</button></div>${typeof p.nip05 === "string" ? `<p>${escape(p.nip05)} <button id="verify-nip05">Verifica identificativo</button><span id="nip05-status" role="status"></span></p>` : ""}<button id="profile-zap">Invia zap</button><button id="profile-follow">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button></div>`
+      : isThread || isBookmarks
+        ? `<p class="search-help">${isBookmarks ? "I segnalibri sono salvati solo in questo browser." : "Risposte trovate sui relay configurati."}</p>`
+        : `<form id="search-form"><label>Tipo<select id="search-kind">${Object.entries(
+            {
+              all: "Tutti",
+              notes: "Note",
+              people: "Persone",
+              articles: "Articoli",
+              polls: "Sondaggi",
+              communities: "Community",
+            },
+          )
+            .map(
+              ([v, label]) =>
+                `<option value="${v}" ${v === searchKind ? "selected" : ""}>${label}</option>`,
+            )
+            .join(
+              "",
+            )}</select></label><input id="search-input" placeholder="Cerca nome, nome@dominio, #hashtag o riferimenti Nostr" value="${escape(searchTerm)}"><button>Cerca</button></form><p class="search-help">Ricerca NIP-50 sui relay configurati che la supportano, con filtro locale sui risultati. Puoi aprire anche profili ed eventi.</p>`
+  }<div class="composer"><div class="avatar me"><img src="/logo.png" alt="OUTKAST"></div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Scrivi una nota o una risposta" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div id="search-results"></div><div class="feed-label"><span>NOTE</span></div><div id="feed"></div>`;
+  composer.bind();
+  if (isThread) {
+    const back = document.createElement("button");
+    back.className = "thread-back";
+    back.innerHTML = icon("back") + "<span>Torna al feed</span>";
+    back.onclick = () => {
+      if (history.state?.outkastThread) history.back();
+      else document.querySelector('.nav[data-view="global"]').click();
+    };
+    content.querySelector(".feed-head").prepend(back);
+    const hint = document.createElement("p");
+    hint.className = "search-help";
+    hint.textContent =
+      "Le nuove note inviate qui rispondono alla nota selezionata. Le risposte sono visibili sui relay consultati.";
+    document.querySelector("#note").placeholder = "Scrivi una risposta";
+    const box = document.createElement("section");
+    box.id = "thread-composer";
+    box.dataset.noteId = "thread-composer";
+    content.querySelector(".composer").before(box);
+    box.append(hint, content.querySelector(".composer"));
+  }
+  if (isBookmarks) {
+    const controls = document.createElement("div");
+    controls.className = "message-controls";
+    controls.innerHTML =
+      '<button id="import-bookmarks">Importa salvati pubblici</button><button id="publish-bookmarks">Aggiungi ai salvati pubblici Nostr</button><button id="manage-bookmarks">Gestisci note pubbliche e private</button><button id="manage-saved-refs">Gestisci articoli e community salvati</button>';
+    content.prepend(controls);
+    const savedNode = document.createElement("div");
+    savedNode.id = "saved-content";
+    content.querySelector("#search-results").after(savedNode);
+    drawSavedContent();
+    document.querySelector("#manage-saved-refs").onclick = () =>
+      manageList(10003, "a");
+    document.querySelector("#manage-bookmarks").onclick = () =>
+      manageList(10003, "e");
+    document.querySelector("#import-bookmarks").onclick = () =>
+      syncList(10003, "e", bookmarks, false);
+    document.querySelector("#publish-bookmarks").onclick = () =>
+      syncList(10003, "e", bookmarks, true);
+  }
+  if (isProfile) {
+    document.querySelector("#copy-profile-key").onclick = async () => {
+      try { await navigator.clipboard.writeText(nip19.npubEncode(profileKey)); message("Identità pubblica copiata."); } catch { message("Copia non disponibile in questo browser."); }
+    };
+    document.querySelector("#profile-follow").onclick = () =>
+      toggleFollow(profileKey);
+    document.querySelector("#profile-zap").onclick = () => zap(profileKey);
+    document.querySelector("#profile-follows").onclick = () =>
+      showConnections(profileKey, "following");
+    document.querySelector("#profile-followers").onclick = () =>
+      showConnections(profileKey, "followers");
+    document
+      .querySelectorAll("[data-profile-person]")
+      .forEach(
+        (b) =>
+          (b.onclick = () => personAction(b.dataset.profilePerson, profileKey)),
+      );
+    updateProfileCounts();
+    document
+      .querySelector("#verify-nip05")
+      ?.addEventListener("click", async (e) => {
+        const key = profileKey,
+          value = p.nip05;
+        e.target.disabled = true;
+        const valid = await profileDiscovery.verify(value, key);
+        if (selected === "profile" && profileKey === key) {
+          const status = document.querySelector("#nip05-status");
+          if (status)
+            status.textContent = valid
+              ? " Identificativo corrispondente alla chiave"
+              : " Non verificato o non raggiungibile";
+          e.target.disabled = false;
+        }
+      });
+  } else if (!isThread && !isBookmarks) {
+    mountSearchControls(content);
+    document.querySelector("#search-form").onsubmit = async (e) => {
+      e.preventDefault();
+      const q = document.querySelector("#search-input").value.trim();
+      try {
+        const decoded = nip19.decode(q.replace(/^nostr:/, ""));
+        if (
+          decoded.type === "naddr" &&
+          [30023, 34550].includes(decoded.data.kind)
+        ) {
+          openSocial(
+            decoded.data.kind === 30023 ? "article" : "community",
+            q.replace(/^nostr:/, ""),
+          );
+          return;
+        }
+        if (decoded.type === "note") {
+          openEvent(decoded.data);
+          return;
+        }
+        if (decoded.type === "nevent") {
+          openEvent(decoded.data.id);
+          return;
+        }
+        if (decoded.type === "npub") {
+          openProfile(decoded.data);
+          return;
+        }
+        if (decoded.type === "nprofile") {
+          openProfile(decoded.data.pubkey);
+          return;
+        }
+      } catch {}
+      if (/^[a-z0-9._-]+@[^\s:@/]+$/i.test(q)) {
+        try {
+          const result = await profileDiscovery.resolve(q);
+          openProfile(result.pubkey, result.relays);
+          return;
+        } catch (err) {
+          message(err.message);
+          return;
+        }
+      }
+      const token = ++searchGeneration;
+      searchKind = document.querySelector("#search-kind").value;
+      const kinds = { all:[0,1,6,30023,1068,34550], notes:[1,6,1068], people:[0], articles:[30023], polls:[1068], communities:[34550] }[searchKind];
+      let plan;
+      try {
+        plan = await compileSearch(q, { kinds, resolvePerson, getProfile: (key) => profiles.get(key),
+          getEvent: async (id) => store.get(id) || (await pool.querySync(relays, { ids:[id], limit:1 }))[0],
+          getList: async (value) => {
+            let ptr;
+            try { const decoded = nip19.decode(value.replace(/^nostr:/,"")); if (decoded.type === "naddr" && decoded.data.kind === 30000) ptr = decoded.data; } catch {}
+            if (!ptr) { const split = value.lastIndexOf("/"); const author = split > 0 ? await resolvePerson(value.slice(0,split)) : pubkey; if (!author) throw new Error("Specifica autore/nome per la lista pubblica."); ptr = { pubkey: author, identifier: split > 0 ? value.slice(split+1) : value }; }
+            const events = await pool.querySync(relays, { kinds:[30000], authors:[ptr.pubkey], "#d":[ptr.identifier], limit:10 });
+            const list = events.sort((a,b) => b.created_at-a.created_at)[0]; if (!list) throw new Error("Lista pubblica non trovata."); return list.tags.filter((t) => t[0] === "p").map((t) => t[1]);
+          }, counts: (id) => ({...stats.counts(id), zaps:Number(zapValidator.total({ eventId:id }).millisats)/1000}),
+          verified: verifiedIdentity, follows: () => follows, trusted: () => trust.graph.trusted,
+        });
+      } catch(error) { message(error.message); return; }
+      if (token !== searchGeneration || selected !== "discover") return;
+      searchTerm = q; searchPlan = plan;
+      searchSub?.close(); searchPager?.reset(); searchResults.clear(); searchCandidateIds.clear();
+      const receive = (event) => {
+        if (token !== searchGeneration) return;
+        store.put(event);
+        searchCandidateIds.add(event.id);
+        searchPager?.remember(event);
+        fetchProfile(event.pubkey);
+        if ([1,6,1068].includes(event.kind)) receiveNote(event);
+        else {
+          searchResults.set(event.id, event);
+          drawSearchResults();
+        }
+      };
+      const pagers = plan.filters.map((filter) => createPager({ pool, getRelays: () => relays, filter, onEvent: receive }));
+      searchPager = { remember: (e) => pagers.forEach((p) => p.remember(e)), reset: () => pagers.forEach((p) => p.reset()),
+        more: async () => { const results = await Promise.all(pagers.map((p) => p.more())); return { events:results.flatMap((r) => r.events), failures:results.flatMap((r) => r.failures), boundaryLimited:results.some((r) => r.boundaryLimited) }; } };
+      const subs = plan.filters.map((filter) => pool.subscribeMany(relays, { ...filter, limit:100 }, { onevent:receive }));
+      searchSub = { close: () => subs.forEach((sub) => sub.close()) };
+      drawSearchResults();
+      drawNotes();
+    };
+  }
+  drawNotes();
+}
+function openProfile(key, hints = []) {
+  if (!/^[a-f0-9]{64}$/.test(key)) return;
+  profileKey = key;
+  selected = "profile";
+  setRoute("profile", key);
+  document
+    .querySelectorAll(".nav")
+    .forEach((n) => n.classList.remove("active"));
+  if (profileSub) profileSub.close();
+  fetchProfile(key);
+  profileGraph.watch(key);
+  directory
+    .load([key])
+    .then(() => {
+      if (selected !== "profile" || profileKey !== key) return;
+      profileSub?.close();
+      profileSub = pool.subscribeMany(
+        [...new Set([...hints, ...directory.relaysFor(key, "write")])],
+        { kinds: [1], authors: [key], limit: 100 },
+        { onevent: receiveNote },
+      );
+    })
+    .catch(() => message("Relay del profilo non disponibili."));
+  render();
+}
+
+function renderSettings() {
+  const profile = profiles.get(pubkey) || {};
+  content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">YOUR ACCOUNT</span><h2>Impostazioni</h2></div></div>${pubkey ? `<div class="panel"><h3>Il tuo profilo</h3><p>Le modifiche vengono pubblicate sui relay con la tua estensione Nostr.</p><form id="profile-form" class="settings-form">${PROFILE_FIELDS.map(([key, label]) => `<label>${label}${key === "about" ? `<textarea name="${key}">${escape(typeof profile[key] === "string" ? profile[key] : "")}</textarea>` : `<input name="${key}" value="${escape(typeof profile[key] === "string" ? profile[key] : "")}">`}</label>`).join("")}<button>Salva profilo</button></form></div>` : '<div class="empty">Connetti la tua identità per modificare il profilo.</div>'}<div class="feed-head"><h2>Autori nascosti</h2></div><p class="search-help">Questa lista è salvata solo in questo browser.</p><div class="message-controls"><button id="import-mutes">Importa silenziati pubblici</button><button id="publish-mutes">Aggiungi alla lista pubblica Nostr</button><button id="manage-mutes">Gestisci pubblici e privati</button></div><p class="search-help">La pubblicazione rende visibili gli autori silenziati. Gli elementi privati delle liste esistenti vengono conservati.</p><div id="muted-list">${[...muted].map((key) => `<div class="muted-entry"><span>${escape(profileName(key, profiles.get(key)))}</span><button data-unmute="${key}">Mostra</button></div>`).join("") || '<div class="empty">Nessun autore nascosto.</div>'}</div>`;
+  document.querySelector("#manage-mutes").onclick = () =>
+    manageList(10000, "p");
+  document.querySelector("#import-mutes").onclick = () =>
+    syncList(10000, "p", muted, false);
+  document.querySelector("#publish-mutes").onclick = () =>
+    syncList(10000, "p", muted, true);
+  document.querySelectorAll("[data-unmute]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        muted.delete(b.dataset.unmute);
+        persistAccountList("muted", muted);
+        renderSettings();
+      }),
+  );
+  mountExperienceSettings();
+  const form = document.querySelector("#profile-form");
+  const initial = form ? Object.fromEntries(new FormData(form)) : {};
+  const edited = new Set();
+  if (form)
+    form.oninput = (e) => {
+      if (e.target.name) edited.add(e.target.name);
+      form.dataset.dirty = "true";
+    };
+  if (form)
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const identity = pubkey;
+      let current;
+      try {
+        const found = await pool.querySync(relays, {
+          kinds: [0],
+          authors: [identity],
+          limit: 1,
+        });
+        current = found.sort((a, b) => b.created_at - a.created_at)[0];
+        current = current ? JSON.parse(current.content) : {};
+      } catch {
+        return message("Impossibile recuperare il profilo attuale.");
+      }
+      if (pubkey !== identity) return;
+      const fields = Object.fromEntries(new FormData(form));
+      const changed = Object.fromEntries(
+        Object.entries(fields).filter(
+          ([key, value]) => edited.has(key) || value !== initial[key],
+        ),
+      );
+      const updated = { ...current, ...changed };
+      if (await sendEvent(0, [], JSON.stringify(updated))) {
+        profiles.set(pubkey, cleanProfile(updated));
+        message("Profilo pubblicato su almeno un relay.");
+      }
+    };
+}
+
+function openThread(id) {
+  if (!/^[a-f0-9]{64}$/.test(id)) return;
+  if (selected !== "thread")
+    history.replaceState(
+      { ...history.state, scrollY: window.scrollY, focusNote: id },
+      "",
+      location.href,
+    );
+  threadId = id;
+  pendingThreadFocus = id;
+  visibleLimit = 40;
+  selected = "thread";
+  setRoute("thread", id);
+  threadSub?.close();
+  threadSub = null;
+  thread
+    .open(id)
+    .then(() => {
+      if (selected === "thread" && threadId === id) drawNotes();
+    })
+    .catch(() => message("Conversazione non disponibile."));
+  document
+    .querySelectorAll(".nav")
+    .forEach((n) => n.classList.remove("active"));
+  render();
+}
+function loadBookmarks() {
+  const receive = (e) => {
+    store.put(e);
+    if (e.kind === 1) receiveNote(e);
+    else {
+      savedContents.set(e.id, e);
+      drawSavedContent();
+    }
+  };
+  if (bookmarks.size) {
+    const sub = pool.subscribeMany(
+      relays,
+      {
+        ids: [...bookmarks],
+        kinds: [1, 1068, 30023, 34550],
+        limit: bookmarks.size,
+      },
+      {
+        onevent: receive,
+        oneose() {
+          sub.close();
+        },
+      },
+    );
+  }
+  for (const address of savedRefs) {
+    const [kind, key, ...identifier] = address.split(":");
+    if (!["30023", "34550"].includes(kind) || !/^[a-f0-9]{64}$/.test(key))
+      continue;
+    const sub = pool.subscribeMany(
+      relays,
+      {
+        kinds: [Number(kind)],
+        authors: [key],
+        "#d": [identifier.join(":")],
+        limit: 1,
+      },
+      {
+        onevent: receive,
+        oneose() {
+          sub.close();
+        },
+      },
+    );
+  }
+}
+async function startNotifications() {
+  notificationSub?.close();
+  notificationPager?.reset();
+  notificationState.load();
+  const identity = pubkey,
+    epoch = signerEpoch;
+  try {
+    await directory.load([identity]);
+    if (identity !== pubkey || epoch !== signerEpoch) return;
+    const urls = [
+        ...new Set([...relays, ...directory.relaysFor(identity, "read")]),
+      ],
+      filter = { kinds: [1, 6, 7, 1111, 4550, 9735], "#p": [identity] };
+    const receive = (e) => {
+      if (identity !== pubkey || epoch !== signerEpoch || e.pubkey === identity)
+        return;
+      store.put(e);
+      notifications.set(e.id, e);
+      notificationPager?.remember(e);
+      fetchProfile(e.pubkey);
+      if (e.kind === 9735) validateZap(e);
+      updateBadges();
+      if (selected === "notifications") notificationsPage.refresh();
+    };
+    notificationPager = createPager({
+      pool,
+      getRelays: () => urls,
+      filter,
+      onEvent: receive,
+    });
+    notificationSub = pool.subscribeMany(
+      urls,
+      { ...filter, limit: 100 },
+      { onevent: receive },
+    );
+  } catch {
+    message("Notifiche non disponibili: riprova dopo la riconnessione.");
+  }
+}
+function notificationItems() {
+  return [...notifications.values()].filter(
+    (e) =>
+      !store.isDeleted(e) &&
+      !muted.has(e.pubkey) &&
+      !blocked.has(e.pubkey) &&
+      (e.kind !== 9735 || zapValidator.valid.has(e.id)),
+  );
+}
+function updateBadges() {
+  const n = document.querySelector("#notifications-badge"),
+    m = document.querySelector("#messages-badge");
+  if (n)
+    n.textContent = pubkey
+      ? notificationState.count(notificationItems()) || ""
+      : "";
+  if (m)
+    m.textContent = pubkey
+      ? chats
+          .conversations()
+          .filter((c) => !blocked.has(c.peer))
+          .reduce((sum, c) => sum + c.unread, 0) || ""
+      : "";
+}
+function renderNotifications() { notificationsPage.render(); }
+
+function openEvent(id) {
+  const cached = store.get(id);
+  if (cached?.kind === 1) return openThread(id);
+  if (cached?.kind === 1068) return openSocial("poll", id);
+  if ([30023,34550].includes(cached?.kind)) return openSocial(cached.kind === 30023 ? "article" : "community", nip19.naddrEncode({ kind:cached.kind, pubkey:cached.pubkey, identifier:cached.tags.find((t) => t[0] === "d")?.[1] || "" }));
+  const socialLookup = pool.subscribeMany(
+    relays,
+    { ids: [id], kinds: [1068, 30023, 34550], limit: 1 },
+    {
+      onevent(e) {
+        const route = parseRoute(location.hash);
+        if (route.page !== "thread" || route.id !== id) return;
+        if (e.kind === 1068) openSocial("poll", e.id);
+        else
+          openSocial(
+            e.kind === 30023 ? "article" : "community",
+            nip19.naddrEncode({
+              kind: e.kind,
+              pubkey: e.pubkey,
+              identifier: e.tags.find((t) => t[0] === "d")?.[1] || "",
+            }),
+          );
+      },
+      oneose() {
+        socialLookup.close();
+      },
+    },
+  );
+
+  const request = pool.subscribeMany(
+    relays,
+    { ids: [id], kinds: [1], limit: 1 },
+    {
+      onevent: receiveNote,
+      oneose() {
+        request.close();
+      },
+    },
+  );
+  openThread(id);
+}
+function renderMessages() { messagesPage.render(); }
+function drawMessages() { messagesPage.refresh(); updateBadges(); }
+
+function renderNwc() {
+  content.innerHTML = `<div class="feed-head"><h2>Nostr Wallet Connect</h2></div><p class="search-help">Collega un wallet esterno. La connessione resta solo nella memoria di questa scheda.</p><form id="nwc-connect" class="settings-form"><label>Connessione NWC<input id="nwc-uri" type="password" autocomplete="off" required placeholder="nostr+walletconnect://…"></label><button>Collega</button></form><p class="search-help" id="nwc-state">${nwc.connected ? "Wallet collegato" : "Nessun wallet collegato"}</p><button id="nwc-disconnect">Scollega</button><form id="nwc-pay" class="settings-form"><label>Fattura BOLT11<textarea id="nwc-invoice" required></textarea></label><p id="nwc-invoice-details" class="search-help" role="status"></p><p class="search-help">Controlla importo e destinatario nel wallet. Il pulsante invia una richiesta di pagamento reale.</p><button ${nwc.connected ? "" : "disabled"}>Paga fattura</button></form><p id="nwc-result" role="status"></p>`;
+  document.querySelector("#nwc-connect").onsubmit = (e) => {
+    e.preventDefault();
+    try {
+      nwc.connect(document.querySelector("#nwc-uri").value.trim());
+      renderNwc();
+      message("NWC collegato.");
+    } catch (err) {
+      message(err.message);
+    }
+  };
+  document.querySelector("#nwc-disconnect").onclick = () => {
+    nwc.disconnect();
+    renderNwc();
+  };
+  document.querySelector("#nwc-invoice").oninput = (e) => {
+    const details = document.querySelector("#nwc-invoice-details");
+    try {
+      const invoice = inspectInvoice(e.target.value);
+      details.textContent = `Importo: ${invoice.sats} sat. Scadenza: ${new Date(invoice.expires * 1000).toLocaleString(getLocale())}`;
+    } catch (err) {
+      details.textContent = e.target.value ? err.message : "";
+    }
+  };
+  document.querySelector("#nwc-pay").onsubmit = async (e) => {
+    e.preventDefault();
+    const button = e.submitter;
+    button.disabled = true;
+    const result = document.querySelector("#nwc-result");
+    result.textContent = "Richiesta in corso…";
+    try {
+      await nwc.pay(document.querySelector("#nwc-invoice").value.trim());
+      result.textContent = "Pagamento confermato dal wallet.";
+    } catch (err) {
+      result.textContent = err.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
+async function loadMore(items) {
+  const until = items.length
+    ? Math.min(...items.map((e) => e.created_at)) - 1
+    : Math.floor(Date.now() / 1000);
+  let filter = { kinds: [1,1068], until, limit: 100 };
+  if (selected === "wot")
+    filter.authors = [...trust.graph.second].slice(0, 1000);
+  if (["global", "trending"].includes(selected) && pubkey && wotEnabled)
+    filter.authors = [...trust.graph.trusted].slice(0, 1000);
+  if (selected === "following") {
+    if (!follows.size) return message("La lista seguiti è vuota.");
+    filter.authors = [...follows];
+  }
+  if (selected === "profile") filter.authors = [profileKey];
+  if (selected === "thread") filter["#e"] = [threadId];
+  if (selected === "discover" && searchTerm) {
+    visibleLimit += 40;
+    const result = await searchPager?.more();
+    drawSearchResults();
+    drawNotes();
+    if (result?.boundaryLimited)
+      message(
+        "Un relay limita gli eventi allo stesso timestamp: lo storico potrebbe essere parziale.",
+      );
+    if (result?.failures.length) message("Alcuni relay non hanno risposto.");
+    return;
+  }
+  if (selected === "bookmarks") {
+    visibleLimit += 40;
+    drawNotes();
+    return;
+  }
+  visibleLimit += 40;
+  if (selected === "following") {
+    const token = followingGeneration,
+      identity = pubkey;
+    const requests = await directory.followingRequests([...follows]);
+    const pages = await Promise.all(
+      requests.map((r) => pool.querySync([r.url], { ...r.filter, until })),
+    );
+    if (token !== followingGeneration || identity !== pubkey) return;
+    pages.flat().forEach(receiveNote);
+    drawNotes();
+    if (!pages.some((p) => p.length)) message("Nessun’altra nota ricevuta.");
+    return;
+  }
+  if (selected === "wot" && !filter.authors?.length)
+    return message("La rete fidata è ancora vuota.");
+  if (selected === "thread") {
+    await thread.more(until);
+    drawNotes();
+    return;
+  }
+  const page = await pool.querySync(
+    selected === "profile"
+      ? directory.relaysFor(profileKey, "write")
+      : selected === "global" && feedRelay
+        ? [feedRelay]
+        : relays,
+    filter,
+  );
+  page.forEach(receiveNote);
+  drawNotes();
+  if (!page.length) message("Nessun’altra nota ricevuta dai relay.");
+}
+
+async function syncList(kind, type, local, publish) {
+  if (!pubkey) return message("Connetti la tua identità.");
+  const identity = pubkey;
+  try {
+    const events = await pool.querySync(relays, {
+      kinds: [kind],
+      authors: [identity],
+      limit: 1,
+    });
+    if (identity !== pubkey) return;
+    const latest = events.sort((a, b) => b.created_at - a.created_at)[0];
+    if (publish) {
+      const hidden = kind === 10000 ? privateMuted : privateBookmarks;
+      const next = mergePublicList(
+        latest,
+        type,
+        [...local].filter((id) => !hidden.has(id)),
+      );
+      if (kind === 10003)
+        next.tags = mergePublicList(
+          next,
+          "a",
+          [...savedRefs].filter((ref) => !privateSavedRefs.has(ref)),
+        ).tags;
+      if (await sendEvent(kind, next.tags, next.content))
+        message("Elementi aggiunti alla lista pubblica.");
+    } else {
+      for (const t of latest?.tags || [])
+        if (t[0] === type && /^[a-f0-9]{64}$/.test(t[1])) local.add(t[1]);
+      persistAccountList(kind === 10000 ? "muted" : "bookmarks", local);
+      if (kind === 10003) {
+        for (const t of latest?.tags || [])
+          if (t[0] === "a" && /^(30023|34550):[a-f0-9]{64}:/.test(t[1]))
+            savedRefs.add(t[1]);
+        localStorage.setItem(
+          accountListKey("saved-refs"),
+          JSON.stringify(
+            [...savedRefs].filter((ref) => !privateSavedRefs.has(ref)),
+          ),
+        );
+        loadBookmarks();
+      }
+      render();
+      message("Elementi pubblici importati.");
+    }
+  } catch {
+    message("Sincronizzazione non riuscita.");
+  }
+}
+
+function setRoute(page, id) {
+  const hash = routeHash(page, id);
+  if (location.hash !== hash)
+    history.pushState(
+      page === "thread" ? { outkastThread: true } : null,
+      "",
+      hash,
+    );
+}
+function applyRoute() {
+  const route = parseRoute(location.hash);
+  if (["article", "poll", "community"].includes(route.page))
+    openSocial(route.page, route.id);
+  else if (route.page === "profile") openProfile(route.id);
+  else if (route.page === "thread") openEvent(route.id);
+  else if (["wot", "trending"].includes(route.page)) {
+    selected = route.page;
+    render();
+  } else document.querySelector(`[data-view="${route.page}"]`)?.click();
+}
+let routeFrame = null;
+const scheduleRoute = () => {
+  if (routeFrame !== null) return;
+  routeFrame = requestAnimationFrame(() => {
+    routeFrame = null;
+    applyRoute();
+  });
+};
+window.addEventListener("popstate", scheduleRoute);
+window.addEventListener("hashchange", scheduleRoute);
+if (location.hash) applyRoute();
+
+async function publishRouted(destinations, event) {
+  destinations = relaySelection(destinations).filter((url) =>
+    relays.includes(url),
+  );
+  if (!destinations.length) destinations = [...relays];
+  const authorList = directory.entries.get(event.pubkey)?.event;
+  if (authorList && event.kind !== 10002)
+    void Promise.allSettled(
+      pool.publish(destinations, authorList, { maxWait: 2000 }),
+    );
+  if (pubkey !== event.pubkey) throw new Error("Sessione cambiata.");
+  await publisher.send(event, destinations);
+  store.put(event);
+  if ([5, 6, 7].includes(event.kind)) stats.ingest(event);
+}
+function mountRelayPreferences() {
+  const section = document.createElement("section");
+  section.className = "panel";
+  section.innerHTML =
+    '<h3>Relay personali NIP-65</h3><p>Un relay per riga. Lettura: menzioni ricevute. Scrittura: note pubblicate.</p><div class="settings-form"><label>Lettura<textarea id="relay-read"></textarea></label><label>Scrittura<textarea id="relay-write"></textarea></label><div class="message-controls"><button id="relay-fetch">Carica lista pubblica</button><button id="relay-save">Pubblica lista</button></div><label><input id="relay-auth" type="checkbox"> Consenti autenticazione NIP-42 sui relay configurati in questo browser</label></div>';
+  content.append(section);
+  const auth = section.querySelector("#relay-auth");
+  auth.checked = !!pubkey && relays.every((url) => relayAccess.allowed(url));
+  auth.onchange = () => {
+    try {
+      relayAccess.configure(relays, auth.checked);
+    } catch (err) {
+      auth.checked = false;
+      message(err.message);
+    }
+  };
+  section.querySelector("#relay-fetch").onclick = async () => {
+    if (!pubkey) return message("Connetti la tua identità.");
+    const identity = pubkey;
+    try {
+      directory.entries.delete(identity);
+      await directory.load([identity]);
+      if (identity !== pubkey || !section.isConnected) return;
+      section.querySelector("#relay-read").value = directory
+        .relaysFor(identity, "read")
+        .join("\n");
+      section.querySelector("#relay-write").value = directory
+        .relaysFor(identity, "write")
+        .join("\n");
+    } catch {
+      message("Lista relay non disponibile.");
+    }
+  };
+  section.querySelector("#relay-save").onclick = async () => {
+    if (!pubkey) return message("Connetti la tua identità.");
+    const identity = pubkey;
+    try {
+      const parse = (id) => {
+        const values = section
+          .querySelector(id)
+          .value.split(/\s+/)
+          .filter(Boolean);
+        if (values.length > 4)
+          throw new Error("Usa al massimo quattro relay per categoria.");
+        return [
+          ...new Set(
+            values.map((u) => {
+              const value = secureRelay(u);
+              if (!value) throw new Error("Inserisci relay wss:// validi.");
+              return value;
+            }),
+          ),
+        ];
+      };
+      const read = parse("#relay-read"),
+        write = parse("#relay-write");
+      if (!read.length || !write.length)
+        throw new Error("Configura almeno un relay in ogni categoria.");
+      await directory.load([identity]);
+      if (identity !== pubkey) return;
+      const old = directory.entries.get(identity)?.event;
+      const tags = (old?.tags || []).filter((t) => t[0] !== "r");
+      for (const u of new Set([...read, ...write]))
+        tags.push(
+          read.includes(u) && write.includes(u)
+            ? ["r", u]
+            : ["r", u, read.includes(u) ? "read" : "write"],
+        );
+      if (new Set([...read, ...write]).size > 4)
+        throw new Error("Seleziona al massimo quattro relay in totale.");
+      const event = await getSigner().signEvent({
+        kind: 10002,
+        pubkey: identity,
+        created_at: Math.floor(Date.now() / 1000),
+        tags,
+        content: old?.content || "",
+      });
+      if (
+        identity !== pubkey ||
+        event.pubkey !== identity ||
+        !verifyEvent(event)
+      )
+        throw new Error("Sessione cambiata.");
+      applyRelaySelection([...read, ...write]);
+      localStorage.setItem(
+        "outkast-relays:" + identity,
+        JSON.stringify(relays),
+      );
+      await Promise.any(pool.publish(relays, event));
+      directory.entries.delete(identity);
+      message("Lista relay pubblicata.");
+    } catch (err) {
+      message(err.message);
+    }
+  };
+}
+pool.automaticallyAuth = (url) => relayAccess.handler(url);
+
+function zap(recipient, note) {
+  openZapDialog({
+    recipient,
+    note,
+    getIdentity: () => pubkey,
+    getSigner: () => getSigner(),
+    getRelays: () => relays,
+    nwc,
+    onPaid: () => feedback.celebrate("zap", document.querySelector("#zap-pay")),
+    getProfile: async (key) => {
+      const events = await pool.querySync(relays, {
+        kinds: [0],
+        authors: [key],
+        limit: 1,
+      });
+      const event = events.sort((a, b) => b.created_at - a.created_at)[0];
+      if (event) {
+        try {
+          const profile = cleanProfile(JSON.parse(event.content));
+          profiles.set(key, profile);
+          return profile;
+        } catch {}
+      }
+      return profiles.get(key) || {};
+    },
+  });
+}
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/sw.js")
+      .catch(() =>
+        message("Installazione offline non disponibile in questo browser."),
+      );
+  });
+}
+
+function accountListKey(name) {
+  return "outkast-" + name + ":" + (pubkey || "guest");
+}
+function switchAccountLists() {
+  privateMuted.clear();
+  privateBookmarks.clear();
+  privateSavedRefs.clear();
+  savedContents.clear();
+  savedRefs = new Set(storedArray(accountListKey("saved-refs")));
+  muted = new Set(
+    storedArray(
+      accountListKey("muted"),
+      pubkey ? [] : storedArray("outkast-muted"),
+    ),
+  );
+  bookmarks = new Set(
+    storedArray(
+      accountListKey("bookmarks"),
+      pubkey ? [] : storedArray("outkast-bookmarks"),
+    ),
+  );
+}
+function manageList(kind, type) {
+  if (!pubkey) return message("Connetti la tua identità.");
+  showListDialog({
+    kind,
+    type,
+    pool,
+    getRelays: () => relays,
+    getIdentity: () => pubkey,
+    getSigner,
+    sendTemplate: publishTemplate,
+    onSaved: (publicIds, privateIds, snapshot) => {
+      const publicTags =
+          snapshot?.publicTags || publicIds.map((id) => [type, id]),
+        privateTags =
+          snapshot?.privateTags || privateIds.map((id) => [type, id]);
+      const publicValues = publicTags
+          .filter((t) => t[0] === (kind === 10000 ? "p" : "e"))
+          .map((t) => t[1]),
+        privateValues = privateTags
+          .filter((t) => t[0] === (kind === 10000 ? "p" : "e"))
+          .map((t) => t[1]);
+      const hidden = new Set(
+        privateValues.filter((id) => !publicValues.includes(id)),
+      );
+      if (kind === 10000) {
+        privateMuted = hidden;
+        muted = new Set([...publicValues, ...privateValues]);
+      } else {
+        privateBookmarks = hidden;
+        bookmarks = new Set([...publicValues, ...privateValues]);
+        const publicRefs = publicTags
+            .filter((t) => t[0] === "a")
+            .map((t) => t[1]),
+          privateRefs = privateTags
+            .filter((t) => t[0] === "a")
+            .map((t) => t[1]);
+        privateSavedRefs = new Set(
+          privateRefs.filter((ref) => !publicRefs.includes(ref)),
+        );
+        savedRefs = new Set([...publicRefs, ...privateRefs]);
+        localStorage.setItem(
+          accountListKey("saved-refs"),
+          JSON.stringify(publicRefs),
+        );
+      }
+      localStorage.setItem(
+        accountListKey(kind === 10000 ? "muted" : "bookmarks"),
+        JSON.stringify(publicValues),
+      );
+      if (kind === 10003) loadBookmarks();
+      render();
+    },
+  });
+}
+
+function persistAccountList(name, ids) {
+  const hidden = name === "muted" ? privateMuted : privateBookmarks;
+  localStorage.setItem(
+    accountListKey(name),
+    JSON.stringify([...ids].filter((id) => !hidden.has(id))),
+  );
+}
+
+let storeFrame = null;
+let changedEvents = new Map();
+store.subscribe((batch) => {
+  for (const event of batch)
+    if (event.kind === 9735) {
+      changedEvents.set(event.id, event);
+      if (changedEvents.size > 256)
+        changedEvents.delete(changedEvents.keys().next().value);
+    }
+  if (storeFrame !== null) return;
+  storeFrame = requestAnimationFrame(() => {
+    storeFrame = null;
+    for (const [key, event] of profileCache.events)
+      if (store.isDeleted(event)) {
+        profileCache.invalidate(key);
+        profileChanged(key, {});
+      }
+    const changes = [...changedEvents.values()];
+    changedEvents.clear();
+    for (const e of changes)
+      if (
+        e.kind === 9735 &&
+        !zapValidator.valid.has(e.id) &&
+        !zapValidator.errors.has(e.id)
+      )
+        validateZap(e);
+    drawNotes();
+    updateStats();
+    social.refresh?.();
+    if (document.querySelector("#feed")) feedPolls.refresh(document.querySelector("#feed"));
+    drawSearchResults();
+    drawSavedContent();
+    if (selected === "notifications") notificationsPage.refresh();
+    updateBadges();
+  });
+});
+window.addEventListener("outkast-nip05", () => { if (selected === "discover") { drawNotes(); drawSearchResults(); } });
+window.addEventListener("outkast-preferences", () => { drawNotes(); social.refresh?.(); if (selected === "notifications") notificationsPage.refresh(); });
+window.addEventListener("outkast-privacy", () => {
+  drawNotes();
+  cards.refresh();
+});
+window.addEventListener("pagehide", () => {
+  deletionWatcher.close();
+  profileCache.close();
+  nwc.disconnect();
+  thread.stop();
+  feedPolls.close();
+  stats.close();
+  social.stop();
+  pool.destroy();
+  remoteSession.close();
+});
+
+window.addEventListener("pageshow", (event) => {
+  // pagehide has disposed connections and sensitive in-memory sessions.
+  if (event.persisted) location.reload();
+});
+
+async function resolvePublicProfile(key) {
+  await directory.load([key]);
+  const events = await pool.querySync(
+    [...new Set([...relays, ...directory.relaysFor(key, "write")])],
+    { kinds: [0], authors: [key], limit: 1 },
+  );
+  const event = events.sort((a, b) => b.created_at - a.created_at)[0];
+  if (event) {
+    store.put(event);
+    const value = cleanProfile(JSON.parse(event.content));
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      profiles.set(key, value);
+      return value;
+    }
+  }
+  return profiles.get(key) || {};
+}
+
+function drawSearchResults() {
+  const node = document.querySelector("#search-results");
+  if (!node || selected !== "discover") return;
+  const results = [...searchResults.values()].filter((e) => store.visible(e) && (!searchPlan || searchPlan.matches(e)));
+  node.innerHTML = results
+    .map((e) => {
+      let title, description;
+      if (e.kind === 0) {
+        try {
+          const p = cleanProfile(JSON.parse(e.content));
+          profiles.set(e.pubkey, p);
+          title = profileName(e.pubkey, p);
+          description = p.nip05 || p.about || "";
+        } catch {
+          return "";
+        }
+      } else {
+        title =
+          e.tags.find(
+            (t) => t[0] === (e.kind === 30023 ? "title" : "name"),
+          )?.[1] || e.content.slice(0, 200);
+        description = {
+          30023: "Articolo",
+          1068: "Sondaggio",
+          34550: "Community",
+        }[e.kind];
+      }
+      return `<article class="note"><div class="note-body"><strong data-user-content>${escape(title)}</strong><p data-user-content>${escape(description)}</p><button data-search-open="${e.id}">Apri</button></div></article>`;
+    })
+    .join("");
+  node.querySelectorAll("[data-search-open]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const e = searchResults.get(b.dataset.searchOpen);
+        if (e.kind === 0) openProfile(e.pubkey);
+        else if (e.kind === 1068) openSocial("poll", e.id);
+        else
+          openSocial(
+            e.kind === 30023 ? "article" : "community",
+            nip19.naddrEncode({
+              kind: e.kind,
+              pubkey: e.pubkey,
+              identifier: e.tags.find((t) => t[0] === "d")?.[1] || "",
+            }),
+          );
+      }),
+  );
+}
+async function showFollowingList(key) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "zap-dialog";
+  dialog.innerHTML =
+    '<h3>Seguiti</h3><div id="following-list">Caricamento…</div><button id="following-more">Carica altri</button><button id="following-close">Chiudi</button>';
+  document.body.append(dialog);
+  dialog.showModal();
+  dialog.querySelector("#following-close").onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  let limit = 100,
+    ids = [];
+  const draw = () => {
+    dialog.querySelector("#following-list").innerHTML =
+      ids
+        .slice(0, limit)
+        .map(
+          (id) =>
+            `<p><button data-following-profile="${id}">${escape(profileName(id, profiles.get(id)))}</button></p>`,
+        )
+        .join("") || "Nessun seguito ricevuto.";
+    dialog.querySelectorAll("[data-following-profile]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          dialog.close();
+          openProfile(b.dataset.followingProfile);
+        }),
+    );
+    dialog.querySelector("#following-more").disabled = limit >= ids.length;
+  };
+  dialog.querySelector("#following-more").onclick = () => {
+    limit += 100;
+    draw();
+  };
+  try {
+    await directory.load([key]);
+    const events = await pool.querySync(
+      [...new Set([...relays, ...directory.relaysFor(key, "write")])],
+      { kinds: [3], authors: [key], limit: 1 },
+    );
+    if (!dialog.isConnected) return;
+    const latest = events.sort((a, b) => b.created_at - a.created_at)[0];
+    ids = [
+      ...new Set(
+        (latest?.tags || [])
+          .filter((t) => t[0] === "p" && /^[a-f0-9]{64}$/.test(t[1]))
+          .map((t) => t[1]),
+      ),
+    ];
+    draw();
+  } catch {
+    if (dialog.isConnected)
+      dialog.querySelector("#following-list").textContent =
+        "Lista non disponibile.";
+  }
+}
+
+function mountRelayDiagnostics() {
+  const section = document.createElement("section");
+  section.id = "relay-diagnostics";
+  section.className = "panel";
+  content.append(section);
+  drawRelayDiagnostics();
+}
+function drawRelayDiagnostics() {
+  const section = document.querySelector("#relay-diagnostics");
+  const badge = document.querySelector("#relay-auth-badge");
+  if (badge) badge.textContent = relayAccess.pending.size || "";
+  if (!section) return;
+  const connections = [...pool.listConnectionStatus()];
+  section.innerHTML = `<h3>Connessioni e pubblicazioni</h3>${connections.map(([url, online]) => `<p>${escape(url)} · ${online ? "Connesso" : "Disconnesso"}</p>`).join("")}<h3>Autorizzazioni richieste</h3>${[...relayAccess.pending].map((url) => `<p>${escape(url)} <button data-auth-relay="${escape(url)}">Autorizza questo relay</button></p>`).join("") || "<p>Nessuna richiesta in attesa.</p>"}<h3>Relay autorizzati per questa identità</h3>${
+    relayAccess
+      .approved()
+      .map(
+        (url) =>
+          `<p>${escape(url)} <button data-revoke-auth="${escape(url)}">Revoca autorizzazione locale</button></p>`,
+      )
+      .join("") || "<p>Nessun relay autorizzato.</p>"
+  }<h3>Ultime pubblicazioni</h3>${[...publisher.deliveries.values()]
+    .reverse()
+    .slice(0, 20)
+    .map(
+      (job) =>
+        `<div class="delivery"><p>Evento ${job.event.kind}: ${job.accepted.size}/${job.urls.length} relay · ${escape(job.status)}</p>${[...job.failed].map(([url, error]) => `<small>${escape(url)}: ${escape(error)}</small>`).join("<br>")}${["partial", "failed"].includes(job.status) ? `<button data-retry-publish="${job.id}" ${job.busy ? "disabled" : ""}>Riprova sui relay mancanti</button>` : ""}</div>`,
+    )
+    .join("")}`;
+  section.querySelectorAll("[data-revoke-auth]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        try {
+          relayAccess.configure([b.dataset.revokeAuth], false);
+          pool.close([b.dataset.revokeAuth]);
+          drawRelayDiagnostics();
+          message("Autorizzazione locale rimossa.");
+        } catch (err) {
+          message(err.message);
+        }
+      }),
+  );
+  section.querySelectorAll("[data-auth-relay]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        b.disabled = true;
+        try {
+          await relayAccess.approve(b.dataset.authRelay);
+          await reconnectReaders();
+          message("Relay autorizzato.");
+        } catch (err) {
+          message(err.message);
+        } finally {
+          drawRelayDiagnostics();
+        }
+      }),
+  );
+  section.querySelectorAll("[data-retry-publish]").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        try {
+          const job = await publisher.retry(b.dataset.retryPublish);
+          store.put(job.event);
+          if (job.event.kind === 1) receiveNote(job.event);
+          if ([5, 6, 7].includes(job.event.kind)) stats.ingest(job.event);
+          message("Pubblicazione aggiornata.");
+        } catch (err) {
+          message(err.message);
+        } finally {
+          drawRelayDiagnostics();
+        }
+      }),
+  );
+}
+async function reconnectReaders() {
+  startGlobalFeed();
+  if (pubkey) {
+    startFollowing();
+    startNotifications();
+    if (chats.active) chats.start().catch((err) => message(err.message));
+  }
+  if (selected === "profile" && profileKey) openProfile(profileKey);
+  else if (selected === "thread" && threadId) openThread(threadId);
+  else if (
+    [
+      "article",
+      "community",
+      "poll",
+      "articles",
+      "communities",
+      "polls",
+    ].includes(selected)
+  )
+    social.open(selected, socialId);
+  drawRelayDiagnostics();
+}
+window.addEventListener("online", reconnectReaders);
+window.addEventListener("offline", () => {
+  document.querySelector("#relay-status").textContent =
+    "Offline: i dati già caricati restano disponibili.";
+});
+
+function contentRef(event) {
+  return [30023, 34550].includes(event.kind)
+    ? `${event.kind}:${event.pubkey}:${event.tags.find((t) => t[0] === "d")?.[1] || ""}`
+    : event.id;
+}
+function isContentSaved(event) {
+  const ref = contentRef(event);
+  return [30023, 34550].includes(event.kind)
+    ? savedRefs.has(ref)
+    : bookmarks.has(ref);
+}
+function toggleContentSaved(event) {
+  const ref = contentRef(event);
+  if ([30023, 34550].includes(event.kind)) {
+    savedRefs.has(ref) ? savedRefs.delete(ref) : savedRefs.add(ref);
+    localStorage.setItem(
+      accountListKey("saved-refs"),
+      JSON.stringify([...savedRefs].filter((v) => !privateSavedRefs.has(v))),
+    );
+  } else {
+    bookmarks.has(ref) ? bookmarks.delete(ref) : bookmarks.add(ref);
+    persistAccountList("bookmarks", bookmarks);
+  }
+  savedContents.set(event.id, event);
+  message(
+    isContentSaved(event)
+      ? "Contenuto salvato in questo browser."
+      : "Contenuto rimosso dai salvati.",
+  );
+}
+function drawSavedContent() {
+  const node = document.querySelector("#saved-content");
+  if (!node || selected !== "bookmarks") return;
+  const events = [...savedContents.values()].filter(
+    (e) => store.visible(e) && isContentSaved(e),
+  );
+  node.innerHTML = events
+    .map(
+      (e) =>
+        `<article class="note"><div class="note-body"><strong>${escape(e.tags.find((t) => t[0] === (e.kind === 30023 ? "title" : "name"))?.[1] || e.content.slice(0, 200))}</strong><p>${{ 30023: "Articolo", 1068: "Sondaggio", 34550: "Community" }[e.kind]}</p><button data-saved-open="${e.id}">Apri</button><button data-saved-remove="${e.id}">Rimuovi</button></div></article>`,
+    )
+    .join("");
+  node.querySelectorAll("[data-saved-open]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        const e = savedContents.get(b.dataset.savedOpen);
+        if (e.kind === 1068) openSocial("poll", e.id);
+        else
+          openSocial(
+            e.kind === 30023 ? "article" : "community",
+            nip19.naddrEncode({
+              kind: e.kind,
+              pubkey: e.pubkey,
+              identifier: e.tags.find((t) => t[0] === "d")?.[1] || "",
+            }),
+          );
+      }),
+  );
+  node.querySelectorAll("[data-saved-remove]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        toggleContentSaved(savedContents.get(b.dataset.savedRemove));
+        drawSavedContent();
+      }),
+  );
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && selected === "messages")
+    drawMessages();
+});
+
+function loadExperience() {
+  loadPreferences(pubkey);
+  const owner = pubkey || "guest";
+  blocked = new Set(storedArray("outkast-blocked:" + owner));
+  try {
+    wotEnabled = localStorage.getItem("outkast-wot:" + owner) !== "off";
+    wotMinimum = Math.max(
+      1,
+      Math.min(
+        5,
+        Number(localStorage.getItem("outkast-wot-min:" + owner) || 1),
+      ),
+    );
+    incomingPow = Math.max(
+      0,
+      Math.min(
+        20,
+        Number(localStorage.getItem("outkast-incoming-pow:" + owner) || 0),
+      ),
+    );
+    outgoingPow =
+      typeof Worker === "undefined"
+        ? 0
+        : Math.max(
+            0,
+            Math.min(
+              20,
+              Number(
+                localStorage.getItem("outkast-outgoing-pow:" + owner) || 12,
+              ),
+            ),
+          );
+  } catch {}
+  globalThis.dispatchEvent?.(
+    new CustomEvent("outkast-identity", { detail: { identity: pubkey } }),
+  );
+}
+function applyRelaySelection(values) {
+  const next = relaySelection(values);
+  if (!next.length) return;
+  if (next.join(",") === relays.join(",")) return;
+  relays = next;
+  pool.selectRelays(relays);
+  startGlobalFeed();
+  if (pubkey) {
+    trust.start(
+      pubkey,
+      [...follows].filter((key) => !blocked.has(key)),
+      wotMinimum,
+    );
+    startFollowing();
+  }
+  drawTrustStatus();
+}
+async function loadOwnRelays() {
+  const identity = pubkey;
+  if (!identity) return;
+  const local = storedArray("outkast-relays:" + identity);
+  if (local.length) applyRelaySelection(local);
+  await directory.load([identity]);
+  if (pubkey !== identity) return;
+  const entry = directory.entries.get(identity);
+  if (entry?.event) {
+    const next = relaySelection([...entry.read, ...entry.write]);
+    if (next.length) {
+      applyRelaySelection(next);
+      localStorage.setItem("outkast-relays:" + identity, JSON.stringify(next));
+    }
+  }
+}
+function scheduleFeedRefresh() {
+  clearTimeout(feedRefreshTimer);
+  feedRefreshTimer = setTimeout(() => {
+    if (["global", "trending", "discover"].includes(selected)) { drawNotes(); drawSearchResults(); }
+  }, 180);
+}
+function mountFeedControls() {
+  if (!["global", "following", "wot", "trending"].includes(selected)) return;
+  const panel = document.createElement("section");
+  panel.className = "feed-controls";
+  panel.innerHTML = `<div class="feed-mode-tabs" role="group" aria-label="Ordine del feed">${[
+    ["global", "Per te"],
+    ["following", "Seguiti"],
+    ["wot", "Amici di amici"],
+    ["trending", "Tendenze"],
+  ]
+    .map(
+      ([mode, label]) =>
+        `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`,
+    )
+    .join(
+      "",
+    )}</div><div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Amici di amici sono cronologici. Tendenze considera le ultime 48 ore, esclude duplicati e limita ogni autore a due note. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details>`;
+  content.querySelector(".feed-head")?.after(panel);
+  panel.querySelectorAll("[data-feed-mode]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        selected = b.dataset.feedMode;
+        visibleLimit = 40;
+        setRoute(selected);
+        render();
+      }),
+  );
+  panel.querySelector("#wot-toggle").onclick = () => {
+    wotEnabled = !wotEnabled;
+    localStorage.setItem(
+      "outkast-wot:" + (pubkey || "guest"),
+      wotEnabled ? "on" : "off",
+    );
+    render();
+  };
+  drawTrustStatus();
+  const actions = document.querySelector(".compose-actions");
+  if (actions && !document.querySelector("#cancel-mining")) {
+    const status = document.createElement("span");
+    status.id = "mining-status";
+    status.setAttribute("role", "status");
+    actions.before(status);
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.id = "cancel-mining";
+    cancel.hidden = true;
+    cancel.textContent = "Annulla mining";
+    actions.before(cancel);
+  }
+}
+function drawTrustStatus() {
+  const status = document.querySelector("#trust-status");
+  if (!status) return;
+  if (!pubkey) {
+    status.textContent = "Accedi per costruire la tua rete fidata.";
+    return;
+  }
+  const coverage = trust.coverage;
+  status.textContent = trust.loading
+    ? "Costruzione della rete fidata…"
+    : `${follows.size} seguiti · ${trust.graph.second.size} amici di amici · ${coverage.loaded}/${coverage.total} liste ricevute`;
+}
+function mountExperienceSettings() {
+  const section = document.createElement("section");
+  section.className = "panel experience-settings";
+  section.innerHTML = `<h3>Privacy delle connessioni</h3><div class="settings-form"><p>Le immagini vengono caricate automaticamente. I server esterni vedono il tuo indirizzo IP; puoi disattivare le immagini dei profili qui.</p><label><input id="privacy-avatars" type="checkbox" ${privacyEnabled("avatars") ? "checked" : ""}>Carica automaticamente le immagini dei profili</label><label><input id="privacy-zaps" type="checkbox" ${privacyEnabled("zap-verification") ? "checked" : ""}>Verifica automaticamente gli zap contattando i provider Lightning</label><p>Puoi verificare le ricevute di una singola nota dal menu Altro. Gli zap non verificati non vengono conteggiati.</p></div><h3>La tua esperienza</h3><div class="settings-form">${languageControl()}<label><input id="settings-wot" type="checkbox" ${wotEnabled ? "checked" : ""}>Usa la rete fidata per filtrare Home e Tendenze</label><label>Conferme necessarie dagli amici<select id="settings-wot-min">${[1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${n === wotMinimum ? "selected" : ""}>${n}</option>`).join("")}</select></label><p class="search-help">La rete fidata include te, i tuoi seguiti e le persone seguite dai tuoi amici. Non garantisce l’assenza di spam. Senza contatti, il filtro resta attivo e il feed può essere vuoto.</p><label>Proof of work minimo per autori sconosciuti<select id="settings-incoming-pow">${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === incomingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><label>Proof of work delle tue note<select id="settings-outgoing-pow" ${typeof Worker === "undefined" ? "disabled" : ""}>${[0, 8, 12, 16, 20].map((n) => `<option value="${n}" ${n === outgoingPow ? "selected" : ""}>${n === 0 ? "Disattivato" : n + " bit"}</option>`).join("")}</select></label><p class="search-help">Il mining usa il dispositivo prima della firma, può consumare batteria e può essere annullato conservando la bozza.</p><label><input id="settings-sounds" type="checkbox" ${feedback.enabled ? "checked" : ""}>Suoni per like, zap e pubblicazione</label><label>Volume<input id="settings-volume" type="range" min="0" max="0.5" step="0.01" value="${feedback.volume}"></label></div><h3>Persone bloccate</h3><p class="search-help">Il blocco è locale a questa identità: nasconde contenuti e impedisce i DM in questo client. Il silenziamento nasconde i contenuti pubblici senza bloccare i DM.</p><div id="blocked-people">${[...blocked].map((key) => `<p><span data-user-content>${escape(profileName(key, profiles.get(key)))}</span> <button type="button" data-unblock="${key}">Sblocca</button></p>`).join("") || '<p class="search-help">Nessuna persona bloccata.</p>'}</div>`;
+  content.prepend(section);
+  section.querySelector("#privacy-avatars").onchange = (e) =>
+    setPrivacy("avatars", e.target.checked);
+  section.querySelector("#privacy-zaps").onchange = (e) => {
+    setPrivacy("zap-verification", e.target.checked);
+    if (e.target.checked)
+      for (const event of store.events.values())
+        if (event.kind === 9735) validateZap(event);
+  };
+  const owner = pubkey || "guest";
+  section.querySelector("#settings-wot").onchange = (e) => {
+    wotEnabled = e.target.checked;
+    localStorage.setItem("outkast-wot:" + owner, wotEnabled ? "on" : "off");
+  };
+  section.querySelector("#settings-wot-min").onchange = (e) => {
+    wotMinimum = Number(e.target.value);
+    localStorage.setItem("outkast-wot-min:" + owner, String(wotMinimum));
+    trust.start(
+      pubkey,
+      [...follows].filter((key) => !blocked.has(key)),
+      wotMinimum,
+    );
+  };
+  section.querySelector("#settings-incoming-pow").onchange = (e) => {
+    incomingPow = Number(e.target.value);
+    localStorage.setItem("outkast-incoming-pow:" + owner, String(incomingPow));
+  };
+  section.querySelector("#settings-outgoing-pow").onchange = (e) => {
+    outgoingPow = Number(e.target.value);
+    localStorage.setItem("outkast-outgoing-pow:" + owner, String(outgoingPow));
+  };
+  const sound = () =>
+    feedback.configure(
+      section.querySelector("#settings-sounds").checked,
+      Number(section.querySelector("#settings-volume").value),
+    );
+  section.querySelector("#settings-sounds").onchange = sound;
+  section.querySelector("#settings-volume").oninput = sound;
+  section.querySelectorAll("[data-unblock]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        blocked.delete(b.dataset.unblock);
+        localStorage.setItem(
+          "outkast-blocked:" + owner,
+          JSON.stringify([...blocked]),
+        );
+        renderSettings();
+      }),
+  );
+}
+async function personAction(action, key) {
+  if (key === pubkey && ["block", "mute", "follow"].includes(action))
+    return message("Questo è il tuo profilo.");
+  if (action === "profile") {
+    openProfile(key);
+    return;
+  }
+  if (action === "follow") {
+    await toggleFollow(key);
+    return;
+  }
+  if (action === "mute") {
+    muted.has(key) ? muted.delete(key) : muted.add(key);
+    persistAccountList("muted", muted);
+    drawNotes();
+    if (selected === "profile") renderExplore();
+    return;
+  }
+  if (action === "block") {
+    blocked.has(key) ? blocked.delete(key) : blocked.add(key);
+    localStorage.setItem(
+      "outkast-blocked:" + (pubkey || "guest"),
+      JSON.stringify([...blocked]),
+    );
+    if (chatPeer === key) chatPeer = null;
+    trust.start(
+      pubkey,
+      [...follows].filter((p) => !blocked.has(p)),
+      wotMinimum,
+    );
+    render();
+    return;
+  }
+  if (action === "dm") {
+    if (!pubkey) return message("Connetti la tua identità.");
+    if (blocked.has(key))
+      return message("Sblocca questa persona prima di inviare messaggi.");
+    chatPeer = key;
+    selected = "messages";
+    setRoute(selected);
+    render();
+    document.querySelector("#chat-text")?.focus();
+  }
+}
+function updateProfileCounts() {
+  if (selected !== "profile") return;
+  const view = profileGraph.get(profileKey);
+  const follower = document.querySelector("#follower-count"),
+    following = document.querySelector("#following-count");
+  if (follower)
+    follower.textContent = view.loading ? "…" : view.followers.length + "+";
+  if (following)
+    following.textContent = view.followingKnown
+      ? String(view.following.length)
+      : view.loading
+        ? "…"
+        : "—";
+}
+function showConnections(key, mode) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "zap-dialog";
+  dialog.setAttribute(
+    "aria-label",
+    mode === "followers" ? "Follower" : "Seguiti",
+  );
+  dialog.innerHTML = `<h3>${mode === "followers" ? "Follower" : "Seguiti"}</h3><p class="search-help">Dati ricevuti dai relay selezionati. I follower possono essere parziali.</p><div id="connection-list"></div><button type="button" id="connections-more">Carica altri</button><button type="button" id="connections-close">Chiudi</button>`;
+  document.body.append(dialog);
+  dialog.showModal();
+  let limit = 100,
+    lastMarkup = "";
+  const draw = () => {
+    if (!dialog.isConnected) return;
+    const view = profileGraph.get(key);
+    const ids = view[mode];
+    const markup =
+      ids
+        .slice(0, limit)
+        .map(
+          (id) =>
+            `<button type="button" class="connection-person" data-connection-profile="${id}">${avatar(id, profiles.get(id), { interactive: false })}<span data-user-content>${escape(profileName(id, profiles.get(id)))}</span></button>`,
+        )
+        .join("") ||
+      (view.loading ? "Caricamento…" : "Nessuna persona ricevuta.");
+    dialog.querySelector("#connections-more").disabled =
+      mode === "following"
+        ? !view.loading && limit >= ids.length
+        : view.limit >= 2000 && limit >= ids.length;
+    if (markup === lastMarkup) return;
+    const focused = dialog.querySelector(":focus")?.dataset.connectionProfile;
+    lastMarkup = markup;
+    dialog.querySelector("#connection-list").innerHTML = markup;
+    ids.slice(0, limit).forEach((id) => profileCache.request(id));
+    dialog.querySelectorAll("[data-connection-profile]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          dialog.close();
+          openProfile(b.dataset.connectionProfile);
+        }),
+    );
+    if (focused)
+      dialog
+        .querySelector(`[data-connection-profile="${focused}"]`)
+        ?.focus({ preventScroll: true });
+  };
+  const timer = setInterval(draw, 1000);
+  dialog.onclose = () => {
+    clearInterval(timer);
+    dialog.remove();
+  };
+  dialog.querySelector("#connections-close").onclick = () => dialog.close();
+  dialog.querySelector("#connections-more").onclick = () => {
+    limit += 100;
+    const view = profileGraph.get(key);
+    if (
+      mode === "followers" &&
+      (limit > view.limit || limit > view.followers.length)
+    )
+      profileGraph.watch(key, Math.min((view.limit || 500) * 2, 2000));
+    draw();
+  };
+  draw();
+}
+loadExperience();
+
+initI18n();
