@@ -1,116 +1,129 @@
-# Report del redesign — Project Underground Glass
+# Redesign report — Project Underground Glass
 
-Branch: `feat/underground-glass-redesign` (punto di partenza: branch `baseline-codex-snapshot`). Nessun deploy, nessun merge sul ramo principale, nessuna chiamata a servizi esterni oltre ai relay già configurati dall'utente.
+Developed on branch `feat/underground-glass-redesign` (starting point: branch `baseline-codex-snapshot`). It was merged into `main` on 12 December 2026 (see [section 9](#9-integration-into-main)). No deployment, and no call to external services beyond the relays the user has already configured.
 
-Documenti collegati: [design system](UNDERGROUND_GLASS_DESIGN_SYSTEM.md) · [analisi di Nostrich](NOSTRICH_UX_ANALYSIS.md) · [passaggio di consegne di Codex](CODEX_FUNCTIONAL_HANDOFF.md) · screenshot in `docs/screenshots/before` (32) e `docs/screenshots/after` (52).
+Related documents: [design system](UNDERGROUND_GLASS_DESIGN_SYSTEM.md) · [Nostrich analysis](NOSTRICH_UX_ANALYSIS.md) · [Codex handoff](CODEX_FUNCTIONAL_HANDOFF.md) · screenshots in `docs/screenshots/before` (32) and `docs/screenshots/after` (52).
 
-## 1. Cosa è cambiato
+## 1. What changed
 
-**Identità e sistema** — `src/styles/` riscritto in sei fogli (tokens, base, shell, feed, social, pages): vetro fumé, brace `#FF6338`, cinque livelli di elevazione con equivalente opaco, Geist + Space Grotesk self-hosted, temi scuro/chiaro/OLED/sistema, densità, movimento e trasparenza regolabili. Applicazione del tema prima del primo paint (`public/theme-init.js`).
+**Identity and system** — `src/styles/` rewritten as six stylesheets (tokens, base, shell, feed, social, pages): smoked glass, ember `#FF6338`, five elevation levels each with an opaque equivalent, self-hosted Geist + Space Grotesk, dark/light/OLED/system themes, adjustable density, motion and transparency. The theme is applied before the first paint (`public/theme-init.js`).
 
-**Shell** — rail flottante comprimibile, header sticky traslucido con indicatore animato dei tab, dock mobile, **Orbit** contestuale con dati reali (hashtag, persone attive, partecipanti al thread, relay), Orbit nascondibile.
+**Shell** — a collapsible floating rail, a translucent sticky header with an animated tab indicator, a mobile dock, a contextual **Orbit** with real data (hashtags, active people, thread participants, relays), and Orbit can be hidden.
 
-**Feed e note** — feed editoriale aperto, composer a pillola, note con avatar, badge NIP-05 personalizzabile, gallerie e **lightbox**, citazioni, contenuti sensibili sfocati e inerti, thread con guida visiva.
+**Feed and notes** — an open editorial feed, a pill composer, notes with avatars, a customisable NIP-05 badge, galleries and a **lightbox**, quotes, blurred and inert sensitive content, and threads with a visual guide.
 
-**Pagine** — notifiche stabili (chip di filtro, icone per tipo, riga intera cliccabile), messaggi stile Nostrich (avatar + ultimo messaggio), articoli con Seguiti/Rete di fiducia/Globale (iniziale Seguiti), community "da subreddit", profilo con tutti i campi, ricerca avanzata con pannello restilizzato, relay con stato di connessione, impostazioni in sette schede.
+**Pages** — stable notifications (filter chips, per-type icons, whole row clickable), Nostrich-style messages (avatar + last message), articles with Following/Web of trust/Global (Following first), "subreddit-style" communities, a profile with every field, advanced search with a restyled panel, relays with connection status, and settings in seven tabs.
 
-**Ricerca globale** — palette `Ctrl/Cmd+K` con risultati locali, recenti e nessuna rete durante la digitazione.
+**Global search** — a `Ctrl/Cmd+K` palette with local results and recents, and no network request while typing.
 
-## 2. I 13 punti funzionali
+## 2. The 13 functional points
 
-| # | Richiesta | Stato | Come è verificato |
+| # | Request | Status | How it is verified |
 | --- | --- | --- | --- |
-| 1 | Le notifiche non "ballano" in apertura | Fatto | e2e: righe ferme mentre arriva una nuova notifica (pillola ad altezza zero) |
-| 2 | Mai npub in vista, nemmeno nel login | Fatto, incluso il dialogo zap (mostrava la chiave: corretto) | e2e su feed, notifiche, profilo, inbox, login e zap; `stress-check` a sei larghezze |
-| 3 | Via "Apri profilo" dall'hover dell'avatar | Fatto | e2e |
-| 4 | Foto profilo in feed e profili | Fatto (predefinito attivo; Privacy → interruttore) | e2e |
-| 5 | Media Blossom automatici; sensibili sfocati | Fatto, con interruttore "Carica le immagini delle note" | e2e + unit (spento → link) |
-| 6 | Inbox da Messaggi con avatar e anteprima (NIP-17) | Fatto | e2e |
-| 7 | Ricerca avanzata stile Twitter | Motore di Codex (unit test suoi), pannello restilizzato da me | unit; non c'è un e2e dedicato a ogni operatore |
-| 8 | Articoli Seguiti / WoT / Globale | Fatto | e2e |
-| 9 | Via il pulsante Sondaggi, sondaggi nel feed | Fatto | e2e |
-| 10 | Community come subreddit | Fatto | e2e + screenshot |
-| 11 | Profilo completo | Fatto, anche con campi ostili | e2e + `stress-check` |
-| 12 | Impostazioni con tutte le voci di Nostrich | Fatto per le voci applicabili (vedi [analisi](NOSTRICH_UX_ANALYSIS.md)) | e2e: il test CSP visita ogni scheda; ricarica e persistenza testate per il badge |
-| 13 | Badge NIP-05 personalizzabile | Fatto, persiste dopo il ricaricamento | e2e |
+| 1 | Notifications do not "dance" on open | Done | e2e: rows stay still while a new notification arrives (zero-height pill) |
+| 2 | No npub ever in view, not even at login | Done, including the zap dialog (it showed the key: fixed) | e2e on feed, notifications, profile, inbox, login and zap; `stress-check` at six widths |
+| 3 | Remove "Open profile" from the avatar hover | Done | e2e |
+| 4 | Profile pictures in feeds and profiles | Done (on by default; Privacy → switch) | e2e |
+| 5 | Automatic Blossom media; sensitive blurred | Done, with a "Load note images" switch | e2e + unit (off → links) |
+| 6 | Inbox from Messages with avatar and preview (NIP-17) | Done | e2e |
+| 7 | Twitter-style advanced search | Codex's engine (its own unit tests), panel restyled by the redesign | unit; there is no e2e dedicated to every operator |
+| 8 | Articles Following / WoT / Global | Done | e2e |
+| 9 | Remove the Polls button, polls in the feed | Done | e2e |
+| 10 | Communities like a subreddit | Done | e2e + screenshot |
+| 11 | Complete profile | Done, also with hostile fields | e2e + `stress-check` |
+| 12 | Settings with every Nostrich item | Done for the applicable items (see the [analysis](NOSTRICH_UX_ANALYSIS.md)) | e2e: the CSP test visits every tab; reload and persistence tested for the badge |
+| 13 | Customisable NIP-05 badge | Done, persists after reload | e2e |
 
-Punti di integrazione lasciati da Codex e ora collegati: `includeNotification()` nella policy notifiche; `messagesPage.reset()` al cambio di identità; importo e preset di `zapDefaults()` nel dialogo zap; `preferredMediaServer()` nel composer; visibilità dei segnalibri (locale/privata/pubblica) tramite `bookmark-manager`.
+Integration points left by Codex and now wired: `includeNotification()` in the notification policy; `messagesPage.reset()` when the identity changes; the amount and presets of `zapDefaults()` in the zap dialog; `preferredMediaServer()` in the composer; bookmark visibility (local/private/public) through `bookmark-manager`.
 
-## 3. Accessibilità
+## 3. Accessibility
 
-- Axe (`wcag2a/aa`, `wcag21aa`) nei test e2e: zero violazioni. Ne ha trovata una vera (`button-name` sul pulsante del signer remoto in mobile), corretta con `aria-label`.
-- Focus visibile, tastiera completa, ruoli corretti su palette, filtri e gruppi segmentati; dialoghi che restituiscono il focus.
-- Layout senza scorrimento orizzontale da 320 a 2560 px (`stress-check`, e2e su 320/390/768/1024/1200). Un test ha anche intercettato una regressione dell'ultimo momento: la nuova lista relay sforava di 23 px a 320 px; corretta.
-- **Non** è stato fatto un test con uno screen reader reale: la conformità WCAG 2.2 AA è verificata in automatico e a vista, non certificata.
+- Axe (`wcag2a/aa`, `wcag21aa`) in the e2e tests: zero violations. It found one real issue (`button-name` on the remote signer button on mobile), fixed with an `aria-label`.
+- Visible focus, full keyboard use, correct roles on the palette, filters and segmented groups; dialogs return focus.
+- No horizontal scrolling from 320 to 2560 px (`stress-check`, e2e at 320/390/768/1024/1200). A test also caught a last-minute regression: the new relay list overflowed by 23 px at 320 px; fixed.
+- A test with a real screen reader was **not** done: WCAG 2.2 AA conformance is verified automatically and by eye, not certified.
 
-## 4. Prestazioni (misure reali, non stime)
+## 4. Performance (measured, not estimated)
 
-Benchmark `e2e/performance.spec.js`: 160 note consegnate in raffica, CPU rallentata 4×, Chromium. Tre esecuzioni per lato.
+`e2e/performance.spec.js` benchmark: 160 notes delivered in a burst, CPU throttled 4×, Chromium. Three runs per side.
 
-| | Prima (baseline Codex) | Dopo |
+| | Before (Codex baseline) | After |
 | --- | --- | --- |
-| Mutazioni DOM nel feed | 352 · 360 · 356 | **282 · 278 · 286** (≈ −20 %) |
-| Tempo bloccante (ms) | 83 · 56 · 53 | 87 · 108 · 142 |
-| Task più lungo (ms) | 72 · 64 · 66 | 74 · 75 · 88 |
-| Frame più lungo (ms) | 250 · 267 · 250 | 267 · 283 · 300 |
+| DOM mutations in the feed | 352 · 360 · 356 | **282 · 278 · 286** (≈ −20 %) |
+| Blocking time (ms) | 83 · 56 · 53 | 87 · 108 · 142 |
+| Longest task (ms) | 72 · 64 · 66 | 74 · 75 · 88 |
+| Longest frame (ms) | 250 · 267 · 250 | 267 · 283 · 300 |
 
-Lettura onesta: il feed aggiorna meno DOM, ma i task lunghi sono **leggermente peggiori** (+ circa 10–30 ms sul più lungo, più tempo bloccante), coerente con una pagina più ricca di stili e markup per nota. Le soglie del test (< 1600 mutazioni, < 1000 ms) sono rispettate con ampio margine. Non è stata fatta una misura di Lighthouse/CLS/INP su dispositivo reale.
+An honest reading: the feed updates less DOM, but the long tasks are **slightly worse** (about 10–30 ms on the longest, and more blocking time), consistent with a page that has richer styles and markup per note. The test thresholds (< 1600 mutations, < 1000 ms) are met with a wide margin. No Lighthouse/CLS/INP measurement was taken on a real device.
 
-Dimensioni della build (non compresse / gzip):
+Build size (uncompressed / gzip):
 
-| | Prima | Dopo |
+| | Before | After |
 | --- | --- | --- |
 | CSS | 35 KiB / 8 KiB | 83 KiB / 16 KiB |
-| JavaScript principale | 546 KiB / 192 KiB | 622 KiB / 216 KiB |
-| Font | 572 KiB (Ubuntu Sans) | 132 KiB (Geist + Space Grotesk, a sottoinsiemi) |
+| Main JavaScript | 546 KiB / 192 KiB | 622 KiB / 216 KiB |
+| Fonts | 572 KiB (Ubuntu Sans) | 132 KiB (Geist + Space Grotesk, subsetted) |
 
-Il crescere di CSS e JS è reale (palette, lightbox, Orbit, impostazioni, nuovi temi). Il risparmio sui font compensa in parte, ed è maggiore per chi usa solo latino perché il browser scarica solo i sottoinsiemi necessari.
+The growth in CSS and JS is real (palette, lightbox, Orbit, settings, new themes). The saving on fonts offsets part of it, and is larger for people who only use Latin because the browser downloads only the subsets it needs.
 
-Correzione prestazionale trovata durante i test: le animazioni dei menu erano dichiarate su `<details>` chiusi, che non vengono renderizzati, e creavano un'animazione pendente per ogni nota (e facevano bloccare i test). Ora sono limitate a `details[open]`.
+(These sizes were measured on the redesign branch alone. After it was merged with the lazy-loading work from `main`, the initial JavaScript is 466 kB / 158 kB gzip, because the social pages and the remote signer are split out of the entry chunk; see [PERFORMANCE-SECURITY.md](../PERFORMANCE-SECURITY.md).)
 
-## 5. Sicurezza: cosa è stato cercato e cosa è emerso
+A performance fix found during testing: menu animations were declared on closed `<details>`, which are not rendered, and created one pending animation per note (and made the tests hang). They are now limited to `details[open]`.
 
-Ricerca fatta da più prospettive: contenuti ostili nel feed e nei profili, spoofing visivo, fughe di rete, CSP, privilegi del DOM, stato condiviso tra identità, flussi di denaro.
+## 5. Security: what was looked for and what turned up
 
-**Problemi trovati e corretti**
+The search was done from several angles: hostile content in the feed and in profiles, visual spoofing, network leaks, CSP, DOM privileges, state shared between identities, money flows.
 
-1. *Spoofing di nomi con caratteri bidi, a larghezza zero e di riempimento* → `cleanName()` li rimuove (conserva U+200D per le emoji composte); fallback "Utente Nostr". Unit test.
-2. *La palette risolveva il NIP-05 a ogni tasto*, rivelando a terzi domini digitati a metà → rimosso: nessuna richiesta durante la digitazione; test che lo verifica.
-3. *Lightbox con URL non validati* → filtra tutto ciò che non è un URL di rete pubblico (`publicNetworkUrl`).
-4. *Dialogo zap con chiave in chiaro* → ora il nome del destinatario.
-5. *Blocchi sensibili molto alti* → limitati in altezza (`max-height: min(60vh, 360px)`), per impedire che un contenuto ostile monopolizzi la pagina.
-6. *Flash del tema e script inline* → script classico esterno same-origin, compatibile con la CSP.
-7. *Anteprime di notifica con chiavi o markup* → solo testo semplice (`plainPreview`).
-8. *Segnalibri privati* → il nuovo default di visibilità passa dal `bookmark-manager`: la modalità privata cifra con NIP-44 e non pubblica in chiaro; l'e2e controlla che l'evento non contenga l'id nei tag.
+**Problems found and fixed**
 
-**Verificato senza trovare difetti**: nessun `innerHTML` con contenuto utente non sanificato nei nuovi componenti (e2e con persona ostile `mallory`); zero violazioni CSP su ogni pagina e scheda; nessuna richiesta verso `localhost`/IP privati dai contenuti; nessuna analitica, CDN o font esterni; nessun portafoglio custodial.
+1. *Name spoofing with bidi, zero-width and filler characters* → `cleanName()` removes them (keeping U+200D for composite emoji); fallback "Nostr user". Unit test.
+2. *The palette resolved NIP-05 on every keystroke*, revealing half-typed domains to third parties → removed: no request while typing; a test checks it.
+3. *Lightbox with unvalidated URLs* → it filters out everything that is not a public network URL (`publicNetworkUrl`).
+4. *Zap dialog showing the key in clear* → it now shows the recipient's name.
+5. *Very tall sensitive blocks* → height-limited (`max-height: min(60vh, 360px)`), so hostile content cannot monopolise the page.
+6. *Theme flash and inline script* → an external same-origin classic script, compatible with the CSP.
+7. *Notification previews with keys or markup* → plain text only (`plainPreview`).
+8. *Private bookmarks* → the new default visibility goes through `bookmark-manager`: private mode encrypts with NIP-44 and does not publish in clear; the e2e checks that the event does not contain the id in its tags.
 
-**Limiti residui (da conoscere)**
+**Verified without finding defects**: no `innerHTML` with unsanitised user content in the new components (e2e with the hostile persona `mallory`); zero CSP violations on every page and tab; no request towards `localhost`/private IPs from content; no analytics, CDN or external fonts; no custodial wallet.
 
-- Avatar e media usano `<img>` nativo (scelta di Codex per funzionare anche senza CORS): il browser può seguire i redirect e non limita i byte, e il server dell'immagine vede l'IP del lettore. Mitigazione: interruttori in Impostazioni → Privacy per avatar e immagini delle note.
-- `frame-ancestors` non si può impostare con una CSP in `<meta>`: serve l'intestazione HTTP al deploy.
-- Un nome che contiene letteralmente "✓ Verified" può somigliare al badge SVG; il badge reale compare solo dopo la verifica NIP-05.
-- Le chiavi non sono mostrate, ma il pulsante "copia identità" mette la chiave negli appunti di sistema, come richiesto.
+**Residual limits (worth knowing)**
 
-## 6. Test e regressioni
+- Avatars and media use native `<img>` (a Codex choice so they also work without CORS): the browser can follow redirects and does not limit bytes, and the image server sees the reader's IP. Mitigation: Settings → Privacy switches for avatars and note images.
+- `frame-ancestors` cannot be set with a CSP in `<meta>`: the HTTP header is needed at deployment.
+- A name that literally contains "✓ Verified" can resemble the SVG badge; the real badge appears only after NIP-05 verification.
+- Keys are not shown, but the "copy identity" button puts the key on the system clipboard, as requested.
 
-- Unit (`npm test`, build inclusa): **72/72**, compreso il test di parità dei cataloghi per 27 lingue e quelli nuovi di `tests/redesign.test.js`.
-- E2E Playwright: **29/29** in Chromium. `e2e/redesign.spec.js` copre: nessuna chiave in vista, contenuti ostili inerti, notifiche stabili, palette, lightbox, sensibili/media, badge, inbox, sondaggi e community, articoli, hover card, tema pre-paint, zero violazioni CSP, dialogo zap, visibilità segnalibri.
-- `scripts/stress-check.mjs`: contenuti ostili e lunghi a 320/390/768/1024/1440/2560 px — "no problems".
-- `scripts/visual-capture.mjs`: 52 screenshot (desktop, laptop, tablet, mobile, chiaro, OLED, ospite, palette, lightbox, ogni pagina e scheda).
+## 6. Tests and regressions
 
-## 7. Lavoro di Codex e lavoro mio
+At the time of the report:
 
-- **Codex** (prima dell'interruzione): servizi (preferenze, schema impostazioni, policy notifiche, bookmark-manager, messaggistica NIP-17, ricerca avanzata), contenuti (markdown, media, sensibili), avatar remoti, hover card, badge NIP-05, poll card, e il primo giro di integrazione in `main.js`.
-- **Io**: tutta la presentazione, il design system, Orbit, palette, lightbox, notifiche, impostazioni, community, relay, i test e2e, gli strumenti di cattura e di stress, la sicurezza descritta sopra, il collegamento dei punti di integrazione e l'interruttore media.
+- Unit (`npm test`, build included): **72/72**, including the 27-language catalog parity test and the new ones in `tests/redesign.test.js`.
+- Playwright e2e: **29/29** in Chromium. `e2e/redesign.spec.js` covers: no key in view, inert hostile content, stable notifications, palette, lightbox, sensitive/media, badge, inbox, polls and communities, articles, hover card, pre-paint theme, zero CSP violations, zap dialog, bookmark visibility.
+- `scripts/stress-check.mjs`: hostile and long content at 320/390/768/1024/1440/2560 px — "no problems".
+- `scripts/visual-capture.mjs`: 52 screenshots (desktop, laptop, tablet, mobile, light, OLED, guest, palette, lightbox, every page and tab).
 
-## 8. Limiti noti e lavoro rimasto
+Later work (persistent sign-in, scheduling, Orbit cards, local relays, the performance merge) added more tests; the current counts are in [TESTING.md](../TESTING.md).
 
-- **Traduzioni**: le stringhe nuove sono in italiano e inglese; le altre 25 lingue mostrano l'inglese finché non si rilancia `translate-catalogs.py` (richiede `ctranslate2` e `torch`, non installati qui). Il test di parità passa.
-- **Font**: greco, CJK, arabo, ebraico, devanagari ecc. usano il font di sistema.
-- Il test su screen reader reale e la misura su dispositivi fisici non sono stati eseguiti.
-- La guida visiva del thread è accettabile ma migliorabile; "Voci attive" nell'Orbit resta vuoto quando tutte le persone attive sono già seguite o i loro profili non sono ancora noti.
+## 7. Codex's work and Claude Code's work
 
-## 9. Come portare il lavoro nell'app in produzione
+- **Codex** (before it was interrupted): the services (preferences, settings schema, notification policy, bookmark-manager, NIP-17 messaging, advanced search), the content layer (markdown, media, sensitive), remote avatars, the hover card, the NIP-05 badge, the poll card, and the first round of integration in `main.js`.
+- **Claude Code**: all of the presentation, the design system, Orbit, palette, lightbox, notifications, settings, communities, relays, the e2e tests, the capture and stress tools, the security work described above, the wiring of the integration points and the media switch.
 
-La cartella `outkast.app` non è un repository git: il lavoro è in `outkast.app-glass`. Il diff completo è `git diff baseline-codex-snapshot..feat/underground-glass-redesign`. Prima di copiare qualcosa sopra la cartella viva: fare un backup, poi riportare i file e rieseguire `npm ci && npm test && npx playwright test`. Nulla è stato pubblicato né unito al ramo principale.
+## 8. Known limits and remaining work
+
+- **Translations**: the new strings exist in Italian and English; the other 25 languages show English until `translate-catalogs.py` is rerun (it needs `ctranslate2` and `torch`, which are not installed here). The parity test passes.
+- **Fonts**: Greek, CJK, Arabic, Hebrew, Devanagari and others use the system font.
+- A test with a real screen reader and measurements on physical devices were not done.
+- The thread's visual guide is acceptable but could be better; "Active voices" in Orbit stays empty when every active person is already followed or their profiles are not yet known.
+- `e2e/redesign.spec.js` › "inbox" is intermittent (it waits for gift wraps to be decrypted and sometimes sees only one conversation within its 10 second window); this was observed on the redesign branch before the merge as well.
+
+## 9. Integration into `main`
+
+The redesign was developed in a sibling folder (`outkast.app-glass`) so that Codex's in-flight edits to `outkast.app` were not overwritten. On 12 December 2026 it was merged into this repository as a two-parent merge commit, computed three-way against the snapshot it branched from, so the redesign history is preserved. The conflicts with the performance work that landed on `main` meanwhile were resolved as follows:
+
+- **Fonts**: Geist + Space Grotesk replace Ubuntu Sans; the Ubuntu Sans Latin subsets added by the performance work were removed, and the performance budget now measures `geist-latin.woff2`.
+- **Imports**: the `nostr-tools` subpath imports from the performance work were kept and also applied to code the redesign added (palette, plain preview, composer, drafts, remote signer).
+- **Remote signer**: it stays lazy-loaded, and the redesign's persistent session restore goes through the same loader (`ensureRemoteSession()` in `src/app/main.js`).
+- **Tests**: avatars load by default, so the test helper only stores an explicit opt-out; the performance specs navigate with `goTo()` because Articles now lives in the rail's "More" menu.
+- **Budget**: the initial JavaScript budget was raised to 480 kB / 165 kB gzip to account for the redesign's features.

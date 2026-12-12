@@ -1,85 +1,88 @@
-# Direzione tecnica di OUTKAST web
+# OUTKAST web technical direction
 
-## Riferimento Jumble
+## Jumble reference
 
-Lettura del repository https://github.com/CodyTseng/jumble: rotte primarie in `src/routes/primary.tsx`, servizi in `src/services/`, utility in `src/lib/` e componenti in `src/components/`.
+Reading of the repository https://github.com/CodyTseng/jumble: primary routes in `src/routes/primary.tsx`, services in `src/services/`, utilities in `src/lib/` and components in `src/components/`.
 
-Adottiamo i principi di esplorazione dei relay e separazione della logica di protocollo dalle viste. La bozza resta JavaScript/Vite; una migrazione a React/TypeScript va valutata come intervento dedicato. Non importiamo automaticamente il catalogo di dipendenze, i servizi remoti preconfigurati o le integrazioni Android/Electron di Jumble.
+We adopt its principles of relay exploration and of separating protocol logic from views. The draft stays JavaScript/Vite; a migration to React/TypeScript should be evaluated as a dedicated piece of work. We do not automatically import Jumble's dependency catalogue, its preconfigured remote services or its Android/Electron integrations.
 
-## Struttura corrente
+## Current structure
 
-- `src/app/main.js`: bootstrap e viste principali; coordina signer, directory relay e pubblicazione.
-- `src/app/social-pages.js`: sezioni e flussi di articoli, sondaggi e community, con sottoscrizioni chiuse quando cambia pagina.
-- `src/services/social-content.js`: costruzione e validazione degli eventi, versioni degli articoli, conteggi dei voti e controllo dei moderatori.
-- `src/services/remote-signer.js`: trasporto NIP-46 su un pool distinto, pairing verificato dalla libreria nostr-tools, scadenza e cancellazione della sessione.
-- `src/services/signer.js`: adattatore comune per firma e cifratura; confronto fra hash richiesto e firmato, tipi consentiti e controllo della generazione della sessione.
-- `src/app/login-dialog.js`: collegamento remoto esplicito, senza navigazione automatica agli URL di autorizzazione.
-- `src/services/private-lists.js` e `src/app/list-dialog.js`: lettura legacy NIP-04, nuove modifiche NIP-44, gestione separata dei contenuti pubblici e privati e controllo delle versioni.
-- `src/lib/safe-url.js` e `src/lib/markdown.js`: URL validati con parser, Markdown senza HTML o immagini automatiche, sanitizzazione DOMPurify.
-- `src/services/messaging.js`: inbox, cifratura tramite estensione, validazione dei messaggi e ciclo di vita della sessione.
-- `src/app/composer.js`: composer condiviso, ripristino delle bozze e upload senza dipendere dal ciclo di rendering delle pagine.
-- `src/services/drafts.js`: serializzazione delle bozze per identità e costruzione dei tag delle note.
-- `src/services/blossom.js`: hash del file, autorizzazione limitata e upload pubblico.
-- `src/services/relay-directory.js`: discovery NIP-65 e selezione delle destinazioni; numero di relay limitato per evitare connessioni eccessive.
-- `src/services/zaps.js` e `invoices.js`: fatture zap e verifiche su importo, scadenza e hash.
-- `src/services/event-store.js`: cache comune degli eventi, versioni sostituibili, tombstone NIP-09 legate all’autore e recupero delle cancellazioni di eventi conosciuti.
-- `src/services/note-stats.js`: aggregazione delle interazioni ricevute e stato personale, rispettando le cancellazioni.
-- `src/services/thread.js`: caricamento di antenati, radice e risposte, con rilevamento dei riferimenti mancanti e protezione dai cicli.
-- `src/services/pager.js`: cursori indipendenti per relay, confini inclusivi, deduplicazione e ripetizione degli errori di lettura.
-- `src/services/notification-state.js`: stato letto/non letto separato per identità.
-- `src/services/profile-discovery.js`: lookup NIP-05, verifica della corrispondenza con la chiave e ricerca dei metadati.
-- `src/services/publisher.js`: esiti per singolo relay e ripetizione dello stesso evento solo sulle destinazioni mancanti.
-- `src/services/relay-access.js`: approvazione NIP-42 per identità e relay; nessuna autorizzazione automatica dei relay sconosciuti.
-- `src/services/zap-receipts.js`: verifica dei ricevuti, esclusione dei dati non verificabili e deduplicazione per payment hash.
-- `scripts/build.mjs` e `public/sw.js`: build Vite e cache offline dei soli file statici, con revisione derivata dalla build.
-- `src/services/nwc.js`: connessione separata dal signer dell'identità, negoziazione della cifratura e richieste al wallet.
-- `src/lib/content.js`: rendering sicuro di testo e link.
-- `src/lib/lists.js`: fusione delle liste senza perdere tag sconosciuti o contenuti privati.
-- `src/lib/routes.js`: URL interni, validazione delle rotte.
-- `tests/`: protocollo, protezione da impersonazione, cambio sessione e flussi DOM con relay simulati.
+- `src/app/main.js`: bootstrap and main views; coordinates the signer, the relay directory and publishing. `startSession()` is the single path for every way of signing in (extension, remote signer, automatic restore).
+- `src/app/social-pages.js`: sections and flows for articles, polls and communities, with subscriptions closed when the page changes. It is loaded on demand through `src/app/lazy-social-pages.js`, which drops a download that finishes after the person has navigated away.
+- `src/services/social-content.js`: event construction and validation, article versions, vote counts and moderator checks.
+- `src/services/remote-signer.js`: NIP-46 transport on a separate pool, pairing verified by the nostr-tools library, expiry and session cancellation. Loaded on demand together with `src/app/login-dialog.js`.
+- `src/services/session-store.js`: what is remembered between page loads so a reload does not sign the person out (see SECURITY.md); validated on read, discarded when malformed.
+- `src/services/signer.js`: common adapter for signing and encryption; comparison of the requested and signed hash, allowed kinds and a session generation check.
+- `src/app/login-dialog.js`: explicit remote connection, with no automatic navigation to authorisation URLs.
+- `src/services/private-lists.js` and `src/app/list-dialog.js`: legacy NIP-04 reading, new NIP-44 edits, separate handling of public and private content and version checks.
+- `src/lib/safe-url.js` and `src/lib/markdown.js`: parser-validated URLs, Markdown without HTML, DOMPurify sanitisation.
+- `src/services/messaging.js`: inbox, extension-based encryption, message validation and session lifecycle.
+- `src/app/composer.js`: shared composer (media, GIF, emoji, poll and scheduling tools), draft restore and uploads, independent of the page render cycle.
+- `src/services/drafts.js`: per-identity draft serialisation and construction of note tags.
+- `src/services/scheduled-notes.js`: the local queue of unsigned scheduled notes; signing happens only at send time.
+- `src/services/blossom.js`: file hashing, scoped authorisation and public upload, with default and fallback servers.
+- `src/services/relay-directory.js`: NIP-65 discovery and destination selection; the number of relays is capped to avoid excessive connections.
+- `src/services/zaps.js` and `invoices.js`: zap invoices and checks on amount, expiry and hash.
+- `src/services/event-store.js`: shared event cache, replaceable versions, author-bound NIP-09 tombstones and recovery of deletions for known events.
+- `src/services/note-stats.js`: aggregation of received interactions and personal state, respecting deletions.
+- `src/services/thread.js`: loading of ancestors, root and replies, with detection of missing references and cycle protection.
+- `src/services/pager.js`: independent per-relay cursors, inclusive boundaries, deduplication and retry of read errors.
+- `src/services/notification-state.js`: read/unread state separated per identity.
+- `src/services/profile-discovery.js`: NIP-05 lookup, verification that the key matches, and metadata search.
+- `src/services/publisher.js`: per-relay outcomes and retry of the same event only on the missing destinations.
+- `src/services/relay-access.js`: NIP-42 approval per identity and relay; unknown relays are never authorised automatically.
+- `src/services/zap-receipts.js`: receipt verification, exclusion of unverifiable data and deduplication by payment hash.
+- `src/services/social-graph.js`, `orbit-insights.js`, `orbit-pulse.js`: the web of trust (three levels) and the read-only data behind the Orbit cards.
+- `scripts/build.mjs` and `public/sw.js`: Vite build and offline cache of static files only, with a revision derived from the build.
+- `src/services/nwc.js`: connection separate from the identity signer, encryption negotiation and wallet requests.
+- `src/lib/content.js`: safe rendering of text, links, media galleries and quote cards.
+- `src/lib/lists.js`: list merging without losing unknown tags or private content.
+- `src/lib/routes.js`: internal URLs, route validation.
+- `tests/`: protocol, impersonation protection, session switching and DOM flows with simulated relays.
 
-Il server distribuisce file statici. Le chiavi delle identità restano nell’estensione o nel signer remoto. La chiave locale temporanea NIP-46 è destinata solo al trasporto ed è cancellata al logout; non sono supportati import o login con nsec. Il token NWC e i messaggi decifrati non vengono scritti in localStorage. Segnalibri e silenziati pubblici/locali sono separati per identità. Le parti private decifrate non vengono scritte in localStorage. Le bozze dei contenuti destinati alla pubblicazione e i relay locali sono memorizzati nel browser.
+The server distributes static files. Identity keys stay in the extension or the remote signer. The throwaway local NIP-46 key is for transport only: it is kept in the browser so a reload can reconnect, and it is deleted on logout; nsec import and nsec sign-in are not supported. The NWC token and decrypted messages are never written to localStorage. Public/local bookmarks and mutes are separated per identity. Decrypted private parts are never written to localStorage. Drafts and scheduled notes (content meant for publication) and local relays are stored in the browser.
 
-## Prossime separazioni
+## Next separations
 
-1. Estendere la cache pubblica in memoria con IndexedDB, senza riversarvi dati privati.
-2. Ridurre ulteriormente le sottoscrizioni sovrapposte e rendere configurabili i limiti delle connessioni.
-3. Ottimizzare il rendering del feed conservando scroll e riproduzione dei media durante gli aggiornamenti.
-4. Pagine indipendenti e componenti condivisi per note, composer e profili.
-5. Verifiche di interoperabilità secondo TESTING.md prima del rilascio.
+1. Extend the in-memory public cache with IndexedDB, without pouring private data into it.
+2. Reduce overlapping subscriptions further and make connection limits configurable.
+3. Optimise feed rendering while preserving scroll and media playback during updates.
+4. Independent pages and shared components for notes, composer and profiles.
+5. Interoperability checks per TESTING.md before release.
 
-## Copertura funzionale da Jumble
+## Functional coverage from Jumble
 
-La base copre note brevi, seguiti, ricerca, profili, notifiche, chat individuali, segnalibri e relay. Il composer supporta ora allegati e citazioni e il flusso Lightning prepara zap per un destinatario. Articoli, sondaggi, community e liste cifrate hanno ora flussi funzionali dedicati e test. Sono ora integrati storici paginati, annullamento delle interazioni, ricevute zap validate e autorizzazioni selettive dei relay. Restano le prove di interoperabilità con browser, signer e relay reali. Le live sono deliberatamente escluse. Il confronto con Jumble è una guida alla copertura, non una dichiarazione di parità.
+The foundation covers short notes, following, search, profiles, notifications, one-to-one chats, bookmarks and relays. The composer now supports attachments and quotes, and the Lightning flow prepares zaps for a single recipient. Articles, polls, communities and encrypted lists now have dedicated functional flows and tests. Paginated history, undoing interactions, validated zap receipts and selective relay authorisations are integrated. Interoperability tests with real browsers, signers and relays remain. Live streams are deliberately excluded. The comparison with Jumble is a coverage guide, not a claim of parity.
 
-Le integrazioni esterne devono avere codice verificabile e configurazione esplicita. Traduzioni eventualmente tramite LibreTranslate autogestibile; nessuna dipendenza da Google Translate, Firebase, Google Fonts o Play Services.
+External integrations must have verifiable code and explicit configuration. Translation, if any, goes through a self-hosted LibreTranslate; there is no dependency on Google Translate, Firebase, Google Fonts or Play Services.
 
-## Interfaccia web
+## Web interface
 
-`src/ui/shell.js` definisce destinazioni, shell responsive e azioni delle note. `src/ui/icons.js` importa solo le icone Lucide utilizzate; le etichette dinamiche restano testo DOM. `src/ui/interface.js` gestisce Orbit nativo, tema locale, nomi accessibili dei campi, pulsanti e animazioni JavaScript; non richiede firme o chiamate di rete. Il modulo applica gli stessi controlli anche alle pagine e ai dialoghi creati in modo asincrono.
+`src/ui/shell.js` defines destinations, the responsive shell and note actions. `src/ui/icons.js` imports only the Lucide icons that are used and caches the generated markup; dynamic labels stay DOM text. `src/ui/interface.js` handles the native Orbit, the local theme, accessible names for fields and buttons, and JavaScript animations; it needs no signatures or network calls. The module applies the same checks to pages and dialogs created asynchronously.
 
-`src/ui/feed.js` riconcilia le note per ID e markup generato. Conserva gli elementi DOM invariati quando arrivano nuovi eventi; le note modificate, eliminate o escluse dai filtri vengono aggiornate o rimosse. Il renderer del contenuto e la policy URL restano la barriera per i contenuti non attendibili.
+`src/ui/feed.js` reconciles notes by ID and generated markup. It keeps unchanged DOM elements when new events arrive; notes that were edited, deleted or excluded by filters are updated or removed. The content renderer and the URL policy remain the barrier for untrusted content.
 
-I fogli di stile stanno in `src/styles/` (tokens, base, shell, feed, social, pages): i token semantici sono in `tokens.css`; il dock mobile compare sotto 850 px e la colonna Orbit da 1200 px. I font (Geist, Space Grotesk) sono locali e inclusi nella shell offline. Il tema non conserva dati dell’identità. Le animazioni usano la Web Animations API, senza script inline e senza deroghe alla CSP.
+The stylesheets live in `src/styles/` (tokens, base, shell, feed, social, pages), assembled by the root `style.css`: semantic tokens are in `tokens.css`; the mobile dock appears below 900 px and the Orbit column from 1200 px. The fonts (Geist, Space Grotesk) are local and included in the offline shell. The theme does not keep identity data. Animations use the Web Animations API, with no inline scripts and no CSP exceptions.
 
-## Profili, fiducia e policy relay
+## Profiles, trust and relay policy
 
-- `profiles.js` raccoglie le richieste kind 0, accetta subito il primo evento verificato e conserva una cache pubblica fino a 800 profili in memoria e 200 persistiti (massimo 2 Mi caratteri), con freschezza di cinque minuti basata sul recupero, non sulla data del profilo.
-- `social-graph.js` usa liste kind 3 correnti, firme verificate e conferme di autori distinti. I contatori follower sono minimi osservati e verificano l’ultima lista dei candidati; le vecchie sottoscrizioni vengono chiuse al cambio profilo/identità.
-- `feed-policy.js` separa ordinamento, fiducia e PoW. Il ranking non dipende da server di raccomandazioni e ignora eventi futuri. Le reazioni eliminate non partecipano perché il ranking legge la vista corrente dello store.
-- `relay-policy.js` è il limite comune per letture, storico e pubblicazioni. Chiude e ricrea le sottoscrizioni quando cambia selezione, e rifiuta pubblicazioni dirette a un relay estraneo. La directory mantiene il supporto NIP-65 interoperabile, ma l’app usa `configuredOnly`, senza espansione per contatto. NWC riceve il pool esplicito separato dalla policy pubblica.
-- `pow-worker.js`, `mining.js` e `mining-validation.js` isolano il lavoro CPU e verificano che nonce e difficoltà siano l’unica modifica al template prima della firma. Il worker è un asset locale incluso nella shell offline.
-- `event-verification.js` ricalcola l’hash canonico e non eredita la memoizzazione di firme da un oggetto copiato/modificato; conserva una cache limitata della verifica delle firme, legata a hash e firma.
-- `profile-card.js` gestisce avatar e popover accessibili; `feedback.js` produce animazioni e audio locale solo dopo azioni riuscite. L’animazione decorativa non include il contenuto interattivo.
+- `profiles.js` collects kind 0 requests, immediately accepts the first verified event and keeps a public cache of up to 800 profiles in memory and 200 persisted (at most 2 Mi characters), with a five-minute freshness based on retrieval, not on the profile's date.
+- `social-graph.js` uses current kind 3 lists, verified signatures and confirmations from distinct authors. Follower counters are observed minimums and verify the candidates' latest list; old subscriptions are closed when the profile or identity changes. A third level is read only for Orbit.
+- `feed-policy.js` separates ranking, trust and PoW. Ranking does not depend on recommendation servers and ignores future events. Deleted reactions do not take part because ranking reads the store's current view.
+- `relay-policy.js` is the common limit for reads, history and publishing. It closes and recreates subscriptions when the selection changes, and refuses publishing aimed at a foreign relay. The directory keeps NIP-65 support interoperable, but the app uses `configuredOnly`, with no per-contact expansion. NWC receives the explicit pool, separate from the public policy.
+- `pow-worker.js`, `mining.js` and `mining-validation.js` isolate the CPU work and verify that the nonce and difficulty are the only change to the template before signing. The worker is a local asset included in the offline shell.
+- `event-verification.js` recomputes the canonical hash and does not inherit signature memoisation from a copied or modified object; it keeps a bounded cache of signature verification, tied to hash and signature.
+- `profile-card.js` handles avatars and accessible popovers; `feedback.js` produces animations and local audio only after successful actions. The decorative animation does not include the interactive content.
 
-## Localizzazione
+## Localisation
 
-`src/i18n/index.js` seleziona la lingua dal browser o dalla preferenza per identità e aggiorna solo stringhe UI note. I contenuti degli utenti sono marcati `data-user-content` e non vengono tradotti. I segnaposto vengono sostituiti in un’unica passata, senza reinterpretare il testo inserito. I cataloghi sono asset JSON locali, precacheati; la revisione della shell include il loro contenuto. I modelli servono solo per la generazione offline e non sono una dipendenza del sito.
+`src/i18n/index.js` selects the language from the browser or the per-identity preference and updates only known UI strings. User content is marked `data-user-content` and is not translated. Placeholders are replaced in a single pass, without reinterpreting the inserted text. The catalogs are local, precached JSON assets; the shell revision includes their content. The models are used only for offline generation and are not a dependency of the site.
 
-## Prestazioni e controllo degli ingressi
+## Performance and input control
 
-`guarded-socket.js` limita frame, coda e frequenza prima della lettura Nostr e distribuisce la verifica in piccoli intervalli. `event-verification.js` controlla la forma e le dimensioni prima dell’hash. `bounded-collections.js`, lo store e il pool limitano cache e sottoscrizioni; le strutture interne di deduplicazione di nostr-tools vengono rinnovate nei flussi lunghi.
+`guarded-socket.js` limits frames, queue and rate before Nostr is read, and spreads verification over short intervals. `event-verification.js` checks shape and size before hashing. `bounded-collections.js`, the store and the pool limit caches and subscriptions; nostr-tools' internal deduplication structures are renewed in long streams.
 
-`updateFeed` riceve righe con revisione degli input e conserva il DOM invariato, incluso il composer del thread. Ranking e statistiche usano indici dei riferimenti. Gli observer UI elaborano i sottorami cambiati. Il grafo usa solo liste già verificate e aggiorna in blocchi.
+`updateFeed` receives rows with an input revision and keeps the DOM unchanged, including the thread composer. Ranking and statistics use reference indexes. The UI observers process the changed subtrees. The graph uses only lists that were already verified and updates in blocks.
 
-`privacy.js` contiene le preferenze per avatar e verifica zap; entrambe richiedono consenso iniziale. `remote-json.js` limita risposte, redirect, credenziali e timeout; `remote-avatars.js` carica immagini raster tramite Blob, con concorrenza e dimensioni limitate. NWC ha un pool dedicato, chiuso al distacco. I dettagli dei budget e dei compromessi sono in `PERFORMANCE-SECURITY.md`.
+`privacy.js` holds the preferences for profile pictures, note media and zap verification: pictures and media load by default and can be switched off, zap verification is off until the person agrees. `remote-json.js` limits responses, redirects, credentials and timeouts; `src/ui/remote-avatars.js` loads native lazy images four at a time with validated URLs and no referrer. NWC has a dedicated pool, closed on detach. The details of the budgets and trade-offs are in `PERFORMANCE-SECURITY.md`.

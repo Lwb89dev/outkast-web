@@ -1,57 +1,59 @@
-# Coordinamento Codex / Claude — 11 dicembre 2026
+# Codex / Claude coordination — 11 December 2026
 
-Claude ha in carico l'intero redesign Underground Glass: CSS, token, markup, shell, feed, thread, media, composer, profili, notifiche, chat, ricerca e impostazioni. Codex, dalla segnalazione delle 22:52, non modifica più questi file né esegue formattazioni globali. I servizi e i test di protocollo restano il lavoro di Codex. Nessuna comunicazione esterna o deploy.
+> **Status: historical.** This note was written to coordinate two agents working at the same time. The Underground Glass redesign and the 13 functional integration items described below were completed and merged into `main` on 12 December 2026 (see [UI_UX_REDESIGN_REPORT.md](UI_UX_REDESIGN_REPORT.md)). The contracts in this document are still accurate as a description of the service APIs.
 
-La cartella corrente non contiene `.git`: Codex non ha creato branch, commit o repository. Esiste una copia dei file di presentazione com'erano al momento del coordinamento in `artifacts/codex-functional-checkpoint-20261211-225208/`. Non ripristinarla sopra il lavoro successivo: serve solo per confronto.
+Claude has taken charge of the whole Underground Glass redesign: CSS, tokens, markup, shell, feed, thread, media, composer, profiles, notifications, chat, search and settings. Since the 22:52 report, Codex no longer edits those files or runs global formatting. The services and the protocol tests remain Codex's work. No external communication or deployment.
 
-## Modifiche funzionali già integrate prima del coordinamento
+At the time the current folder contained no `.git`: Codex had not created branches, commits or a repository. A copy of the presentation files as they were at the time of coordination was kept in `artifacts/codex-functional-checkpoint-20261211-225208/`. Do not restore it over later work: it is only for comparison.
 
-- `src/app/main.js`: nomi nel login, risoluzione nomi/referenze, apertura note, feed con kind 1068, ricerca avanzata, pagine notifiche/chat, metadati profilo e filtri articoli.
-- `src/app/notifications-page.js`: struttura persistente e righe con chiave stabile; nuovi arrivi proposti con un pulsante, senza ricreare filtri e azioni. Raggruppamento controllato dalla preferenza.
-- `src/app/messages-page.js`: caricamento NIP-17 entrando nella pagina, anteprime conversazioni, richieste, non letti, ricerca locale, chat selezionata e bozze private solo in memoria.
-- `src/app/social-pages.js`: articoli con Seguiti/WoT/Globale (iniziale Seguiti), schede community con immagine, nome e descrizione; nessuna modifica alla moderazione NIP-72.
-- `src/app/composer.js` e `src/services/drafts.js`: flag sensibile persistente nella bozza e tag `content-warning` NIP-36 in pubblicazione.
-- `src/ui/shell.js`: tolta la destinazione Sondaggi. Rotte e votazioni restano supportate; non reintrodurre il pulsante.
-- `src/ui/profile-card.js`: hover con Segui/DM/Blocca/Silenzia, senza Apri profilo; clic sull'avatar apre il profilo.
-- `src/ui/profile.js`: metadati standard e campi extra stringa; copia identità mediante pulsante, senza mostrare npub.
-- `src/ui/poll-card.js`: sondaggio nel feed, opzioni e voto reale kind 1018.
-- `src/ui/identity.js`: badge dopo verifica NIP-05, non dopo la sola dichiarazione. Colori letti dalle preferenze.
-- `src/ui/remote-avatars.js`: caricamento immagini nativo e lazy, anche da host senza CORS, quattro richieste programmate in parallelo. URL validati e no-referrer. Diversamente dal precedente fetch Blob, il caricamento nativo può seguire redirect e non controlla il numero di byte: non documentare garanzie che non offre.
-- `src/lib/content.js`, `markdown.js`, `sensitive.js`: media automatici (inclusi hash Blossom e imeta), riferimenti profilo con nomi e contenuti sensibili da rivelare esplicitamente.
+## Functional changes already integrated before the coordination
 
-`style.css` non è stato modificato da Codex per questo nuovo giro. Le nuove classi hanno bisogno della veste Underground Glass di Claude. La compilazione al momento del coordinamento passava; l'integrazione non è ancora stata dichiarata completata o collaudata nel browser.
+- `src/app/main.js`: names in the login, name/reference resolution, note opening, feed with kind 1068, advanced search, notification/chat pages, profile metadata and article filters.
+- `src/app/notifications-page.js`: a persistent structure and rows with stable keys; new arrivals are offered with a button, without recreating filters and actions. Grouping is controlled by the preference.
+- `src/app/messages-page.js`: NIP-17 loading on entering the page, conversation previews, requests, unread counts, local search, the selected chat and private drafts held in memory only.
+- `src/app/social-pages.js`: articles with Following/WoT/Global (Following first), community cards with image, name and description; no change to NIP-72 moderation.
+- `src/app/composer.js` and `src/services/drafts.js`: a persistent sensitive flag in the draft and the NIP-36 `content-warning` tag when publishing.
+- `src/ui/shell.js`: the Polls destination was removed. Routes and voting remain supported; do not reintroduce the button.
+- `src/ui/profile-card.js`: a hover with Follow/DM/Block/Mute, without Open profile; clicking the avatar opens the profile.
+- `src/ui/profile.js`: standard metadata and extra string fields; copying the identity with a button, without showing the npub.
+- `src/ui/poll-card.js`: a poll in the feed, options and real kind 1018 voting.
+- `src/ui/identity.js`: the badge after NIP-05 verification, not after the claim alone. Colours are read from the preferences.
+- `src/ui/remote-avatars.js`: native, lazy image loading, also from hosts without CORS, four requests scheduled in parallel. URLs are validated and no-referrer. Unlike the earlier Blob fetch, native loading can follow redirects and does not check the number of bytes: do not document guarantees it does not offer.
+- `src/lib/content.js`, `markdown.js`, `sensitive.js`: automatic media (including Blossom hashes and imeta), profile references with names, and sensitive content that must be revealed explicitly.
 
-## Contratti da collegare nella nuova presentazione
+`style.css` was not modified by Codex for this new round. The new classes need Claude's Underground Glass styling. The build was passing at the time of coordination; the integration had not yet been declared complete or tested in the browser.
 
-### Preferenze e impostazioni
+## Contracts to wire into the new presentation
+
+### Preferences and settings
 
 - `services/preferences.js`: `getPreferences()`, `loadPreferences(identity)`, `updatePreferences(patch)`, `preferencesRevision()`, `hiddenByPreferences(event)`.
-- `services/settings-schema.js`: schema delle impostazioni funzionali di Nostrich applicabili a OUTKAST, azioni, setter validato, zap predefiniti, server media preferito, feed salvati, pulizia offline e diagnostica solo per conteggi.
-- Temi, densità, trasparenze, rail e Orbit appartengono all'architettura visiva di Claude: non è stato creato un secondo sistema di temi.
-- Variabili già applicate: `--content-size`, `--badge-a`, `--badge-b`; attributo `data-sensitive`. Possono essere adattate dal renderer mantenendo i valori validati.
-- Evento `outkast-preferences` dopo un cambiamento. Preferenze per account, account ospite separato.
-- Usare `zapDefaults()` per importo e preset del dialogo; `preferredMediaServer()` nel composer.
-- Usare i feed salvati per valorizzare la ricerca avanzata. Nessun feed aggiunge relay estranei.
+- `services/settings-schema.js`: the schema of the functional Nostrich settings that apply to OUTKAST, actions, a validated setter, default zaps, preferred media server, saved feeds, offline cleanup and counts-only diagnostics.
+- Themes, density, transparency, rail and Orbit belong to Claude's visual architecture: no second theme system was created.
+- Variables already applied: `--content-size`, `--badge-a`, `--badge-b`; the `data-sensitive` attribute. The renderer may adapt them while keeping the validated values.
+- The `outkast-preferences` event after a change. Preferences are per account; the guest account is separate.
+- Use `zapDefaults()` for the dialog's amount and presets; `preferredMediaServer()` in the composer.
+- Use the saved feeds to populate the advanced search. No feed adds foreign relays.
 
-### Nomi e identità
+### Names and identity
 
-`profileName()` non restituisce mai npub: fino ai metadati usa Utente Nostr. I nomi non identificano univocamente una chiave: `createPersonResolver()` rifiuta nomi ambigui e accetta NIP-05 o identità pubbliche incollate dall'utente. Gli identificativi possono essere copiati; non devono comparire nelle etichette, nel login o nei profili.
+`profileName()` never returns an npub: until metadata arrives it uses "Nostr user". Names do not uniquely identify a key: `createPersonResolver()` rejects ambiguous names and accepts NIP-05 or public identities pasted by the user. Identifiers can be copied; they must not appear in labels, in the login or in profiles.
 
-### Ricerca avanzata
+### Advanced search
 
-`compileSearch(query, dependencies)` restituisce `filters`, `matches(event)`, `needsEngagement`, `order`, `limitedMetadata`. Parser con limiti di complessità, senza eval; include frasi, negazioni, parentesi, AND/OR, autori, date, tipi media, engagement, liste pubbliche, geotag dichiarati e client. I filtri Nostr sono candidati; il controllo locale applica l'espressione completa. I risultati restano limitati ai relay scelti e alle pagine ricevute. Non presentare conteggi globali o geolocalizzazioni dedotte. Un comando non supportato genera un errore, non viene ignorato.
+`compileSearch(query, dependencies)` returns `filters`, `matches(event)`, `needsEngagement`, `order`, `limitedMetadata`. The parser has complexity limits and no eval; it includes phrases, negations, parentheses, AND/OR, authors, dates, media types, engagement, public lists, declared geotags and clients. The Nostr filters are candidates; the local check applies the full expression. Results stay limited to the chosen relays and the pages received. Do not present global counts or inferred geolocation. An unsupported command produces an error and is not ignored.
 
-`lang:` usa tag lingua dichiarati. `near:` testuale usa località dichiarate; raggio con coordinate/geohash, senza geocoder o servizi Google. ID numerici Twitter non sono ID Nostr.
+`lang:` uses declared language tags. A textual `near:` uses declared locations; a radius uses coordinates/geohash, with no geocoder or Google services. Twitter numeric IDs are not Nostr IDs.
 
-### Sensibili e media
+### Sensitive content and media
 
-Il flag NIP-36 non è un rilevatore automatico: dipende dalla marcatura dell'autore. `nsfw` ammette `blur`, `hide`, `show`. Non rimuovere overlay, semantica accessibile e protezione dalla riproduzione involontaria durante il redesign. Non autoplay audio. URL vengono validati prima di diventare attributi. Non inserire mai HTML utente direttamente.
+The NIP-36 flag is not an automatic detector: it depends on the author's marking. `nsfw` accepts `blur`, `hide`, `show`. Do not remove the overlay, the accessible semantics and the protection against accidental playback during the redesign. No audio autoplay. URLs are validated before becoming attributes. Never insert user HTML directly.
 
-### Punti di integrazione ancora da verificare insieme
+### Integration points still to verify together
 
-- Collegare l'intero schema impostazioni alla nuova schermata di Claude.
-- Applicare `includeNotification()` alla policy notifiche quando si cambia la preferenza sulle menzioni nei thread.
-- Ripulire le bozze della chat al cambio identità usando `messagesPage.reset()`.
-- Collegare i nuovi default di visibilità segnalibri senza pubblicare liste private come pubbliche.
-- Aggiornare traduzioni per i nuovi testi UI una volta stabilizzati i template, evitando due estrazioni concorrenti.
-- I test vecchi con pulsante Sondaggi, npub visibili e media manuali vanno aggiornati ai requisiti nuovi, conservando prove equivalenti delle funzioni reali.
+- Wire the whole settings schema into Claude's new screen.
+- Apply `includeNotification()` to the notification policy when the preference about mentions in threads changes.
+- Clear the chat drafts when the identity changes using `messagesPage.reset()`.
+- Wire the new bookmark-visibility defaults without publishing private lists as public.
+- Update the translations for the new UI texts once the templates are stable, avoiding two concurrent extractions.
+- The old tests with a Polls button, visible npubs and manual media have to be updated to the new requirements, keeping equivalent proof of the real functions.

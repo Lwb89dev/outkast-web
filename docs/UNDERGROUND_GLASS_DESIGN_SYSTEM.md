@@ -1,107 +1,107 @@
-# Underground Glass — design system di OUTKAST
+# Underground Glass — the OUTKAST design system
 
-Vetro fumé, un solo colore d'energia (la brace), testo che si legge senza sforzo. Il sistema vive in `src/styles/` (sei fogli, nessun framework) e nei moduli `src/ui/`. Questo documento descrive ciò che è nel codice, non un'intenzione.
+Smoked glass, a single energy colour (the ember), text that reads without effort. The system lives in `src/styles/` (six stylesheets, no framework) and in the `src/ui/` modules. This document describes what is in the code, not an intention.
 
-## 1. Principi
+## 1. Principles
 
-1. **Il contenuto è aperto, il cromo è di vetro.** Le note stanno direttamente sullo sfondo, separate da una linea sottile (L1). Solo ciò che *fluttua* sopra il contenuto — rail di navigazione, Orbit, menu, composer — ha un pannello (L2–L4).
-2. **Un solo accento.** La brace `#FF6338` serve per indicare *dove sei* e *cosa puoi fare*: voce attiva, indicatore dei tab, azione primaria, link. Mai decorazione.
-3. **Il vetro degrada.** Ogni livello traslucido ha un equivalente opaco (`--e2-solid`, `--e3-solid`). Con trasparenza ridotta, `prefers-reduced-transparency` o senza `backdrop-filter` la leggibilità non cambia.
-4. **Dati veri o niente.** Orbit non mostra segnaposto: hashtag, persone attive, relay e contatori vengono dallo store locale. Se non c'è nulla da dire, la sezione non compare.
-5. **Nessuna chiave in vista.** Le identità si mostrano per nome. Le chiavi si copiano con un pulsante, non si leggono.
+1. **Content is open, chrome is glass.** Notes sit directly on the background, separated by a thin line (L1). Only what *floats* above the content — the navigation rail, Orbit, menus, the composer — gets a panel (L2–L4).
+2. **One accent.** The ember `#FF6338` shows *where you are* and *what you can do*: the active item, the tab indicator, the primary action, links. Never decoration.
+3. **Glass degrades.** Every translucent level has an opaque equivalent (`--e2-solid`, `--e3-solid`). With reduced transparency, `prefers-reduced-transparency` or no `backdrop-filter`, legibility does not change.
+4. **Real data or nothing.** Orbit shows no placeholders: hashtags, active people, relays and counters come from the local store. If there is nothing to say, the section does not appear.
+5. **No key in view.** Identities are shown by name. Keys are copied with a button, not read.
 
-## 2. Token
+## 2. Tokens
 
-Tutti i componenti usano i soli token *semantici* di `tokens.css` (nessun `--ember-*` o colore letterale nei componenti).
+Every component uses only the *semantic* tokens of `tokens.css` (no `--ember-*` and no literal colours in components).
 
-### Tipografia
+### Typography
 
-| Ruolo | Font | Note |
+| Role | Font | Notes |
 | --- | --- | --- |
-| UI e corpo | **Geist** variabile (100–900) | self-hosted, WOFF2 suddiviso in `unicode-range`: latino, latino esteso, cirillico, cirillico esteso |
-| Titoli e numeri | **Space Grotesk** variabile (300–700) | latino e latino esteso |
+| UI and body | **Geist** variable (100–900) | self-hosted, WOFF2 split by `unicode-range`: latin, latin-ext, cyrillic, cyrillic-ext |
+| Titles and numbers | **Space Grotesk** variable (300–700) | latin and latin-ext |
 
-`--fs-xs` 12 · `--fs-sm` 13 · `--fs-base` 15 · `--fs-note` 17 (regolabile da Impostazioni → Aspetto) · `--fs-title` 22. Interlinea delle note `1.6`. Greco, CJK, arabo ecc. ricadono sul font di sistema (vedi limiti). Licenza OFL-1.1 in `public/fonts/LICENSE.txt`; peso totale ≈ 132 KiB.
+`--fs-xs` 12 · `--fs-sm` 13 · `--fs-base` 15 · `--fs-note` 17 (adjustable in Settings → Appearance) · `--fs-title` 22. Note line height `1.6`. Greek, CJK, Arabic and others fall back to the system font (see limits). OFL-1.1 licence in `public/fonts/LICENSE.txt`; total weight ≈ 132 KiB.
 
-### Colore (tema scuro, predefinito)
+### Colour (dark theme, default)
 
-| Token | Valore | Uso |
+| Token | Value | Use |
 | --- | --- | --- |
-| `--bg` | `#090a0b` | L0, sfondo applicazione |
-| `--surface`, `--surface-2` | `#17191c`, `#1f2226` | campi, riquadri interni |
-| `--text` / `--text-2` / `--muted` | `#f2f1ee` / `#a6a7ac` / `#8b8f97` | testo primario, secondario, più piccolo leggibile |
-| `--text-3` | `#777b82` | **solo decorativo** (sotto AA su vetro) |
-| `--ember` | `#ff6338` | riempimenti, indicatori |
-| `--ember-text` | `#ff916b` | brace come testo leggibile |
-| `--on-ember` | `#1a0a05` | testo sopra un riempimento brace (≥ 6:1) |
-| `--success`, `--warning`, `--danger` | `#65c995`, `#f2c14e`, `#ff8a80` | stato |
+| `--bg` | `#090a0b` | L0, application background |
+| `--surface`, `--surface-2` | `#17191c`, `#1f2226` | fields, inner boxes |
+| `--text` / `--text-2` / `--muted` | `#f2f1ee` / `#a6a7ac` / `#8b8f97` | primary text, secondary, smallest readable |
+| `--text-3` | `#777b82` | **decorative only** (below AA on glass) |
+| `--ember` | `#ff6338` | fills, indicators |
+| `--ember-text` | `#ff916b` | ember as readable text |
+| `--on-ember` | `#1a0a05` | text on an ember fill (≥ 6:1) |
+| `--success`, `--warning`, `--danger` | `#65c995`, `#f2c14e`, `#ff8a80` | status |
 
-Il tema chiaro riscrive gli stessi token (`--ember-text: #b8381a`, `--muted: #6b675f`, …) e il tema OLED porta `--bg` a nero puro con superfici più piatte. `prefers-contrast: more` aumenta bordi e testo secondario.
+The light theme rewrites the same tokens (`--ember-text: #b8381a`, `--muted: #6b675f`, …) and the OLED theme takes `--bg` to pure black with flatter surfaces. `prefers-contrast: more` increases borders and secondary text.
 
-### Elevazione (cinque livelli)
+### Elevation (five levels)
 
-| Livello | Cosa | Token |
+| Level | What | Tokens |
 | --- | --- | --- |
-| L0 | sfondo, con tre luci brace e grana | `--bg`, `--light-1..3` |
-| L1 | superficie di lettura, aperta, senza riquadro | `--e1: transparent` |
-| L2 | rail, Orbit, header sticky | `--e2` (vetro) / `--e2-solid`, `--glass-blur: 22px`, `--shadow-2` |
-| L3 | menu, composer a pillola, hover card, palette | `--e3` / `--e3-solid`, `--shadow-3` |
-| L4 | modali e lightbox | `--e4` opaco, `--shadow-4`, `--scrim` |
+| L0 | background, with three ember lights and grain | `--bg`, `--light-1..3` |
+| L1 | reading surface, open, without a box | `--e1: transparent` |
+| L2 | rail, Orbit, sticky header | `--e2` (glass) / `--e2-solid`, `--glass-blur: 22px`, `--shadow-2` |
+| L3 | menus, pill composer, hover card, palette | `--e3` / `--e3-solid`, `--shadow-3` |
+| L4 | modals and lightbox | opaque `--e4`, `--shadow-4`, `--scrim` |
 
-Il bordo illuminato (`--edge-lit`) è l'unico effetto "luce" sui pannelli. Il bagliore dietro la rail segue la destinazione attiva (`--nav-glow-y`, registrata con `@property` così può scorrere).
+The lit edge (`--edge-lit`) is the only "light" effect on panels. The glow behind the rail follows the active destination (`--nav-glow-y`, registered with `@property` so it can slide).
 
-### Forma, spazio, layout
+### Shape, space, layout
 
-Raggi `10 / 14 / 22 / 28 / pill`. Scala spazio `4 · 8 · 12 · 16 · 24 · 32`. Bersaglio tattile minimo `--tap: 44px` (verificato dall'e2e su mobile). Rail `244px` (76px compressa), colonna principale `760px`, Orbit `322px`; a ≥ 1760px `256 / 800 / 344`, a ≥ 2200px un terzo scaglione.
+Radii `10 / 14 / 22 / 28 / pill`. Spacing scale `4 · 8 · 12 · 16 · 24 · 32`. Minimum touch target `--tap: 44px` (verified by the e2e on mobile). Rail `244px` (76px collapsed), main column `760px`, Orbit `322px`; at ≥ 1760px `256 / 800 / 344`, and at ≥ 2200px a third step.
 
-### Movimento
+### Motion
 
-`--dur-now 100 · --dur-fast 150 · --dur-menu 210 · --dur-layout 260 ms`, easing `cubic-bezier(.2,.8,.2,1)` in entrata. Si anima solo `transform` e `opacity` (più `grid-template-rows` per i pannelli a scomparsa). Le animazioni di menu sono dichiarate solo su `details[open]`: un `<details>` chiuso non viene renderizzato, e l'animazione dichiarata su di esso non avanza mai (causava un'animazione pendente per ogni nota). `prefers-reduced-motion` e l'impostazione "Movimento ridotto" azzerano durate e scorrimenti; l'e2e verifica che le animazioni JavaScript siano disattivate.
+`--dur-now 100 · --dur-fast 150 · --dur-menu 210 · --dur-layout 260 ms`, easing `cubic-bezier(.2,.8,.2,1)` on entry. Only `transform` and `opacity` are animated (plus `grid-template-rows` for collapsing panels). Menu animations are declared only on `details[open]`: a closed `<details>` is not rendered, and an animation declared on it never advances (it caused one pending animation per note). `prefers-reduced-motion` and the "Reduced motion" setting zero out durations and slides; the e2e checks that the JavaScript animations are disabled.
 
-## 3. Temi e impostazioni di aspetto
+## 3. Themes and appearance settings
 
-`dark` (predefinito) · `light` · `oled` · `system`. In più: densità (comoda/compatta), rail (auto/espansa/compressa), Orbit (sì/no), movimento, effetti, trasparenza. Sono salvati in `localStorage` con prefisso `outkast-ui-`, **mai** sincronizzati e mai legati all'identità. `public/theme-init.js` — uno script classico, bloccante, di una trentina di righe — li applica prima del primo paint, così non c'è il lampo scuro sul tema chiaro. Il file è same-origin, quindi compatibile con `script-src 'self'`.
+`dark` (default) · `light` · `oled` · `system`. In addition: density (comfortable/compact), rail (auto/expanded/collapsed), Orbit (on/off), motion, effects, transparency. They are stored in `localStorage` with the `outkast-ui-` prefix, **never** synced and never tied to the identity. `public/theme-init.js` — a classic, blocking script of about thirty lines — applies them before the first paint, so there is no dark flash on the light theme. The file is same-origin, hence compatible with `script-src 'self'`.
 
-## 4. Anatomia
+## 4. Anatomy
 
 ```
-┌ Rail (L2, comprimibile) ┐ ┌ Colonna principale (L1) ─────────────┐ ┌ Orbit (L2, nascondibile) ┐
-│ logo · destinazioni     │ │ Header sticky traslucido + tab       │ │ ricerca · hashtag · persone│
-│ "Scrivi una nota"       │ │   con indicatore animato             │ │ rete · relay               │
-│ account + tema          │ │ Composer a pillola (L3)              │ │ (contestuale alla pagina)  │
-└─────────────────────────┘ │ Note in feed aperto                  │ └────────────────────────────┘
+┌ Rail (L2, collapsible) ─┐ ┌ Main column (L1) ────────────────────┐ ┌ Orbit (L2, hideable) ──────┐
+│ logo · destinations     │ │ Translucent sticky header + tabs     │ │ search · hashtags · people │
+│ "Write a note"          │ │   with an animated indicator         │ │ network · relays           │
+│ account + theme         │ │ Pill composer (L3)                   │ │ (contextual to the page)   │
+└─────────────────────────┘ │ Notes in an open feed                │ └────────────────────────────┘
                             └──────────────────────────────────────┘
 ```
 
-- **Rail** (`src/ui/shell.js`): Home, Seguiti, Scopri, Notifiche (badge), Messaggi, Salvati, Il mio profilo e "Altro" (Articoli, Community, Lightning, Relay, Impostazioni). Sotto 900 px diventa un dock (Home, Scopri, Notifiche, Messaggi e un menu per il resto); sotto 1200 px la rail si comprime e l'Orbit si ritira in un foglio richiamabile dall'header (`.orbit-sheet`).
-- **Header**: titolo, azione di login/identità (con il nome, mai la chiave), tab con indicatore che scorre. Su mobile i tab hanno una sfumatura ai bordi per segnalare lo scorrimento.
-- **Orbit** (`src/ui/orbit.js`): contesto per pagina — conversazione e persone attive nel feed, partecipanti nei thread, rete e relay sempre. Le persone compaiono solo quando il profilo è noto (altrimenti si legge "Utente Nostr" per un istante).
-- **Palette** (`src/ui/palette.js`, `Ctrl/Cmd+K`): pagine, persone, hashtag e note già presenti nello store; ultima riga "Cerca su Nostr: …". È `role="combobox"` con lista `listbox`, rimette il focus sull'elemento che l'ha aperta. Mentre si digita **non fa alcuna richiesta di rete**.
-- **Lightbox** (`src/ui/lightbox.js`): galleria con frecce, `Esc`, focus restituito; filtra gli URL non pubblici.
-- **Composer**: pillola vetro con "+" brace che si espande in editor, con allegati, flag "Contenuto NSFW o sensibile", bozza salvata.
-- **Note**: avatar, nome (+ badge NIP-05 personalizzabile), `@nome · tempo`, testo con markdown sanificato, galleria media, azioni (risposta, like, zap, ripubblica, salva). Le note sensibili sono sfocate e inerti finché non vengono rivelate.
-- **Impostazioni**: schede Aspetto, Filtri, Preferenze, Relay e media, Privacy, Account, Console. Il badge NIP-05 (Aspetto) ha un'anteprima dal vivo; la scheda Privacy decide se caricare avatar e immagini delle note.
+- **Rail** (`src/ui/shell.js`): Home, Following, Discover, Notifications (badge), Messages, Saved, My profile and "More" (Articles, Communities, Lightning, Relays, Settings). Below 900 px it becomes a dock (Home, Discover, Notifications, Messages and a menu for the rest); below 1200 px the rail collapses and Orbit retreats into a sheet that the header can open (`.orbit-sheet`).
+- **Header**: title, login/identity action (with the name, never the key), tabs with a sliding indicator. On mobile the tabs fade at the edges to show they scroll.
+- **Orbit** (`src/ui/orbit.js`): context per page — conversation and active people in the feed, participants in threads, network and relays always. People appear only when the profile is known (otherwise "Nostr user" would flash for a moment).
+- **Palette** (`src/ui/palette.js`, `Ctrl/Cmd+K`): pages, people, hashtags and notes already in the store; a last row "Search Nostr: …". It is a `role="combobox"` with a `listbox`, and returns focus to the element that opened it. While typing it **makes no network request**.
+- **Lightbox** (`src/ui/lightbox.js`): a gallery with arrows, `Esc`, restored focus; it filters out non-public URLs.
+- **Composer**: a glass pill with an ember "+" that expands into an editor, with attachments, a "NSFW or sensitive content" flag and a saved draft.
+- **Notes**: avatar, name (+ customisable NIP-05 badge), `@name · time`, text with sanitised Markdown, a media gallery, actions (reply, like, zap, repost, save). Sensitive notes are blurred and inert until revealed.
+- **Settings**: tabs for Appearance, Filters, Preferences, Relays and media, Privacy, Account, Console. The NIP-05 badge (Appearance) has a live preview; the Privacy tab decides whether avatars and note images load.
 
-## 5. Accessibilità (WCAG 2.2 AA)
+## 5. Accessibility (WCAG 2.2 AA)
 
-- Contrasto: `--text`, `--text-2` e `--muted` ≥ 4.5:1 su L0–L3 in tutti i temi; il solo `--text-3` è sotto soglia ed è riservato a elementi decorativi. Il testo sopra la brace usa `--on-ember`.
-- Focus visibile ovunque (anello brace di 2 px con scarto di 2 px, più scuro sul tema chiaro), navigazione completa da tastiera, nessuna trappola; i dialoghi restituiscono il focus.
-- Ruoli: `role="search"` sul modulo di ricerca, `radiogroup` per le scelte segmentate, `combobox/listbox` nella palette, `aria-pressed` sui filtri, `aria-label` sui pulsanti che hanno solo un'icona (anche in mobile).
-- Axe (`wcag2a`, `wcag2aa`, `wcag21aa`) nei test e2e: zero violazioni sulle pagine principali.
-- Zoom del testo da Impostazioni senza spostare la navigazione; il layout regge 320–2560 px senza scorrimento orizzontale (verificato a 320/360/390/768/1024/1440/2560).
-- Movimento, trasparenza e contrasto seguono le preferenze del sistema e hanno un controllo dedicato.
-- Limite noto: non è stato eseguito un test con screen reader reale; la conformità WCAG 2.2 AA è quindi *verificata automaticamente* e per ispezione, non certificata.
+- Contrast: `--text`, `--text-2` and `--muted` ≥ 4.5:1 on L0–L3 in every theme; only `--text-3` is below the threshold and is reserved for decorative elements. Text over the ember uses `--on-ember`.
+- Visible focus everywhere (a 2 px ember ring with a 2 px offset, darker on the light theme), full keyboard navigation, no traps; dialogs return focus.
+- Roles: `role="search"` on the search form, `radiogroup` for segmented choices, `combobox/listbox` in the palette, `aria-pressed` on filters, `aria-label` on buttons that only have an icon (on mobile too).
+- Axe (`wcag2a`, `wcag2aa`, `wcag21aa`) in the e2e tests: zero violations on the main pages.
+- Text zoom from Settings without moving the navigation; the layout holds from 320 to 2560 px without horizontal scrolling (verified at 320/360/390/768/1024/1440/2560).
+- Motion, transparency and contrast follow the system preferences and have a dedicated control.
+- Known limit: no test with a real screen reader was run; WCAG 2.2 AA conformance is therefore *verified automatically* and by inspection, not certified.
 
-## 6. Sicurezza del livello di presentazione
+## 6. Security of the presentation layer
 
-- CSP (generata da `scripts/build.mjs`): `script-src 'self'`, `style-src 'self'` — niente `style=` in linea; i valori dinamici (colori del badge, indicatore dei tab) passano da `el.style.setProperty` (CSSOM). L'e2e visita ogni pagina e scheda e conta le violazioni CSP: zero.
-- Il contenuto delle note non entra mai nel DOM come HTML non sanificato: DOMPurify con whitelist di attributi (`ALLOW_DATA_ATTR: false`), markdown-it con `html: false`. Nomi, bio e campi di profilo passano da `escapeHtml`.
-- I nomi visualizzati sono ripuliti da caratteri bidi, a larghezza zero e di riempimento (`cleanName`), così un profilo ostile non può invertire il testo o imitare un altro nome.
-- Le anteprime nelle notifiche sono testo semplice (`plainPreview`), con chiavi sostituite da `@nome` e URL ridotti al dominio.
+- CSP (generated by `scripts/build.mjs`): `script-src 'self'`, `style-src 'self'` — no inline `style=`; dynamic values (badge colours, the tab indicator) go through `el.style.setProperty` (CSSOM). The e2e visits every page and tab and counts CSP violations: zero.
+- Note content never enters the DOM as unsanitised HTML: DOMPurify with an attribute whitelist (`ALLOW_DATA_ATTR: false`), markdown-it with `html: false`. Names, bios and profile fields go through `escapeHtml`.
+- Displayed names are stripped of bidi, zero-width and filler characters (`cleanName`), so a hostile profile cannot reverse text or imitate another name.
+- Previews in notifications are plain text (`plainPreview`), with keys replaced by `@name` and URLs reduced to the domain.
 
-## 7. Come estendere
+## 7. How to extend
 
-- Nuovo colore o superficie: aggiungere il token in `tokens.css` per **tutti** i temi (scuro, chiaro, OLED, trasparenza ridotta) e usare solo quello nel componente.
-- Nuova animazione: usare i `--dur-*`, limitarsi a `transform`/`opacity`, dichiararla su un elemento realmente renderizzato, e prevedere il ramo `prefers-reduced-motion`.
-- Nuova stringa: scriverla in italiano nel template, poi `node scripts/extract-ui.mjs && node scripts/sync-locales.mjs`; il test di parità blocca i cataloghi incompleti.
-- Dopo ogni modifica: `npm test` e `npx playwright test`, poi `node scripts/stress-check.mjs` (contenuti ostili, overflow, chiavi in vista) e `node scripts/visual-capture.mjs` per rigenerare `docs/screenshots/after/`.
+- New colour or surface: add the token in `tokens.css` for **all** themes (dark, light, OLED, reduced transparency) and use only that in the component.
+- New animation: use the `--dur-*` tokens, stick to `transform`/`opacity`, declare it on an element that is actually rendered, and provide the `prefers-reduced-motion` branch.
+- New string: write it in Italian in the template, then `node scripts/extract-ui.mjs && node scripts/sync-locales.mjs`; the parity test blocks incomplete catalogs.
+- After every change: `npm test` and `npx playwright test`, then `node scripts/stress-check.mjs` (hostile content, overflow, keys in view) and `node scripts/visual-capture.mjs` to regenerate `docs/screenshots/after/`.

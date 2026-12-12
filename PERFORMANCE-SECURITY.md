@@ -1,104 +1,118 @@
-# Performance e sicurezza — 11 dicembre 2026
+# Performance and security — 11 December 2026
 
-Interventi e collaudi locali. Nessun deploy, pubblicazione su relay reali o pagamento.
+Local changes and tests. No deployment, no publishing to real relays and no payment. Updated on 12 December 2026 after the Underground Glass redesign was merged (see the last section).
 
-## Misura ripetibile
+## Repeatable measurement
 
-`e2e/performance.spec.js` consegna 160 note firmate da quattro autori agli stessi relay simulati, in Chromium con CPU rallentata di quattro volte. Il feed monta le prime 40 schede. La suite usa un solo worker per evitare che altri test browser contendano la CPU durante la misura.
+`e2e/performance.spec.js` delivers 160 signed notes from four authors to the same simulated relays, in Chromium with the CPU slowed four times. The feed mounts the first 40 cards. The suite uses a single worker so that other browser tests do not compete for the CPU during the measurement.
 
-| Misura | Prima | Dopo |
+| Measure | Before | After |
 | --- | ---: | ---: |
-| Somma dei blocchi oltre 50 ms | 12.043 ms | 70 ms |
-| Singolo task più lungo | 12.068 ms | 68 ms |
-| Intervallo massimo fra frame | 12.133 ms | 250 ms |
-| Mutazioni childList nel feed | 6.335 | 344 |
-| Durata osservata, inclusa attesa finale di 1.200 ms | 13.802 ms | 2.341 ms |
+| Sum of blocks over 50 ms | 12,043 ms | 70 ms |
+| Longest single task | 12,068 ms | 68 ms |
+| Maximum interval between frames | 12,133 ms | 250 ms |
+| childList mutations in the feed | 6,335 | 344 |
+| Observed duration, including a final 1,200 ms wait | 13,802 ms | 2,341 ms |
 
-Il tempo di blocco diminuisce di circa il 99,4% in questo carico sintetico. La somma considera solo la parte di ogni task che supera 50 ms. Non è una misura sul campo dei Core Web Vitals né una garanzia per ogni dispositivo o relay. Restano frame lunghi durante il montaggio iniziale: non viene dichiarato un rendering costante a 60 fps. I JSON sono prodotti sotto `artifacts/performance-*.json`, cartella esclusa dal versionamento.
+Blocking time falls by about 99.4% in this synthetic load. The sum counts only the part of each task that exceeds 50 ms. It is not a field measurement of Core Web Vitals nor a guarantee for every device or relay. Long frames remain during the initial mount: constant 60 fps rendering is not claimed. The JSON files are written under `artifacts/performance-*.json`, a folder excluded from version control.
 
-## Cause corrette
+## Causes fixed
 
-- Rendering raggruppato per frame, invece di una ricostruzione per ogni evento e callback dello store.
-- Schede identificate da ID e revisione: vengono analizzate e montate soltanto quelle cambiate. Menu, media e composer conservano il proprio DOM.
-- Interazioni indicizzate per nota; ranking costruito con un indice dei riferimenti, invece di una scansione completa per candidato.
-- Traduzione e arricchimento dei pulsanti limitati ai sottorami modificati. Conteggi e attributi invariati non vengono riscritti.
-- Verifica e consegna WebSocket distribuite in intervalli di circa 6 ms che cedono il controllo al browser e preservano l’ordine di EVENT, EOSE e OK.
-- Persistenza profili e aggiornamenti del grafo di fiducia raggruppati. Le liste già ammesse al grafo non vengono riverificate a ogni contatto ricevuto.
-- Recupero cancellazioni in gruppi stabili: una nuova nota non riapre tutti i gruppi esistenti.
-- Geist e Space Grotesk (OFL-1.1) variabili, già in WOFF2 e suddivisi per `unicode-range`: circa 132 KiB complessivi, rispetto a circa 572 KiB di Ubuntu Sans nella versione precedente. Un browser scarica solo i sottoinsiemi che la pagina usa davvero (il latino basta per l’italiano e l’inglese). Licenze in `public/fonts/LICENSE.txt`.
-- Ridotti blur e ombre ripetuti sulle schede. Animazioni locali e rispetto del movimento ridotto conservati.
+- Rendering batched per frame, instead of a rebuild for every event and store callback.
+- Cards identified by ID and revision: only the ones that changed are analysed and mounted. Menus, media and the composer keep their own DOM.
+- Interactions indexed per note; ranking built with a reference index, instead of a full scan per candidate.
+- Translation and button enrichment limited to the modified subtrees. Unchanged counts and attributes are not rewritten.
+- WebSocket verification and delivery spread over intervals of about 6 ms that yield to the browser and preserve the order of EVENT, EOSE and OK.
+- Profile persistence and trust-graph updates batched. Lists already admitted to the graph are not re-verified on every contact received.
+- Deletion recovery in stable groups: a new note does not reopen all the existing groups.
+- Geist and Space Grotesk (OFL-1.1) variable fonts, already in WOFF2 and split by `unicode-range`: about 132 KiB in total, compared with about 572 KiB of Ubuntu Sans in the previous version. A browser downloads only the subsets the page really uses (Latin is enough for Italian and English). Licences in `public/fonts/LICENSE.txt`.
+- Repeated blur and shadows on cards reduced. Local animations and respect for reduced motion kept.
 
-## Leggibilità e conversazioni
+## Legibility and conversations
 
-Pulsanti principali da 16 px, note da 17–18 px, metadati da 14 px e navigazione desktop da 19 px. Su schermi stretti filtri e azioni si dispongono su più righe. Le aree touch principali controllate restano di almeno 44 px. Riferimento consultato: [token di Nostrich](https://github.com/nostrichOS/nostrich-client/blob/main/packages/ui/src/tokens.ts). Font e palette restano OUTKAST.
+Primary buttons are 16 px, notes 17–18 px, metadata 14 px and desktop navigation 19 px. On narrow screens, filters and actions wrap onto several lines. The primary touch areas that were checked stay at least 44 px. Reference consulted: [Nostrich tokens](https://github.com/nostrichOS/nostrich-client/blob/main/packages/ui/src/tokens.ts). Fonts and palette remain OUTKAST's.
 
-Clic sul corpo o attivazione da tastiera aprono la conversazione. Link, media, selezione del testo e pulsanti mantengono le proprie azioni. La vista presenta antenati disponibili, nota selezionata e rami delle sue risposte, anche quando gli eventi legacy non dichiarano la radice. Il composer resta tra nota selezionata e commenti; pubblicare da questa vista genera una risposta NIP-10. Il ritorno usa la cronologia e conserva la posizione del feed. I rami grandi possono essere aperti separatamente; dati assenti dai relay scelti non vengono inventati.
+A click on the body or keyboard activation opens the conversation. Links, media, text selection and buttons keep their own actions. The view presents the available ancestors, the selected note and the branches of its replies, even when legacy events do not declare the root. The composer stays between the selected note and the comments; publishing from this view generates a NIP-10 reply. Going back uses the history and keeps the feed position. Large branches can be opened separately; data missing from the chosen relays is not invented.
 
-## Budget del client
+## Client budgets
 
-| Ingresso o struttura | Limite attuale |
+| Input or structure | Current limit |
 | --- | --- |
-| Frame relay | 256 Ki caratteri; coda 1.024 frame o 4 MiB stimati in UTF-16; 2.000 messaggi/s per socket |
-| Superamento budget relay | Chiusura 1009, svuotamento coda e sospensione locale di 30 s; nessun ACK mancante viene presentato come successo |
-| Evento prima dell’hash | Contenuto e valori tag complessivi fino a 128 Ki caratteri, 2.000 tag, 32 valori per tag; interi e data controllati |
-| Store pubblico | 6.000 eventi o 8 Mi caratteri serializzati; 1.024 tombstone separate |
-| Feed | 2.000 note in memoria; prime 40 montate inizialmente, altre su richiesta |
-| Statistiche e query | 6.000 interazioni; query fino a 10.000 eventi o 8 Mi caratteri |
-| Sottoscrizioni pubbliche | Massimo 192; rotazione dopo 4.000 eventi per contenere la deduplicazione interna di nostr-tools |
-| Tracciamento relay | 10.000 ID; massimo quattro relay pubblici scelti dall’utente |
-| Profili | 800 in memoria; fino a 200 eventi firmati e 2 Mi caratteri persistiti |
-| WoT | 1.000 liste o 8 Mi caratteri; fino a 20.000 candidati e 5.000 contatti di secondo livello |
-| Thread | 64 antenati, 32 livelli di risposte, 1.000 ID; riferimenti in gruppi da 100 |
-| JSON esterno | 256 KiB letti in streaming, timeout 10 s; upload Blossom fino a 120 s |
-| Avatar | Quattro richieste concorrenti, timeout 10 s, massimo 2 MiB ciascuno, formati raster ammessi |
-| Zap | Quattro lavori concorrenti, 64 pendenti; cache provider 256 e risultati/errori fino a 1.000 ciascuno |
-| Inbox cifrata | Coda di decifratura 100; cache messaggi/wrap 2.000, deduplicazione 4.000 e fallimenti 500 |
+| Relay frame | 256 Ki characters; queue 1,024 frames or an estimated 4 MiB in UTF-16; 2,000 messages/s per socket |
+| Relay budget exceeded | Close 1009, queue flush and a local suspension of 30 s; a missing ACK is never presented as success |
+| Event before hashing | Content and tag values together up to 128 Ki characters, 2,000 tags, 32 values per tag; integers and date checked |
+| Public store | 6,000 events or 8 Mi serialised characters; 1,024 separate tombstones |
+| Feed | 2,000 notes in memory; the first 40 mounted initially, more on request |
+| Statistics and queries | 6,000 interactions; queries up to 10,000 events or 8 Mi characters |
+| Public subscriptions | At most 192; rotation after 4,000 events to contain nostr-tools' internal deduplication |
+| Relay tracking | 10,000 IDs; relays chosen by the user, with a safety ceiling of 32 |
+| Profiles | 800 in memory; up to 200 signed events and 2 Mi characters persisted |
+| WoT | 1,000 lists or 8 Mi characters; up to 20,000 candidates and 5,000 second-level contacts. Orbit additionally reads up to 2,000 second-level lists and keeps up to 40,000 third-level accounts |
+| Thread | 64 ancestors, 32 reply levels, 1,000 IDs; references in groups of 100 |
+| External JSON | 256 KiB read as a stream, 10 s timeout; Blossom uploads up to 120 s |
+| Avatars | Native lazy images: four queued at a time, 15 s timeout, no referrer; transfer and size limits are the browser's |
+| Zaps | Four concurrent jobs, 64 pending; provider cache 256 and results/errors up to 1,000 each |
+| Encrypted inbox | Decryption queue 100; message/wrap cache 2,000, deduplication 4,000 and failures 500 |
 
-Sono budget applicativi, non nuovi limiti Nostr. Eventi o liste molto grandi possono essere esclusi. Cache e tombstone hanno memoria finita; i risultati restano parziali e legati ai relay consultati. JavaScript non impedisce al browser di ricevere inizialmente un pacchetto ostile e non sostituisce le difese di rete.
+These are application budgets, not new Nostr limits. Very large events or lists may be excluded. Caches and tombstones have finite memory; results remain partial and tied to the consulted relays. JavaScript cannot stop the browser from initially receiving a hostile packet and does not replace network defences.
 
-## Privacy e validazione
+## Privacy and validation
 
-Gli avatar remoti e la verifica automatica degli zap sono disattivati inizialmente. Dal menu del profilo si può caricare una singola immagine; dal menu Altro si possono verificare le ricevute della singola nota. Le impostazioni consentono i rispettivi automatismi. Il testo chiarisce che i server contattati vedono l’IP. Gli zap non verificati non vengono conteggiati.
+Zap verification is off by default; consent is in the settings, or per note from the More menu. Profile pictures and note images load by default and can be switched off in Settings → Privacy; the text says that the servers contacted see the IP address. Unverified zaps are not counted.
 
-Gli avatar usano CORS, senza credenziali o referrer, senza redirect, e vengono visualizzati tramite Blob locale. Se un host non consente CORS o restituisce un tipo non ammesso, resta l’iniziale. I Blob vengono revocati quando le immagini escono dal DOM. JSON NIP-05, provider Lightning e risposte Blossom usano la stessa politica di credenziali, redirect, timeout e dimensione massima. URL con credenziali, host locali, IP letterali e principali domini Google vengono rifiutati per queste connessioni e per i relay. Il controllo sintattico dei nomi non può escludere DNS rebinding o nomi pubblici che risolvono a indirizzi privati: servono anche controlli del browser/rete. Le immagini non rendono anonimi dopo il consenso.
+Avatars and note media are native lazy images with no referrer, loaded only near the viewport. They can follow redirects and are not byte-limited by the application (an earlier fetch-to-Blob loader had both protections but could not display hosts without CORS). If an image fails it is hidden and the initial letter stays. NIP-05 JSON, Lightning providers and Blossom responses use the same policy for credentials, redirects, timeout and maximum size. URLs with credentials, local hosts, literal IPs and the main Google domains are refused for these connections and for relays. Syntactic name checks cannot rule out DNS rebinding or public names that resolve to private addresses: browser/network controls are needed as well. Images do not make anyone anonymous.
 
-Profili malformati ridotti a campi stringa limitati, anche nei percorsi di ricerca e Lightning. Hash e firme verificati senza ereditare il Symbol di verifica da copie modificate. NWC usa un pool dedicato che chiude i relay al distacco; token e chiavi restano in memoria. Alla chiusura della pagina le connessioni vengono chiuse; un ripristino dalla back-forward cache ricarica l’interfaccia, che riprende l’accesso dal record descritto in `SECURITY.md` (solo «Disconnetti» lo cancella). La shell offline conserva solo asset propri e la revisione comprende font, logo e cataloghi.
+Malformed profiles are reduced to bounded string fields, including in the search and Lightning paths. Hashes and signatures are verified without inheriting the verification Symbol from modified copies. NWC uses a dedicated pool that closes its relays on detach; tokens and keys stay in memory. When the page closes the connections are closed; a restore from the back-forward cache reloads the interface, which resumes sign-in from the record described in `SECURITY.md` (only "Disconnect" deletes it). The offline shell keeps only the app's own assets and the revision includes fonts, logo and catalogs.
 
-## Server statico e DDoS
+## Static server and DDoS
 
-`deploy/nginx.conf` è un modello locale per la sola directory `dist`, su `127.0.0.1`. Nessun API, proxy, relay o caricamento file viene esposto. Serve percorsi ammessi, nega sorgenti, dotfile e mappe, accetta GET/HEAD e applica header CSP, anti-framing, no-referrer, nosniff e restrizioni delle funzionalità browser. Nessun access log con IP, URL o parametri viene scritto. Asset con hash possono essere conservati; shell, service worker, font e cataloghi vengono rivalidati.
+`deploy/nginx.conf` is a local template for the `dist` directory only, on `127.0.0.1`. No API, proxy, relay or file upload is exposed. It serves allowed paths, denies sources, dotfiles and maps, accepts GET/HEAD and applies CSP, anti-framing, no-referrer, nosniff and browser-feature restriction headers. No access log with IPs, URLs or parameters is written. Hashed assets can be kept; the shell, service worker, fonts and catalogs are revalidated.
 
-Limiti iniziali: 10 richieste/s per IP con burst 120, 64 richieste/connessioni attive per IP e 256 per origine; header, corpo, keepalive e timeout sono limitati. Vanno dimensionati con traffico reale e utenti dietro NAT. Dietro un terminatore TLS bisogna configurare esclusivamente gli indirizzi proxy attendibili per ricavare l’IP reale: altrimenti il proxy condivide il budget di tutti gli utenti. Non abilitare fiducia generica in `X-Forwarded-For`.
+Initial limits: 10 requests/s per IP with a burst of 120, 64 active requests/connections per IP and 256 per origin; headers, body, keepalive and timeouts are limited. They must be sized with real traffic and users behind NAT. Behind a TLS terminator only the trusted proxy addresses must be configured to derive the real IP: otherwise the proxy shares the budget of all users. Do not enable generic trust in `X-Forwarded-For`.
 
-Collaudo con Nginx OSS 1.30.9 compilato in `/tmp` dai [sorgenti ufficiali](https://nginx.org/en/download.html), senza installazione di sistema o porta pubblica. SHA-256 dell’archivio consultato: `ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039`. Controllati sintassi, file vietati, metodi, header, installazione reale della PWA e raffica locale di 170 richieste con risposte 429. I [limiti richieste](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) e [connessioni](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html) riducono abusi HTTP; non proteggono da saturazione della banda. TLS, firewall, aggiornamenti del sistema e mitigazione volumetrica del provider richiedono il successivo lavoro su Contabo.
+Tested with Nginx OSS 1.30.9 compiled in `/tmp` from the [official sources](https://nginx.org/en/download.html), with no system installation or public port. SHA-256 of the archive consulted: `ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf414039`. Checked: syntax, forbidden files, methods, headers, a real PWA installation and a local burst of 170 requests with 429 responses. The [request limits](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html) and [connection limits](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html) reduce HTTP abuse; they do not protect against bandwidth saturation. TLS, firewall, system updates and provider volumetric mitigation require the later work on Contabo.
 
-## Verifiche e margini residui
+## Checks and remaining margins
 
-65 test Node e 14 prove Chromium passati; `npm audit` non segnala vulnerabilità note nelle dipendenze installate, comprese quelle di sviluppo. Le prove includono il payload Primal #253, firme modificate, limiti di memoria, cancellazioni legate all’autore, code WebSocket, stream JSON eccessivi, redirect avatar, consenso, lingue, PoW, PWA e thread legacy. Il controllo Nginx è aggiuntivo.
+65 Node tests and 14 Chromium tests passed at the time of these measurements; `npm audit` reported no known vulnerabilities in the installed dependencies, development ones included. The tests include the Primal #253 payload, modified signatures, memory limits, author-bound deletions, WebSocket queues, oversized JSON streams, avatar redirects, consent, languages, PoW, the PWA and legacy threads. The Nginx check is additional. Current test counts are in [TESTING.md](TESTING.md).
 
-Non è un audit indipendente o una dimostrazione di assenza di vulnerabilità sconosciute. Restano prove con signer/wallet/relay reali e dispositivi mobili, revisione madrelingua delle traduzioni e verifiche del server prima del deploy. Le misure sopra descrivono gli interventi dell’11 dicembre; il caricamento iniziale è stato ulteriormente ottimizzato il 12 dicembre, come riportato sotto.
+This is not an independent audit or a demonstration of the absence of unknown vulnerabilities. Tests with real signers/wallets/relays and mobile devices, native-speaker review of the translations and server checks before deployment remain. The measurements above describe the 11 December changes; initial loading was optimised further on 12 December, as reported below.
 
-## Ottimizzazioni del 12 dicembre 2026
+## Optimisations of 12 December 2026
 
-Confronto con il primo commit `66cf96d`, pubblicato prima di questi interventi. Dimensioni in kB decimali; gzip usa `node:zlib` con le stesse impostazioni per entrambi i bundle.
+Comparison with the first commit `66cf96d`, published before these changes. Sizes in decimal kB; gzip uses `node:zlib` with the same settings for both bundles. These figures were measured on `main` **before** the Underground Glass redesign was merged; the merged figures follow in the next section.
 
-| Risorsa | Prima | Dopo | Riduzione |
+| Resource | Before | After | Reduction |
 | --- | ---: | ---: | ---: |
-| JavaScript iniziale | 558,8 kB | 338,4 kB | 39,4% |
-| JavaScript iniziale gzip | 198,0 kB | 115,2 kB | 41,8% |
-| Logo dell’interfaccia | 1.260,1 kB | 51,6 kB | 95,9% |
-| Font normale per testo latino | 319,1 kB | 127,6 kB | 60,0% |
+| Initial JavaScript | 558.8 kB | 338.4 kB | 39.4% |
+| Initial JavaScript gzip | 198.0 kB | 115.2 kB | 41.8% |
+| Interface logo | 1,260.1 kB | 51.6 kB | 95.9% |
+| Regular font for Latin text (Ubuntu Sans) | 319.1 kB | 127.6 kB | 60.0% |
 
-Le pagine social e i loro editor, Markdown/DOMPurify e il signer remoto sono moduli caricati su richiesta. Gli import Nostr usano i punti di ingresso specifici della libreria. La cache delle icone evita di ricostruire ripetutamente gli stessi SVG e l’osservatore delle traduzioni cerca gli antenati dei nodi modificati senza confrontare ogni nodo con tutti gli altri.
+The social pages and their editors, Markdown/DOMPurify and the remote signer are modules loaded on demand. The Nostr imports use the library's specific entry points. The icon cache avoids rebuilding the same SVGs repeatedly, and the translation observer looks for the ancestors of modified nodes without comparing every node with all the others.
 
-Il caricamento social mantiene una generazione di navigazione: cambiare pagina o identità annulla il montaggio pendente. Errori di caricamento vengono mostrati e la navigazione può essere ritentata. Il pulsante del signer impedisce richieste concorrenti e ricontrolla la sessione prima di aprire il dialogo.
+Social loading keeps a navigation generation: changing page or identity cancels the pending mount. Loading errors are shown and navigation can be retried. The signer button prevents concurrent requests and rechecks the session before opening the dialog.
 
-Il logo originale resta in `notices/logo-original.png`; il sito usa una versione da 256 px e icone PWA separate da 192/512 px. I font latini comprendono accenti combinati, simboli e legature; la copertura originale restante, greco e cirillico, usa i file completi. Verificati cmap e assi variabili contro gli originali. Gli intervalli CSS evitano di scaricare il font completo per un simbolo che richiede comunque un font di sistema. Le risorse si rigenerano con `scripts/optimize-assets.py` e dipendenze Python fissate, senza aggiungere dipendenze alla build del sito.
+The original logo stays in `notices/logo-original.png`; the site uses a 256 px version and separate 192/512 px PWA icons. They are regenerated with `scripts/optimize-assets.py` and a pinned Python dependency, without adding dependencies to the site build.
 
-Nel benchmark con 160 note, Chromium e CPU 4×, la prima misura del 12 dicembre aveva 159 ms di blocco oltre 50 ms, task massimo 84 ms e 360 mutazioni. L’ultima esecuzione completa ha registrato rispettivamente 35 ms, 63 ms e 356 mutazioni. Altre esecuzioni ottimizzate hanno oscillato fra 9 e 373 ms di blocco; la macchina era impegnata anche da compilazioni esterne al progetto. Questi tempi sono quindi indicativi, senza un miglioramento percentuale affidabile, e non rappresentano Core Web Vitals raccolti da utenti reali. I JSON dell’esecuzione iniziale e dell’ultima completa sono in `artifacts/performance-baseline-20261212.json` e `artifacts/performance-optimized-20261212.json`.
+In the 160-note benchmark, Chromium and 4× CPU, the first measurement of 12 December had 159 ms of blocking over 50 ms, a maximum task of 84 ms and 360 mutations. The last full run recorded 35 ms, 63 ms and 356 mutations respectively. Other optimised runs fluctuated between 9 and 373 ms of blocking; the machine was also busy with builds outside the project. These times are therefore indicative, with no reliable percentage improvement, and do not represent Core Web Vitals collected from real users. The JSON files of the initial run and the last complete one are in `artifacts/performance-baseline-20261212.json` and `artifacts/performance-optimized-20261212.json`.
 
-Il controllo `npm run perf:budget`, dopo la build, impone meno di 360 kB di JavaScript iniziale, 125 kB gzip, 60 kB per il logo e 135 kB per il font latino normale. Verifica inoltre che la shell offline includa tutti i chunk e tutti i font. Il report è `artifacts/performance-build.json`.
+The initial JavaScript values describe Home's code before optional features are opened. Installing the PWA afterwards also downloads the deferred modules, all the catalogs and the fonts, to keep them available offline: these bytes did not disappear from the overall download. The startup test isolates page loading by disabling the service worker and records the real downloads in `artifacts/performance-startup.json`.
 
-I valori del JavaScript iniziale descrivono il codice della Home prima dell’apertura delle funzioni opzionali. L’installazione della PWA scarica successivamente anche i moduli differiti, tutti i cataloghi e i font, per conservarne l’uso offline: questi byte non sono scomparsi dal download complessivo. Il nuovo test di avvio isola il caricamento della pagina disabilitando il service worker e registra i download effettivi in `artifacts/performance-startup.json`.
+## After merging the Underground Glass redesign (12 December 2026)
 
-Passano 68 test Node e 16 prove Chromium: navigazione desktop/mobile, accessibilità, 27 lingue, PoW, download differiti e uso offline di editor e signer mai aperti online. Sono stati aggiornati i test che si riferivano ai requisiti precedenti: pulsante Sondaggi nella navigazione, vecchio campo destinatario chat e avatar Blob caricati solo su consenso. I media nativi possono seguire redirect e non hanno il limite di byte del vecchio caricatore Blob; la disattivazione degli avatar impedisce le relative richieste, mentre le richieste abilitate non inviano referrer.
+The redesign replaced Ubuntu Sans with Geist and Space Grotesk and added a lot of interface (composer tools, scheduling, Orbit cards, palette, persistent sign-in, local relays). Measured on the merged tree with `npm run build && npm run perf:budget`:
+
+| Resource | Merged |
+| --- | ---: |
+| Initial JavaScript | 466.2 kB |
+| Initial JavaScript gzip | 158.4 kB |
+| Deferred chunks (on demand) | `social-pages` 157.0 kB, `remote-signer` 33.6 kB, `login-dialog` 2.2 kB, `pow-worker` 28.1 kB |
+| Interface logo | 51.6 kB |
+| Latin font (`geist-latin.woff2`) | 29.4 kB |
+
+Initial JavaScript grew by about 128 kB (about 43 kB gzip) compared with the 12 December optimisation, which is the real cost of the redesign's features; the social pages and the remote signer are still split out of the entry chunk, and the persistent session restore loads the signer module through the same on-demand loader (`ensureRemoteSession()`). The Ubuntu Sans Latin subsets from the earlier optimisation were removed because nothing references them any more. Possible next steps to claw this back: split the composer extras (GIF, emoji data) and the settings tabs out of the entry chunk.
+
+After `npm run build`, `npm run perf:budget` enforces less than 480 kB of initial JavaScript, 165 kB gzip, 60 kB for the logo and 60 kB for the Latin font. It also verifies that the offline shell includes every chunk and every font. The report is `artifacts/performance-build.json`. The Chromium startup test (`e2e/loading.spec.js`) holds the same 480 kB limit for what Home really downloads.
+
+The tests that still referred to the earlier requirements were updated: the Polls navigation button, the old chat recipient field, and avatars loaded only with consent. Native media can follow redirects and do not have the byte limit of the old Blob loader; switching avatars off prevents their requests, and enabled requests send no referrer.

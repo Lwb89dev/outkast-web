@@ -1,10 +1,10 @@
-# OUTKAST web — basi del client
+# OUTKAST web — client foundations
 
-Client Nostr statico. Il browser comunica direttamente con i relay: Contabo dovrà soltanto servire i file compilati. Nessun relay OUTKAST, servizio Google, telemetria, wallet custodial o rewards.
+A static Nostr client. The browser talks to relays directly: Contabo only needs to serve the compiled files. There is no OUTKAST relay, no Google service, no telemetry, no custodial wallet and no rewards.
 
-## Sviluppo
+## Development
 
-Per gli strumenti di sviluppo e test usare Node.js 24.15+ (oppure 22.22.2+ o 26+).
+Use Node.js 24.15+ (or 22.22.2+, or 26+) for the development and test tooling.
 
 ```sh
 npm ci
@@ -12,11 +12,11 @@ npm run dev
 npm test
 ```
 
-`npm run build` genera `dist/`. I test ricompilano prima l'applicazione e usano relay e wallet simulati: non pubblicano eventi reali e non spendono fondi.
+`npm run build` produces `dist/`. The tests rebuild the application first and use simulated relays and wallets: they never publish real events and never spend funds.
 
-## Controllo delle prestazioni
+## Performance checks
 
-La Home carica il proprio codice iniziale; editor social, Markdown e signer remoto vengono caricati quando si aprono le relative funzioni. La shell PWA conserva anche questi moduli per l’uso offline. I font latini hanno un sottoinsieme dedicato, mentre greco e cirillico mantengono i font completi.
+Home loads only its own initial code. The social editors, Markdown and the remote signer are loaded when the matching feature is opened, and the PWA shell keeps those modules for offline use. The self-hosted fonts are split by `unicode-range`, so a browser downloads only the subsets the page actually uses.
 
 ```sh
 npm run build
@@ -24,127 +24,128 @@ npm run perf:budget
 npm run test:ui
 ```
 
-`perf:budget` controlla JavaScript iniziale, dimensioni di logo e font e presenza dei moduli nella cache offline. I test Chromium controllano anche i download effettivi della Home, il cambio pagina durante un download e l’apertura offline di funzioni mai visitate. Misure e limiti sono in [PERFORMANCE-SECURITY.md](PERFORMANCE-SECURITY.md); i report locali finiscono in `artifacts/performance-*.json`.
+`perf:budget` checks the initial JavaScript, the logo and font sizes, and that every module is present in the offline cache. The Chromium tests also check the real downloads of Home, a page change while a download is still in flight, and offline opening of features that were never visited. Measurements and limits are in [PERFORMANCE-SECURITY.md](PERFORMANCE-SECURITY.md); local reports are written to `artifacts/performance-*.json`.
 
-Logo e font ottimizzati sono già inclusi. Per rigenerarli dagli originali in `notices/`, seguire le istruzioni nello script opzionale [optimize-assets.py](scripts/optimize-assets.py), con le dipendenze Python fissate in `scripts/assets-requirements.txt`. Non servono per compilare o eseguire il sito.
+The optimised logo and icons are already included. To regenerate them from the originals in `notices/`, follow the instructions in the optional script [optimize-assets.py](scripts/optimize-assets.py), with the Python dependency pinned in `scripts/assets-requirements.txt`. They are not needed to build or run the site.
 
-## Interfaccia OUTKAST
+## The OUTKAST interface
 
-Il webclient riprende logo e palette dell’app Android e li porta nell’identità **Underground Glass**: vetro fumé con accento brace (#FF6338), pannelli flottanti, feed editoriale aperto, pannello contestuale **Orbit**. Temi scuro (predefinito), chiaro, OLED e di sistema; trasparenza ridotta, densità e movimento regolabili da Impostazioni → Aspetto. Font (Geist e Space Grotesk) e icone Lucide sono serviti localmente, senza CDN, Google Fonts o servizi Google. Vedi [docs/UNDERGROUND_GLASS_DESIGN_SYSTEM.md](docs/UNDERGROUND_GLASS_DESIGN_SYSTEM.md) e [docs/UI_UX_REDESIGN_REPORT.md](docs/UI_UX_REDESIGN_REPORT.md).
+The web client takes the logo and palette of the Android app into the **Underground Glass** identity: smoked glass with an ember accent (#FF6338), floating panels, an open editorial feed and a contextual **Orbit** panel. Dark (default), light, OLED and system themes are available; reduced transparency, density and motion can be adjusted in Settings → Appearance. Fonts (Geist and Space Grotesk) and Lucide icons are served locally, with no CDN, Google Fonts or Google services. See [docs/UNDERGROUND_GLASS_DESIGN_SYSTEM.md](docs/UNDERGROUND_GLASS_DESIGN_SYSTEM.md) and [docs/UI_UX_REDESIGN_REPORT.md](docs/UI_UX_REDESIGN_REPORT.md).
 
-Navigazione laterale su desktop; dock con Home, Scopri, Orbit, Notifiche e Messaggi su mobile. Orbit raccoglie tutte le sezioni. I controlli principali hanno aree interattive di almeno 44 px; le note hanno azioni etichettate e un menu per le opzioni secondarie. Il composer mantiene gli allegati espandibili e supporta Ctrl/⌘ + Invio. Per gli ospiti resta inizialmente compatto; dopo l’accesso il benvenuto lascia spazio al feed.
+Navigation is a side rail on desktop and a dock on mobile (below 900 px) with Home, Discover, Notifications, Messages and a menu for the rest. On narrow screens Orbit opens as a sheet from the header and lists every section. Primary controls have touch targets of at least 44 px; notes have labelled actions and a menu for secondary options. The composer keeps attachments expandable and supports Ctrl/⌘ + Enter. For guests it starts compact; after sign-in the welcome gives way to the feed.
 
-Le transizioni delle intestazioni, l’apertura dei dialoghi, il feedback dei pulsanti e i toast usano la Web Animations API e rispettano `prefers-reduced-motion`. Le note invariate restano montate durante gli aggiornamenti, conservando media già caricati, menu e ancoraggio dello scroll.
+Header transitions, dialog opening, button feedback and toasts use the Web Animations API and respect `prefers-reduced-motion`. Unchanged notes stay mounted during updates, preserving already loaded media, menus and the scroll anchor.
 
-Per le verifiche visuali ripetibili:
+For repeatable visual checks:
 
 ```sh
 npx playwright install chromium --only-shell
 npm run test:ui
 ```
 
-Il comando compila e avvia una preview temporanea, usa relay e signer simulati, controlla navigazione, tastiera, accessibilità con axe e larghezze mobile/desktop. Gli screenshot finiscono in `artifacts/`.
+The command builds and starts a temporary preview, uses simulated relays and signers, and checks navigation, keyboard use, accessibility with axe, and mobile/desktop widths. Screenshots are written to `artifacts/`.
 
-## Profili, feed e antispam
+## Profiles, feeds and anti-spam
 
-Avatar HTTPS su consenso, con caricamento automatico opzionale nelle impostazioni e fallback all’iniziale. Il download usa CORS, senza credenziali, referrer o redirect, con limite di 2 MiB. Gli URL locali, IP letterali, non HTTPS e dei principali domini Google sono esclusi. Le immagini del contenuto delle note continuano a richiedere un’azione esplicita. I nomi usano una cache pubblica verificata e richieste kind 0 raggruppate: vengono aggiornati al primo evento, senza attendere la directory relay.
+Profile pictures from public HTTPS hosts load by default and can be switched off in Settings → Privacy; the initial letter is the fallback. They are native lazy images: loaded only near the viewport, four at a time, with a 15 second timeout and no referrer. Local URLs, literal IPs, non-HTTPS URLs and the main Google domains are excluded. Native images can follow redirects and have no byte limit, and the image server sees the reader's IP address; the Privacy switch exists for exactly that reason. Photos, video and audio attached to notes follow the same pattern with their own switch ("Load note images"); notes marked sensitive stay blurred and inert until revealed. Names use a verified public cache and batched kind 0 requests: they are updated on the first event, without waiting for the relay directory.
 
-La scheda profilo si apre su hover, focus o tocco dell’avatar. Le azioni comprendono follow, DM, blocco locale e silenziamento. Con la tastiera, Freccia giù entra nelle azioni ed Esc chiude. Il blocco nasconde contenuti e impedisce i DM in questo client; il silenziamento lascia disponibili i DM. Le liste sono separate per identità e il blocco non viene pubblicato come lista pubblica.
+The profile card opens on hover, focus or tap of the avatar. Its actions are follow, DM, local block and mute. With the keyboard, Arrow Down enters the actions and Esc closes the card. Blocking hides content and prevents DMs in this client; muting leaves DMs available. Lists are separate per identity, and a block is never published as a public list.
 
-Seguiti e follower derivano dalle versioni più recenti delle liste kind 3 firmate. I follower vengono confermati recuperando anche la lista corrente del candidato, così una vecchia lista non lo fa risultare ancora un follower. Il simbolo `+` indica un minimo osservato sui relay scelti, non un totale globale; gli elenchi hanno caricamento aggiuntivo. Un dato non ricevuto non viene inventato come zero.
+Following and followers come from the latest versions of signed kind 3 lists. Followers are confirmed by also fetching the candidate's current list, so an old list cannot keep someone listed as a follower. The `+` sign marks a minimum observed on the selected relays, not a global total; the lists load more on demand. Data that was not received is never invented as zero.
 
-- **Per te**: freschezza, vicinanza nella rete e interazioni di autori distinti.
-- **Seguiti**: ordine cronologico dei contatti diretti.
-- **Amici di amici**: autori sostenuti dalle liste correnti dei contatti, in ordine cronologico.
-- **Tendenze**: eventi delle ultime 48 ore con interazioni osservate, duplicati rimossi e massimo due note per autore. Le interazioni vengono richieste anche quando la classifica iniziale è vuota.
+- **For you**: freshness, closeness in the network and interactions from distinct authors.
+- **Following**: chronological order of direct contacts.
+- **Friends of friends**: authors endorsed by the current lists of the contacts, in chronological order.
+- **Trending**: events from the last 48 hours with observed interactions, duplicates removed and at most two notes per author. Interactions are requested even when the initial ranking is empty.
 
-Il web of trust è attivo per default all’accesso e comprende sé stessi, i contatti diretti e il secondo livello. La soglia è configurabile da una a cinque conferme indipendenti. Senza contatti il feed protetto rimane vuoto o contiene soltanto le proprie note: non passa silenziosamente al pubblico. Per gli ospiti non viene simulata una rete personale. La costruzione consulta fino a 1000 contatti e conserva fino a 5000 autori di secondo livello; lo stato mostra la copertura ricevuta. WoT e antispam riducono lo spam senza prometterne l’assenza.
+The web of trust is on by default after sign-in and covers yourself, your direct contacts and the second level. The threshold is configurable from one to five independent endorsements. Without contacts the protected feed stays empty or contains only your own notes: it never silently falls back to the public feed. Guests are not given a simulated personal network. Building it reads up to 1000 contacts and keeps up to 5000 second-level authors; the status shows the coverage received. WoT and anti-spam reduce spam without promising its absence. Orbit's trending cards read a wider three-level web (follows, their follows, and theirs); the third level only widens what Orbit may call traction and never feeds the protected timeline.
 
-Il filtro considera anche PoW NIP-13 verificato, menzioni e hashtag eccessivi, link ripetuti e caratteri invisibili. Il PoW non scavalca il WoT. Le nuove note usano di default 12 bit di mining in Web Worker; difficoltà e soglia in lettura sono configurabili. Il processo ha un limite di 20 secondi, si può annullare conservando la bozza, e il risultato viene confrontato con il testo originale prima di chiedere la firma. Browser senza Worker non attivano il mining.
+The filter also considers verified NIP-13 proof of work, excessive mentions and hashtags, repeated links and invisible characters. Proof of work does not override the WoT. New notes mine 12 bits by default in a Web Worker; the difficulty and the reading threshold are configurable. Mining is capped at 20 seconds, can be cancelled while keeping the draft, and the result is compared with the original text before a signature is requested. Browsers without Worker support do not enable mining.
 
-I suoni di like, pubblicazione e zap confermato da NWC sono sintetizzati localmente con Web Audio, dopo un gesto dell’utente. Volume e disattivazione sono nelle impostazioni. Nessun file audio esterno, tracker o autoplay all’apertura.
+The sounds for likes, publishing and NWC-confirmed zaps are synthesised locally with Web Audio, after a user gesture. Volume and mute are in the settings. There are no external audio files, trackers or autoplay on open.
 
-## Lingue e cataloghi locali
+## Languages and local catalogs
 
-Sono disponibili le **24 lingue ufficiali UE più cinese, giapponese e russo**. Il browser determina la prima scelta; la preferenza manuale è salvata per identità, mentre quella ospite resta separata. Non si presume che una chiave Nostr riveli la lingua della persona. Nomi, post, articoli e messaggi degli utenti restano nella lingua originale. Le date usano la locale attiva.
+The UI is available in the **24 official EU languages plus Chinese, Japanese and Russian**. The browser decides the first choice; a manual preference is stored per identity, while the guest preference stays separate. A Nostr key is never assumed to reveal a person's language. Names, posts, articles and messages written by users stay in their original language. Dates use the active locale.
 
-I cataloghi JSON sono in `public/locales/` e fanno parte della shell offline. `src/i18n/source.json` registra i messaggi dell’interfaccia. La copertura e i segnaposto sono verificati nei test. Non c’è un servizio di traduzione a runtime e nessun dato degli utenti viene inviato ai modelli.
+The JSON catalogs are in `public/locales/` and are part of the offline shell. `src/i18n/source.json` records the interface messages. Coverage and placeholders are checked by the tests. There is no translation service at runtime and no user data is sent to any model. New interface strings are written in Italian in the templates; other locales fall back to English until the machine translation is rerun.
 
-La base dei cataloghi è stata generata **in locale** con M2M100 (MIT) e OPUS-MT per il maltese (Apache-2.0), con correzioni manuali per i controlli principali. Restano da revisionare con madrelingua i testi estesi, in particolare quelli relativi ai pagamenti, prima della produzione. Le revisioni esatte dei modelli sono in `public/locales/provenance.json`. La procedura opzionale è `scripts/translate-catalogs.py`; il sito non richiede Python né modelli per funzionare.
+The catalog base was generated **locally** with M2M100 (MIT) and OPUS-MT for Maltese (Apache-2.0), with manual corrections for the main controls. The longer texts, especially those about payments, still need a native-speaker review before production. The exact model revisions are in `public/locales/provenance.json`. The optional procedure is `scripts/translate-catalogs.py`; the site needs neither Python nor models to work.
 
 ```sh
 node scripts/extract-ui.mjs
-# Solo per rigenerare i cataloghi: ambiente Python con le dipendenze documentate nello script.
+node scripts/sync-locales.mjs
+# Only to regenerate the catalogs: a Python environment with the dependencies documented in the script.
 python scripts/translate-catalogs.py
 node scripts/apply-locale-overrides.mjs
 ```
 
-## Funzioni presenti
+## Features
 
-- Feed globale o di un singolo relay, seguiti, paginazione.
-- Accesso NIP-07 tramite estensione oppure NIP-46 con bunker e pairing nostrconnect. Nessun login con nsec. La chiave temporanea di trasporto del signer remoto resta solo in memoria; logout e chiusura della sessione ne eliminano il materiale locale.
-- Pubblicazione di note e hashtag, risposte NIP-10, citazioni con riferimenti Nostr cliccabili, reazioni e repost con stato personale e annullamento. Le cancellazioni NIP-09 ricevute vengono applicate solo se firmate dall’autore corretto; le versioni eliminate degli articoli non riappaiono.
-- Composer indipendente con bozze locali per identità: conserva testo, risposta e allegati passando tra le pagine e dopo il riavvio.
-- Upload pubblico Blossom (BUD-02/BUD-11) su un server HTTPS scelto dall’utente: immagini, video e audio fino a 25 MB; autorizzazione limitata a server e hash, verifica del descrittore e metadati `imeta`.
-- Profili e modifica dei metadati, conservando i campi non gestiti dal form.
-- Ricerca NIP-50 per note, persone, articoli, sondaggi e community, con filtro locale e paginazione. Lookup e verifica NIP-05 senza redirect, apertura dei riferimenti pubblici Nostr e consultazione dei seguiti dei profili.
-- Conversazioni con recupero della radice e degli antenati, risposte ordinate e indicazione dei messaggi precedenti mancanti. Notifiche con filtri, letti/non letti separati per identità, badge e storico.
-- Segnalibri e silenziamento locali separati per identità, importazione e gestione delle liste NIP-51 pubbliche e private. Gli elementi privati sbloccati restano solo in memoria. L’editor conserva gli altri tipi di tag, legge anche liste legacy NIP-04 e cifra le nuove modifiche con NIP-44.
-- Chat individuali NIP-17/NIP-44/NIP-59 con estensione o signer remoto compatibile: conversazioni separate, non letti della sessione, storico paginato, decifratura in coda, errore e ripetizione esplicita degli invii sugli stessi gift wrap. Gli invii parziali ritentano solo la copia mancante. Messaggi decifrati soltanto in memoria.
-- NWC NIP-47: connessione in memoria, negoziazione NIP-44/NIP-04 e pagamento esplicito di fatture BOLT11. Le risposte sono correlate alla richiesta e al wallet.
-- Link e media caricati su richiesta. Nessun caricamento automatico delle immagini delle note.
-- Statistiche ricevute dai relay per risposte dirette, reazioni e repost, aggiornate dalle cancellazioni; totali zap deduplicati per payment hash, includendo solo ricevute verificate.
-- Relay personali NIP-65: carica/pubblica la propria lista lettura/scrittura e seleziona fino a quattro relay. Il client applica una policy che limita letture, storico e pubblicazioni ai relay selezionati, senza aprire automaticamente le outbox dei contatti. NWC e signer remoto usano connessioni separate richieste esplicitamente dall’utente.
-- Riconnessione delle sottoscrizioni ai relay, diagnostica delle connessioni e delle pubblicazioni, ritentativo esplicito solo sui relay che non hanno accettato l’evento. Autenticazione NIP-42 facoltativa e revocabile per singolo relay e identità, inclusi i relay scoperti tramite directory.
-- Zap NIP-57 da profili e note: crea una fattura vincolata alla richiesta firmata e all’importo, poi paga con NWC o copia nel wallet.
-- PWA con interfaccia disponibile offline e cache limitata ai file statici. Richiede HTTPS o localhost; la rete Nostr continua a richiedere connessione.
-- Salvati locali e NIP-51 anche per articoli, sondaggi e community, mantenendo distinti riferimenti pubblici e cifrati.
-- Articoli NIP-23: esplorazione, creazione, bozze locali, anteprima Markdown, modifica con indirizzo stabile e data originale, richiesta di eliminazione, commenti e risposte NIP-22.
-- Sondaggi NIP-88: creazione con scelta singola o multipla, scadenza, voto pubblico e risultati con l’ultima risposta valida per chiave pubblica.
-- Community moderate NIP-72: esplorazione, creazione e modifica dei metadati e moderatori, iscrizioni pubbliche NIP-51, proposte e risposte NIP-22, approvazioni dei moderatori correnti, ritiro delle proprie approvazioni ed eliminazione dei propri post.
-- Notifiche anche per commenti e approvazioni, con apertura della nota, articolo o community corretta.
-- URL interni per pagine, profili, conversazioni, articoli, sondaggi e community, con cronologia del browser.
+- Global or single-relay feed, following, pagination.
+- Sign-in with a NIP-07 extension or NIP-46 with a bunker and nostrconnect pairing. No nsec sign-in. The browser remembers *how* to reconnect (the extension's public key, or for a remote signer the signer's relays and this browser's throwaway transport key — never the account key) so a reload does not sign you out; "Disconnect" removes the record. See [SECURITY.md](SECURITY.md).
+- Notes and hashtags, NIP-10 replies, quotes with clickable Nostr references and quote cards, reactions and reposts with personal state and undo. Received NIP-09 deletions are applied only when signed by the right author; deleted article versions do not come back.
+- An independent composer with local drafts per identity (and per conversation): it keeps text, reply and attachments across pages and restarts. Tools for photos/video, GIFs, polls, emoji and scheduling. A scheduled note is a local queue of unsigned notes, signed and sent only while OUTKAST is open.
+- Public Blossom uploads (BUD-02/BUD-11): images, video and audio up to 25 MB; authorisation limited to server and hash, descriptor verification and `imeta` metadata. Every profile starts with two default Blossom servers (editable), and the other servers are tried when one fails.
+- Profiles and metadata editing, keeping the fields the form does not manage.
+- NIP-50 search for notes, people, articles, polls and communities, with local filtering and pagination, plus an advanced search with operators. NIP-05 lookup and verification without redirects, opening of public Nostr references and browsing of a profile's follows. A Ctrl/⌘+K command palette searches locally and makes no network request while typing.
+- Conversations with root and ancestor recovery, ordered replies and an indication of missing earlier messages. Notifications with filters, read/unread state per identity, badges and history.
+- Local bookmarks and mutes, separate per identity, import and management of public and private NIP-51 lists. Unlocked private items stay in memory only. The editor preserves other tag types, also reads legacy NIP-04 lists and encrypts new changes with NIP-44.
+- One-to-one NIP-17/NIP-44/NIP-59 chats with a compatible extension or remote signer: separate conversations, unread counts for the session, paginated history, queued decryption, an error with an explicit retry that reuses the same gift wraps. Partial sends retry only the missing copy. Messages are decrypted in memory only.
+- NWC NIP-47: in-memory connection, NIP-44/NIP-04 negotiation and explicit payment of BOLT11 invoices. Responses are correlated with the request and the wallet.
+- Statistics received from relays for direct replies, reactions and reposts, updated by deletions; zap totals deduplicated by payment hash, including only verified receipts.
+- Personal NIP-65 relays: load/publish your own read/write list and choose the relays you use. There is no four-relay cap (a safety ceiling of 32 applies). The client applies a policy that limits reads, history and publishing to the selected relays and never opens contacts' outboxes automatically. A local `ws://` relay is accepted only for `localhost` or `127.0.0.1`, added manually with an explicit confirmation. NWC and the remote signer use separate connections that the user requests explicitly.
+- Reconnection of relay subscriptions, diagnostics of connections and publishing, explicit retry only on the relays that did not accept the event. Optional NIP-42 authentication, revocable per relay and identity, including relays discovered through the directory.
+- NIP-57 zaps from profiles and notes: creates an invoice bound to the signed request and the amount, then pays with NWC or copies it to the wallet.
+- A PWA whose interface works offline, with a cache limited to static files. It needs HTTPS or localhost; the Nostr network still needs a connection.
+- Local saves and NIP-51 lists also for articles, polls and communities, keeping public and encrypted references distinct.
+- NIP-23 articles: browsing (Following / Web of trust / Global scopes), creation, local drafts, Markdown preview, editing with a stable address and original date, deletion request, NIP-22 comments and replies.
+- NIP-88 polls: creation with single or multiple choice, expiry, public voting and results using the latest valid response per public key. Polls appear in the feed; they have no navigation entry.
+- Moderated NIP-72 communities, presented as subreddit-style cards: browsing, creation and editing of metadata and moderators, public NIP-51 memberships, NIP-22 proposals and replies, approvals by current moderators, withdrawal of your own approvals and deletion of your own posts.
+- Notifications also for comments and approvals, opening the correct note, article or community.
+- Orbit, the contextual side panel, with three data cards — what is going on (hashtags), trending notes and people to follow — plus your relay network. The first two have 4/12/24 hour windows (24 by default, remembered locally). They read only from your web of trust, store nothing beyond the session and never show sensitive notes.
+- Internal URLs for pages, profiles, conversations, articles, polls and communities, with browser history.
 
-## Limiti attuali
+## Current limits
 
-Questa è una base di sviluppo, non una versione completa. I risultati dipendono dai relay configurati: la ricerca non è un indice di tutta Nostr e i feed hanno caricamenti limitati. L'eliminazione è una richiesta ai relay, non una garanzia di cancellazione.
+This is a development foundation, not a finished release. Results depend on the configured relays: search is not an index of all of Nostr and feeds load a limited amount. Deletion is a request to relays, not a guarantee of erasure.
 
-Le chat supportano solo conversazioni individuali kind 14; non ancora gruppi o allegati cifrati. Lo storico viene caricato progressivamente dai relay disponibili. I relay scoperti che richiedono autenticazione appaiono tra le richieste nelle impostazioni: la firma è consentita soltanto dopo autorizzazione esplicita per l’identità corrente. L’estensione può chiedere autorizzazione per decifrare ogni messaggio. I relay scelti devono accettare gift wrap.
+Chats support only one-to-one kind 14 conversations; groups and encrypted attachments are not supported yet. History is loaded progressively from the available relays. Discovered relays that require authentication appear among the requests in the settings: signing is allowed only after explicit authorisation for the current identity. The extension may ask for permission to decrypt each message. The chosen relays must accept gift wraps.
 
-I segnalibri e i silenziati restano locali finché non si usano i pulsanti di sincronizzazione. I pulsanti di aggiunta pubblica conservano i contenuti privati e non promuovono gli elementi sbloccati a pubblici. L’editor completo consente di rimuovere o spostare gli elementi gestiti e controlla che la versione remota non sia cambiata prima del salvataggio. Gli elementi cifrati vanno sbloccati nuovamente dopo il logout o la chiusura della scheda.
+Bookmarks and mutes stay local until the sync buttons are used. The buttons that add public items preserve private content and never promote unlocked items to public ones. The full editor allows removing or moving the managed items and checks that the remote version has not changed before saving. Encrypted items must be unlocked again after logout or after the tab is closed.
 
-Le bozze sono memorizzate in chiaro nel browser: contengono il testo destinato alla pubblicazione, non messaggi privati. Gli upload sono pubblici e conservano i metadati originali del file. Il server Blossom deve supportare CORS. Non viene selezionato un fornitore predefinito.
+Drafts are stored in plain text in the browser: they contain text meant for publication, not private messages. Scheduled notes are stored the same way, unsigned. Uploads are public and keep the file's original metadata — photos keep their EXIF, including location, which OUTKAST does not strip yet. The Blossom server must support CORS.
 
-Gli zap supportano un solo destinatario, senza split. Importo, scadenza e hash della descrizione vengono controllati prima del pagamento; la verifica crittografica della firma BOLT11 spetta al wallet. Il pagamento viene confermato solo con un preimage corrispondente al payment hash. Dopo un timeout verificare l’esito nel wallet prima di riprovare. Le ricevute vengono controllate per firma Nostr, richiesta firmata, destinatario/oggetto, chiave del provider LNURL, importo, hash della descrizione, LNURL opzionale e preimage se presente. Le fatture storiche scadute sono ammesse come ricevute; ricevute non verificabili non contribuiscono ai conteggi. La fiducia finale nella dichiarazione di pagamento rimane quella prevista dal protocollo verso il provider LNURL.
+Zaps support a single recipient, with no splits. Amount, expiry and description hash are checked before payment; cryptographic verification of the BOLT11 signature is left to the wallet. A payment is confirmed only with a preimage that matches the payment hash. After a timeout, check the outcome in the wallet before retrying. Receipts are checked for the Nostr signature, the signed request, recipient/target, the LNURL provider key, amount, description hash, optional LNURL and the preimage when present. Expired historical invoices are accepted as receipts; receipts that cannot be verified do not contribute to the counts. The final trust in the payment claim remains the one the protocol places in the LNURL provider.
 
-La policy del pool ammette al massimo quattro relay pubblici contemporanei. La lista NIP-65 personale viene applicata all’accesso; i suggerimenti presenti negli eventi e le liste dei contatti non espandono le connessioni. La propagazione dipende dai relay comuni e non è garantita verso server non selezionati. I conteggi rappresentano gli eventi ricevuti dai relay consultati, non totali globali. Le cancellazioni sono recuperate anche per gli eventi già caricati.
+The pool policy limits public connections to the relays you select (at most 32 in total). Your NIP-65 list is applied at sign-in; suggestions found in events and contacts' lists do not expand the connections. Propagation depends on shared relays and is not guaranteed towards servers that are not selected. Counts represent the events received from the consulted relays, not global totals. Deletions are also fetched for events that are already loaded.
 
-Le community usano il formato pubblico NIP-72 per compatibilità con i client esistenti; lo standard è attualmente indicato come `unrecommended`, e non rappresenta una implementazione dei gruppi NIP-29. Le approvazioni vengono rivalutate rispetto ai moderatori della versione corrente della community. Le iscrizioni possono conservare elementi privati preesistenti, ma l’editor delle iscrizioni gestisce solo quelli pubblici.
+Communities use the public NIP-72 format for compatibility with existing clients; the standard is currently marked `unrecommended`, and this is not an implementation of NIP-29 groups. Approvals are re-evaluated against the moderators of the current community version. Memberships may keep pre-existing private items, but the membership editor manages only the public ones.
 
-La scoperta carica inizialmente fino a 60 articoli, sondaggi o community; il pulsante “Carica altri” pagina i risultati. Commenti, voti, proposte e approvazioni dispongono di paginazione per relay con deduplicazione e gestione dei timestamp uguali. Relay indisponibili o limiti del server possono comunque rendere lo storico parziale. Un voto per chiave non equivale a una persona verificata: non sono implementati filtri antisybil avanzati.
+Discovery initially loads up to 60 articles, polls or communities; the "Load more" button pages the results. Comments, votes, proposals and approvals are paginated per relay with deduplication and handling of equal timestamps. Unavailable relays or server limits can still make history partial. One vote per key is not the same as one verified person: no advanced anti-Sybil filters are implemented.
 
-Le live sono escluse dal perimetro su richiesta. Restano estensioni ulteriori come gruppi privati e allegati cifrati. La verifica automatica comprende build e test di protocollo/DOM con servizi simulati. La matrice delle prove con browser, account e relay reali è in [TESTING.md](TESTING.md); queste prove restano da eseguire prima del deploy. La shell PWA è verificata con simulazione del service worker. La resa visiva e i flussi di navigazione sono verificati anche in Chromium; installazione e aggiornamento della PWA su dispositivi reali restano da provare.
+Live streams are out of scope by request. Further extensions such as private groups and encrypted attachments remain. The automated verification covers the build and protocol/DOM tests with simulated services. The matrix of tests with real browsers, accounts and relays is in [TESTING.md](TESTING.md); those tests still have to be run before deployment. The PWA shell is verified with a simulated service worker. Visual rendering and navigation flows are also verified in Chromium; installing and updating the PWA on real devices remains to be tried.
 
-Protocolli: [Blossom](https://github.com/hzrd149/blossom/tree/master/buds), [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md), [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md).
+Protocols: [Blossom](https://github.com/hzrd149/blossom/tree/master/buds), [NIP-57](https://github.com/nostr-protocol/nips/blob/master/57.md), [NIP-65](https://github.com/nostr-protocol/nips/blob/master/65.md).
 
-## Contenuti non attendibili
+## Untrusted content
 
-La regressione della [segnalazione Primal #253](https://github.com/PrimalHQ/primal-web-app/issues/253#issuecomment-7577217804) è coperta da una fixture inerte e test su testo e Markdown. Il renderer valida URL completi, disabilita HTML ed embed, sanitizza il Markdown e non richiede firme o pagamenti durante la lettura. La build aggiunge una CSP che blocca script inline, eval, frame e oggetti. Vedi [SECURITY.md](SECURITY.md).
+The regression from [Primal report #253](https://github.com/PrimalHQ/primal-web-app/issues/253#issuecomment-7577217804) is covered by an inert fixture and tests on text and Markdown. The renderer validates complete URLs, disables HTML and embeds, sanitises Markdown and requires no signatures or payments while reading. The build adds a CSP that blocks inline scripts, eval, frames and objects. See [SECURITY.md](SECURITY.md).
 
-## Riferimenti e struttura
+## References and structure
 
-Logo, palette, font e riferimento Orbit: [OUTKAST Android](https://github.com/Lwb89dev/outkast), revisione consultata `e6b424defcd278d421127296ead0962d217ff78a`. L'avviso di licenza originale è in `notices/outkast-android-LICENSE.txt`; Ubuntu Sans conserva la propria licenza in `public/fonts/LICENSE.txt`. Le icone [Lucide](https://github.com/lucide-icons/lucide) sono distribuite con licenza ISC.
+Logo, palette, fonts and the Orbit reference: [OUTKAST Android](https://github.com/Lwb89dev/outkast), revision consulted `e6b424defcd278d421127296ead0962d217ff78a`. The original licence notice is in `notices/outkast-android-LICENSE.txt`; Geist and Space Grotesk (SIL OFL 1.1) keep their licences in `public/fonts/LICENSE.txt`. The [Lucide](https://github.com/lucide-icons/lucide) icons are distributed under the ISC licence.
 
-[Jumble](https://github.com/CodyTseng/jumble) è il riferimento per esplorazione per relay, organizzazione dei servizi e copertura funzionale. Non è stato copiato il suo codice. Vedi [ARCHITECTURE.md](ARCHITECTURE.md).
+[Jumble](https://github.com/CodyTseng/jumble) is the reference for per-relay browsing, service organisation and functional coverage. Its code was not copied. See [ARCHITECTURE.md](ARCHITECTURE.md). The settings, messages and notification patterns were studied from [Nostrich](https://github.com/nostrichOS/nostrich-client) (MIT) and rewritten from scratch; see [docs/NOSTRICH_UX_ANALYSIS.md](docs/NOSTRICH_UX_ANALYSIS.md).
 
-Il polish dei feed, la distinzione tra fiducia e PoW e la gestione delle tendenze prendono spunto da [Firewisp](https://github.com/mptfire/firewisp-web), revisione consultata `587a3b4e0cf0158f742be0c5a33832f9037833fa`, e dalla sua [interfaccia pubblica](https://firewisp.de/). La classifica OUTKAST resta locale ai relay scelti; non usa la cache Primal né un relay Firewisp dedicato.
+The feed polish, the distinction between trust and PoW and the handling of trends draw on [Firewisp](https://github.com/mptfire/firewisp-web), revision consulted `587a3b4e0cf0158f742be0c5a33832f9037833fa`, and its [public interface](https://firewisp.de/). OUTKAST's ranking stays local to the selected relays; it uses neither the Primal cache nor a dedicated Firewisp relay.
 
-## Ottimizzazione e controllo di sicurezza
+## Optimisation and security review
 
-Rendering per frame, schede conservate, indici delle interazioni, traduzioni incrementali e font WOFF2 riducono il lavoro del browser. Pulsanti principali da 16 px e note da 17–18 px; azioni distribuite su più righe sui telefoni.
+Per-frame rendering, retained cards, interaction indexes, incremental translations and WOFF2 fonts reduce the browser's work. Primary buttons are 16 px and notes 17–18 px; actions wrap onto several lines on phones.
 
-Il corpo della nota si apre con clic o tastiera: contesto, nota selezionata e risposte annidate, inclusi eventi legacy senza radice. Il composer risponde alla nota selezionata e il ritorno conserva la posizione del feed.
+A note body opens with a click or the keyboard: context, the selected note and nested replies, including legacy events without a root. The composer replies to the selected note and going back keeps the feed position.
 
-Avatar e verifica automatica delle ricevute zap richiedono consenso: le richieste a questi server rivelano l’IP. Dal menu Altro si possono verificare gli zap della singola nota. Non viene mostrato un totale non verificato come pagamento ricevuto.
+Automatic zap-receipt verification requires consent, because requests to those servers reveal the IP address; the single note's zaps can be verified from its More menu. Profile pictures and note images load by default and can be switched off in Settings → Privacy, with the same IP caveat shown next to the switch. An unverified total is never presented as a payment received.
 
-Misure prima/dopo, budget delle risorse, verifiche e limiti residui sono in [PERFORMANCE-SECURITY.md](PERFORMANCE-SECURITY.md). Il modello [Nginx](deploy/nginx.conf) serve solo file statici ed è collaudabile localmente; TLS e mitigazione DDoS di rete restano parte del successivo deploy.
+Before/after measurements, resource budgets, checks and remaining limits are in [PERFORMANCE-SECURITY.md](PERFORMANCE-SECURITY.md). The [Nginx](deploy/nginx.conf) template serves static files only and can be tested locally; TLS and network DDoS mitigation remain part of the later deployment.
