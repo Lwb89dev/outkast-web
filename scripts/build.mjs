@@ -9,7 +9,7 @@ const build = spawnSync(
 if (build.status !== 0) process.exit(build.status || 1);
 let html = readFileSync("dist/index.html", "utf8");
 const policy =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https:; media-src 'self' https:; connect-src 'self' https: wss:; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https:; media-src 'self' https:; connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:*; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'";
 html = html.replace(
   "<head>",
   '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">',

@@ -1,5 +1,6 @@
 import { BoundedMap } from "../lib/bounded-collections.js";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+import { bulkRelays } from "../lib/safe-url.js";
 export const contactKeys = (event) => [
   ...new Set(
     (event?.tags || [])
@@ -185,7 +186,7 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
         next();
       };
       const sub = pool.subscribeMany(
-        getRelays().slice(0, 4),
+        bulkRelays(getRelays()),
         { kinds: [3], authors: batch, limit: batch.length * 2 },
         {
           onevent(e) {
@@ -265,7 +266,7 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
         const authors = follows.slice(i, i + 100);
         subs.push(
           pool.subscribeMany(
-            getRelays().slice(0, 4),
+            bulkRelays(getRelays()),
             { kinds: [3], authors, limit: authors.length * 2 },
             {
               onevent(e) {
@@ -387,7 +388,7 @@ export function createProfileGraph({ pool, getRelays, onChange = () => {} }) {
         for (let i = 0; i < authors.length; i += 100)
           subs.push(
             pool.subscribeMany(
-              getRelays().slice(0, 4),
+              bulkRelays(getRelays()),
               { kinds: [3], authors: authors.slice(i, i + 100), limit: 200 },
               { onevent: ingest },
             ),
@@ -395,14 +396,14 @@ export function createProfileGraph({ pool, getRelays, onChange = () => {} }) {
       };
       subs.push(
         pool.subscribeMany(
-          getRelays().slice(0, 4),
+          bulkRelays(getRelays()),
           { kinds: [3], authors: [key], limit: 1 },
           { onevent: ingest },
         ),
       );
       subs.push(
         pool.subscribeMany(
-          getRelays().slice(0, 4),
+          bulkRelays(getRelays()),
           { kinds: [3], "#p": [key], limit },
           {
             onevent(e) {

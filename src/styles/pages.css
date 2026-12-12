@@ -122,6 +122,26 @@
 #relay-input {
   flex: 1 1 200px;
 }
+#relay-form .relay-local-confirm,
+#relay-form .settings-hint {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+.relay-tag {
+  flex: none;
+  padding: 2px 9px;
+  border: 1px solid var(--ember-wash-strong);
+  border-radius: var(--r-pill);
+  background: var(--ember-wash);
+  color: var(--ember-text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
 /* Search: one pill — kind, query, go. */
 #search-form {
   display: flex;

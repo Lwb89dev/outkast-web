@@ -40,8 +40,10 @@ import { createFeedGate } from "../services/feed-gate.js";
 import {
   boundedPool,
   DEFAULT_RELAYS,
+  MAX_RELAYS,
   relaySelection,
 } from "../services/relay-policy.js";
+import { isLocalRelay, localRelayUrl } from "../lib/safe-url.js";
 import { avatar, createProfileCards } from "../ui/profile-card.js";
 import { createFeedback } from "../ui/feedback.js";
 import { mineEventLocally } from "../services/mining.js";
@@ -102,8 +104,16 @@ function storedArray(key, fallback = []) {
   }
 }
 const defaults = DEFAULT_RELAYS;
-let relays = relaySelection(storedArray("outkast-relays", defaults));
+// Relays on this machine (`ws://localhost…`) are the person's own explicit choice. They live in their own
+// allow-list, are never published (NIP-65, zap requests, polls, communities) and are the only `ws://`
+// addresses the pool will ever accept (see relaySelection and the CSP).
+const LOCAL_RELAYS_KEY = "outkast-local-relays";
+let localRelays = [...new Set(storedArray(LOCAL_RELAYS_KEY).map(localRelayUrl).filter(Boolean))].slice(0, MAX_RELAYS);
+const saveLocalRelays = () => localStorage.setItem(LOCAL_RELAYS_KEY, JSON.stringify(localRelays));
+let relays = relaySelection([...storedArray("outkast-relays", defaults), ...localRelays], { local: localRelays });
 if (!relays.length) relays = [...defaults];
+// What is remembered as "my relays": the public ones; local ones are kept separately.
+const publicRelays = () => relays.filter((u) => !isLocalRelay(u));
 let blocked = new Set(),
   wotEnabled = true,
   wotMinimum = 1,
@@ -137,7 +147,7 @@ const rawPool = new SimplePool({
   verifyEvent: verifyNostrEvent,
   websocketImplementation: guardedWebSocket(),
 });
-const pool = boundedPool(rawPool, relays);
+const pool = boundedPool(rawPool, relays, { getLocal: () => localRelays });
 const store = createEventStore();
 const deletionWatcher = createDeletionWatcher({
   pool,
@@ -556,41 +566,53 @@ function render() {
     return;
   }
   if (selected === "relays") {
-    content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">THE NETWORK</span><h2>Relay</h2></div></div><div class="empty">Scegli dove leggere e pubblicare. Le connessioni che aggiungi qui vengono salvate in questo browser.</div><form id="relay-form"><input id="relay-input" placeholder="wss://relay.example" required><button>Aggiungi</button></form><div id="relay-list"></div>`;
+    content.innerHTML = `<div class="feed-head"><div><span class="eyebrow">THE NETWORK</span><h2>Relay</h2></div></div><div class="empty">Scegli dove leggere e pubblicare. Le connessioni che aggiungi qui vengono salvate in questo browser.</div><form id="relay-form"><input id="relay-input" placeholder="wss://relay.example oppure ws://localhost:7777" required autocomplete="off" spellcheck="false"><button>Aggiungi</button><label class="relay-local-confirm"><input type="checkbox" id="relay-local-ok"> Il relay ws:// è mio, gira su questo computer e la connessione non è cifrata.</label><p class="settings-hint">I relay pubblici usano wss://. Un relay locale (ws://) è accettato solo se l’indirizzo è localhost o 127.0.0.1, resta su questo browser e non viene mai pubblicato.</p></form><div id="relay-list"></div>`;
     const connected = [...pool.listConnectionStatus()].filter(([, up]) => up).map(([url]) => url.replace(/\/$/, ""));
     document.querySelector("#relay-list").innerHTML = relays
       .map(
         (url, i) =>
-          `<div class="relay-row"><span class="relay-dot" data-online="${connected.includes(url.replace(/\/$/, ""))}" role="img" aria-label="${connected.includes(url.replace(/\/$/, "")) ? "Online" : "Non connesso"}"></span><span class="relay-url" data-user-content>${escape(url)}</span><button type="button" data-remove-relay="${i}" aria-label="Rimuovi ${escape(url)}">Rimuovi</button></div>`,
+          `<div class="relay-row"><span class="relay-dot" data-online="${connected.includes(url.replace(/\/$/, ""))}" role="img" aria-label="${connected.includes(url.replace(/\/$/, "")) ? "Online" : "Non connesso"}"></span><span class="relay-url" data-user-content>${escape(url)}</span>${isLocalRelay(url) ? '<small class="relay-tag">Locale · non cifrato</small>' : ""}<button type="button" data-remove-relay="${i}" aria-label="Rimuovi ${escape(url)}">Rimuovi</button></div>`,
       )
       .join("");
     document.querySelector("#relay-form").onsubmit = (e) => {
       e.preventDefault();
+      const raw = document.querySelector("#relay-input").value.trim();
       try {
-        const u = new URL(document.querySelector("#relay-input").value);
-        if (u.protocol !== "wss:") throw 0;
-        if (!relays.includes(u.href.replace(/\/$/, "")))
-          relays.push(u.href.replace(/\/$/, ""));
-        if (relays.length > 4) {
-          relays.pop();
-          return message("Puoi selezionare al massimo quattro relay.");
+        if (relays.length >= MAX_RELAYS) return message("Hai raggiunto il numero massimo di relay.");
+        if (/^ws:\/\//i.test(raw)) {
+          const local = localRelayUrl(raw);
+          if (!local)
+            return message("Un relay ws:// deve girare su questo computer: usa localhost o 127.0.0.1.");
+          if (!document.querySelector("#relay-local-ok").checked)
+            return message("Conferma che è un tuo relay locale non cifrato.");
+          if (!localRelays.includes(local)) localRelays.push(local);
+          saveLocalRelays();
+        } else {
+          const u = new URL(raw);
+          if (u.protocol !== "wss:" || !secureRelay(u.href)) throw 0;
+          const href = u.href.replace(/\/$/, "");
+          if (!relays.includes(href)) relays.push(href);
+          localStorage.setItem(
+            pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
+            JSON.stringify(publicRelays()),
+          );
         }
-        localStorage.setItem(
-          pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
-          JSON.stringify(relays),
-        );
         location.reload();
       } catch {
-        message("Inserisci un indirizzo wss:// valido.");
+        message("Inserisci un indirizzo wss:// valido (o ws://localhost per un relay locale).");
       }
     };
     document.querySelectorAll("[data-remove-relay]").forEach(
       (b) =>
         (b.onclick = () => {
-          relays.splice(Number(b.dataset.removeRelay), 1);
+          const [removed] = relays.splice(Number(b.dataset.removeRelay), 1);
+          if (isLocalRelay(removed)) {
+            localRelays = localRelays.filter((u) => u !== removed);
+            saveLocalRelays();
+          }
           localStorage.setItem(
             pubkey ? "outkast-relays:" + pubkey : "outkast-relays",
-            JSON.stringify(relays),
+            JSON.stringify(publicRelays()),
           );
           location.reload();
         }),
@@ -2352,8 +2374,7 @@ function mountRelayPreferences() {
           .querySelector(id)
           .value.split(/\s+/)
           .filter(Boolean);
-        if (values.length > 4)
-          throw new Error("Usa al massimo quattro relay per categoria.");
+        if (values.length > MAX_RELAYS) throw new Error("Troppi relay in questa categoria.");
         return [
           ...new Set(
             values.map((u) => {
@@ -2378,8 +2399,7 @@ function mountRelayPreferences() {
             ? ["r", u]
             : ["r", u, read.includes(u) ? "read" : "write"],
         );
-      if (new Set([...read, ...write]).size > 4)
-        throw new Error("Seleziona al massimo quattro relay in totale.");
+      if (new Set([...read, ...write]).size > MAX_RELAYS) throw new Error("Troppi relay in totale.");
       const event = await getSigner().signEvent({
         kind: 10002,
         pubkey: identity,
@@ -2396,7 +2416,7 @@ function mountRelayPreferences() {
       applyRelaySelection([...read, ...write]);
       localStorage.setItem(
         "outkast-relays:" + identity,
-        JSON.stringify(relays),
+        JSON.stringify(publicRelays()),
       );
       await Promise.any(pool.publish(relays, event));
       directory.entries.delete(identity);
@@ -2867,7 +2887,7 @@ function loadExperience() {
   );
 }
 function applyRelaySelection(values) {
-  const next = relaySelection(values);
+  const next = relaySelection([...values, ...localRelays], { local: localRelays });
   if (!next.length) return;
   if (next.join(",") === relays.join(",")) return;
   relays = next;

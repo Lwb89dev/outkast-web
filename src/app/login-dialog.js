@@ -47,7 +47,7 @@ export function showRemoteLogin({ session, getRelays, onConnected }) {
     if (pending) return;
     busy(true);
     try {
-      const { uri, result } = session.pairing(getRelays().slice(0, 4));
+      const { uri, result } = session.pairing(getRelays().filter((u) => u.startsWith("wss:")).slice(0, 4));
       const input = dialog.querySelector("#pair-uri");
       input.hidden = false;
       input.value = uri;

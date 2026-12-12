@@ -680,7 +680,7 @@ export function createSocialPages({
           .join("\n"),
         relays: (existing
           ? communityRelays(existing, getRelays())
-          : getRelays().slice(0, 4)
+          : getRelays().filter((u) => u.startsWith("wss:")).slice(0, 4)
         ).join("\n"),
       });
     const el = form(

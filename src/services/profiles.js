@@ -1,6 +1,6 @@
 import { BoundedMap } from "../lib/bounded-collections.js";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
-import { publicNetworkUrl } from "../lib/safe-url.js";
+import { publicNetworkUrl, bulkRelays } from "../lib/safe-url.js";
 export const avatarUrl = (value) => publicNetworkUrl(value);
 export function cleanProfile(profile) {
   if (!profile || Array.isArray(profile) || typeof profile !== "object")
@@ -148,7 +148,7 @@ export function createProfiles({
       timeout.unref?.();
       try {
         subscription = pool.subscribeMany(
-          getRelays().slice(0, 4),
+          bulkRelays(getRelays()),
           { kinds: [0], authors: chunk, limit: chunk.length * 2 },
           { onevent: (event) => ingest(event), oneose: finish },
         );
