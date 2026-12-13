@@ -353,21 +353,27 @@ export function createSocialPages({
           }),
       );
   }
-  function articleEditor(existing) {
+  // `seed` is text the person had already typed in the composer when they chose "Long form".
+  function articleEditor(existing, seed = "") {
     const key = draftKey("article", existing ? coordinate(existing) : "new");
     const f = saved(key, {
       identifier: existing ? tag(existing, "d") : crypto.randomUUID(),
       title: tag(existing, "title"),
       summary: tag(existing, "summary"),
+      image: tag(existing, "image"),
       content: existing?.content || "",
       topics: (existing?.tags || [])
         .filter((t) => t[0] === "t")
         .map((t) => t[1])
         .join(" "),
     });
+    // Never lose either text: an earlier draft keeps its place and the seed follows it, once.
+    if (seed.trim() && !f.content.includes(seed.trim()))
+      f.content = f.content.trim() ? f.content.trimEnd() + "\n\n" + seed.trim() : seed.trim();
     const el = form(
       field("title", "Titolo", f.title) +
         area("summary", "Riassunto", f.summary) +
+        field("image", "Immagine di copertina (https, facoltativa)", f.image, "url", false) +
         area("content", "Articolo in Markdown", f.content) +
         field("topics", "Argomenti separati da spazi", f.topics) +
         '<details class="editor-advanced"><summary>Opzioni avanzate</summary><p class="search-help">Questo riferimento mantiene lo stesso articolo riconoscibile anche dopo le modifiche.</p>' +
@@ -1069,7 +1075,7 @@ export function createSocialPages({
       joined.clear();
       stop();
     },
-    open(next, id = "") {
+    open(next, id = "", { compose } = {}) {
       stop();
       if (next === "articles") articleMode = "following";
       page = next;
@@ -1084,7 +1090,10 @@ export function createSocialPages({
       community = null;
       reply = null;
       showPending = false;
-      if (next === "articles") list(30023, "Articoli");
+      if (next === "articles") {
+        list(30023, "Articoli");
+        if (typeof compose === "string" && getIdentity()) articleEditor(undefined, compose);
+      }
       else if (next === "polls") list(1068, "Sondaggi");
       else if (next === "communities") list(34550, "Community");
       else if (next === "article") openArticle(id);

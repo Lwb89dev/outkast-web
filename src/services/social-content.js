@@ -46,7 +46,7 @@ export function articleTemplate(fields, identity, existing) {
   const d = existing
     ? tag(existing, "d")
     : text(fields.identifier, "Identificatore", 200);
-  const managed = new Set(["d", "title", "summary", "t", "published_at"]);
+  const managed = new Set(["d", "title", "summary", "image", "t", "published_at"]);
   const tags = (existing?.tags || []).filter((t) => !managed.has(t[0]));
   tags.push(
     ["d", d],
@@ -57,6 +57,13 @@ export function articleTemplate(fields, identity, existing) {
       tag(existing, "published_at") || String(Math.floor(Date.now() / 1000)),
     ],
   );
+  // The cover is optional, but a value that is not a public https picture is an error, not silently dropped.
+  const cover = String(fields.image || "").trim();
+  if (cover) {
+    const safe = publicNetworkUrl(cover);
+    if (!safe || !safe.startsWith("https://")) throw new Error("Copertina: usa l’indirizzo https di un’immagine pubblica.");
+    tags.push(["image", safe]);
+  }
   for (const t of new Set(
     String(fields.topics || "")
       .split(/[\s,]+/)

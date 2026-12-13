@@ -165,7 +165,7 @@ test("signed-in Home opens on Seguiti in the expected tab order with a notes/rep
   const fixture = await richClient(page, { port: "", clock: false, authorReplies: true });
   await expect(page.locator("#feed .note[data-note-id]").first()).toBeVisible();
   const labels = await page.locator(".feed-tabs [data-feed-mode]").allInnerTexts();
-  expect(labels).toEqual(["Seguiti", "Per te", "Web of Trust", "Tendenze"]);
+  expect(labels).toEqual(["Seguiti", "Per te", "Web of Trust", "Tendenze", "Long-form"]);
   await expect(page.locator('[data-feed-mode="following"]')).toHaveAttribute("aria-pressed", "true");
   // Deliver a reply from someone Nadia follows: hidden in "Solo note", shown in "Note e risposte".
   const replyEvent = finalizeEvent(

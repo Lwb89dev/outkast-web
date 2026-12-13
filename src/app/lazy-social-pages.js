@@ -18,7 +18,7 @@ export function createLazySocialPages(options, {
     refresh() {
       instance?.refresh();
     },
-    async open(page, id = "") {
+    async open(page, id = "", extra) {
       const token = ++generation;
       if (!instance) {
         onLoading();
@@ -35,7 +35,8 @@ export function createLazySocialPages(options, {
           return;
         }
       }
-      instance.open(page, id);
+      if (extra === undefined) instance.open(page, id);
+      else instance.open(page, id, extra);
     },
   };
 }

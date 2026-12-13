@@ -413,6 +413,10 @@ const composer = createComposer({
   getProfileName: (key) => profileName(key, profiles.get(key)),
   getRelays: () => relays,
   getEmojiLibrary,
+  onLongForm: (text) => {
+    if (!pubkey) return message("Connetti la tua identità.");
+    openSocial("articles", "", { compose: text });
+  },
   scheduled: {
     list: () => (pubkey ? scheduledNotes.list(pubkey) : []),
     remove: (id) => {
@@ -721,7 +725,7 @@ let searchKind = "all",
 const searchResults = new BoundedMap(2000);
 let searchPlan = null;
 const searchCandidateIds = new Set();
-let socialId = "";
+let socialId = "", socialOptions;
 const social = createLazySocialPages({
   container: content,
   store,
@@ -750,9 +754,10 @@ const social = createLazySocialPages({
     message("Caricamento non riuscito.");
   },
 });
-function openSocial(page, id = "") {
+function openSocial(page, id = "", options) {
   selected = page;
   socialId = id;
+  socialOptions = options;
   setRoute(page, id);
   render();
 }
@@ -787,7 +792,7 @@ function escape(s) {
 function render() {
   interfaceUI.page(selected);
   orbit.render();
-  if (!["global", "following", "wot", "trending"].includes(selected))
+  if (!["global", "following", "wot", "trending", "articles"].includes(selected))
     document.querySelector("#header-tabs").textContent = "";
   cards.close();
   if (selected !== "profile") profileGraph.stop();
@@ -805,7 +810,9 @@ function render() {
       "community",
     ].includes(selected)
   ) {
-    social.open(selected, socialId);
+    if (selected === "articles") mountFeedTabs();
+    social.open(selected, socialId, socialOptions);
+    socialOptions = undefined;
     return;
   }
   if (selected === "nwc") {
@@ -3920,6 +3927,41 @@ function composerAvatar() {
   return avatar(pubkey, profiles.get(pubkey), { interactive: false });
 }
 // Feed modes live in the sticky header; the secondary controls open from one popover.
+// A function, not a module constant: the first render can run from applyRoute() while this file is still loading.
+function feedTabsMarkup() {
+  const tabs = [
+    ["following", "Seguiti"],
+    ["global", "Per te"],
+    ["wot", "Web of Trust"],
+    ["trending", "Tendenze"],
+    ["articles", "Long-form"],
+  ];
+  return `<div class="feed-tabs" role="group" aria-label="Ordine del feed">${tabs.map(([mode, label]) => `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`).join("")}<span class="tab-indicator" aria-hidden="true"></span></div>`;
+}
+function bindFeedTabs(tabs) {
+  tabs.querySelectorAll("[data-feed-mode]").forEach(
+    (b) =>
+      (b.onclick = () => {
+        if (selected === b.dataset.feedMode) return;
+        userPickedFeed = true;
+        // Long-form is the article list: it is its own page, reached from the same strip.
+        if (b.dataset.feedMode === "articles") return openSocial("articles");
+        selected = b.dataset.feedMode;
+        if (selected === "trending") void pulse.start();
+        resetFeedPagination();
+        refreshTimeline(selected);
+        setRoute(selected);
+        render();
+      }),
+  );
+}
+// The article list has no feed settings, only the strip that leads back to the other tabs.
+function mountFeedTabs() {
+  const tabs = document.querySelector("#header-tabs");
+  tabs.innerHTML = feedTabsMarkup();
+  bindFeedTabs(tabs);
+  interfaceUI.placeIndicator();
+}
 function mountFeedControls() {
   const tabs = document.querySelector("#header-tabs");
   if (!["global", "following", "wot", "trending"].includes(selected)) {
@@ -3929,27 +3971,8 @@ function mountFeedControls() {
   const relayOptions = relays
     .map((url) => `<option value="${escape(url)}" ${url === feedRelay ? "selected" : ""}>${escape(url)}</option>`)
     .join("");
-  tabs.innerHTML = `<div class="feed-tabs" role="group" aria-label="Ordine del feed">${[
-    ["following", "Seguiti"],
-    ["global", "Per te"],
-    ["wot", "Web of Trust"],
-    ["trending", "Tendenze"],
-  ]
-    .map(([mode, label]) => `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`)
-    .join("")}<span class="tab-indicator" aria-hidden="true"></span></div><details class="feed-config"><summary class="icon-button" aria-label="Impostazioni del feed" title="Impostazioni del feed">${icon("sliders", 18)}</summary><div class="feed-config-panel float"><h3>Feed</h3>${selected === "global" ? `<label class="feed-relay">Esplora relay<select id="feed-relay"><option value="">Tutti i relay configurati</option>${relayOptions}</select></label>` : ""}<div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Web of Trust sono cronologici. Tendenze considera il periodo selezionato: zap da persone distinte, repost e citazioni, risposte e reaction. Mostra una nota per autore ed esclude duplicati. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details></div></details>`;
-  tabs.querySelectorAll("[data-feed-mode]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        if (selected === b.dataset.feedMode) return;
-        userPickedFeed = true;
-        selected = b.dataset.feedMode;
-        if (selected === "trending") void pulse.start();
-        resetFeedPagination();
-        refreshTimeline(selected);
-        setRoute(selected);
-        render();
-      }),
-  );
+  tabs.innerHTML = `${feedTabsMarkup()}<details class="feed-config"><summary class="icon-button" aria-label="Impostazioni del feed" title="Impostazioni del feed">${icon("sliders", 18)}</summary><div class="feed-config-panel float"><h3>Feed</h3>${selected === "global" ? `<label class="feed-relay">Esplora relay<select id="feed-relay"><option value="">Tutti i relay configurati</option>${relayOptions}</select></label>` : ""}<div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Web of Trust sono cronologici. Tendenze considera il periodo selezionato: zap da persone distinte, repost e citazioni, risposte e reaction. Mostra una nota per autore ed esclude duplicati. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details></div></details>`;
+  bindFeedTabs(tabs);
   const relaySelect = tabs.querySelector("#feed-relay");
   if (relaySelect)
     relaySelect.onchange = (e) => {

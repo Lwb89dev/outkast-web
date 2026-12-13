@@ -51,6 +51,18 @@ test("articles update a stable address, retain first publication and preserve un
     /tuoi articoli/,
   );
 });
+test("an article may carry a public https cover, which an edit can change or remove", () => {
+  const base = { identifier: "with-cover", title: "Title", content: "Body" };
+  const first = sign(articleTemplate({ ...base, image: " https://media.example/cover.png " }, identity));
+  assert.deepEqual(first.tags.filter((t) => t[0] === "image"), [["image", "https://media.example/cover.png"]]);
+  const swapped = sign(articleTemplate({ ...base, image: "https://media.example/other.png" }, identity, first));
+  assert.deepEqual(swapped.tags.filter((t) => t[0] === "image"), [["image", "https://media.example/other.png"]], "one cover, the new one");
+  const cleared = sign(articleTemplate({ ...base, image: "" }, identity, swapped));
+  assert.equal(cleared.tags.some((t) => t[0] === "image"), false);
+  assert.equal(articleTemplate(base, identity).tags.some((t) => t[0] === "image"), false, "the cover is optional");
+  for (const bad of ["http://media.example/c.png", "javascript:alert(1)", "https://192.168.1.4/c.png", "not a url"])
+    assert.throws(() => articleTemplate({ ...base, image: bad }, identity), /Copertina/, bad);
+});
 test("polls count latest response per key, respect type and exclude late, early or future votes", () => {
   const now = Math.floor(Date.now() / 1000),
     poll = sign(

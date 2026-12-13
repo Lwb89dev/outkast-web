@@ -39,6 +39,8 @@ export function createComposer({
   getEmojiLibrary = async () => null,
   scheduled = { list: () => [], remove() {}, publishNow() {} },
   gifSearch = null,
+  // "Long form" hands what is typed so far to the article editor; the composer itself keeps its draft.
+  onLongForm = null,
   storage = localStorage,
 }) {
   let emojiMod = null,
@@ -576,7 +578,7 @@ export function createComposer({
       tools.id = "composer-tools";
       const toolButton = (name, label, glyph) =>
         `<button type="button" data-tool="${name}" title="${label}" aria-label="${label}" ${name === "poll" ? 'aria-pressed="false"' : 'aria-expanded="false" aria-controls="composer-popover"'}>${glyph}</button>`;
-      tools.innerHTML = `<div id="composer-attachments" class="composer-attachments" hidden></div><div id="composer-poll" class="composer-poll" hidden></div><div class="composer-toolbar" role="toolbar" aria-label="Strumenti della nota">${toolButton("media", "Aggiungi foto o video", icon("image", 20))}${toolButton("gif", "Aggiungi una GIF", icon("gif", 20))}${inThread ? "" : toolButton("poll", "Aggiungi un sondaggio", icon("polls", 20))}${toolButton("emoji", "Inserisci un’emoji", icon("emoji", 20))}<button type="button" data-tool="schedule" title="Programma la pubblicazione" aria-label="Programma la pubblicazione" aria-expanded="false" aria-controls="composer-popover">${icon("clock", 20)}<b id="schedule-count" class="tool-count" hidden></b></button><input type="file" id="media-file" accept="${MEDIA_ACCEPT}" multiple hidden></div><p id="schedule-chip" class="schedule-chip" hidden></p><div id="composer-popover" class="composer-popover" hidden></div><span id="upload-status" role="status" aria-live="polite"></span>`;
+      tools.innerHTML = `<div id="composer-attachments" class="composer-attachments" hidden></div><div id="composer-poll" class="composer-poll" hidden></div><div class="composer-toolbar" role="toolbar" aria-label="Strumenti della nota">${toolButton("media", "Aggiungi foto o video", icon("image", 20))}${toolButton("gif", "Aggiungi una GIF", icon("gif", 20))}${inThread ? "" : toolButton("poll", "Aggiungi un sondaggio", icon("polls", 20))}${toolButton("emoji", "Inserisci un’emoji", icon("emoji", 20))}<button type="button" data-tool="schedule" title="Programma la pubblicazione" aria-label="Programma la pubblicazione" aria-expanded="false" aria-controls="composer-popover">${icon("clock", 20)}<b id="schedule-count" class="tool-count" hidden></b></button>${inThread || !onLongForm ? "" : `<button type="button" data-tool="longform" title="Scrivi un articolo (long form)" aria-label="Scrivi un articolo (long form)">${icon("file", 20)}</button>`}<input type="file" id="media-file" accept="${MEDIA_ACCEPT}" multiple hidden></div><p id="schedule-chip" class="schedule-chip" hidden></p><div id="composer-popover" class="composer-popover" hidden></div><span id="upload-status" role="status" aria-live="polite"></span>`;
       input.after(tools);
       const sensitive = document.createElement("label");
       sensitive.className = "sensitive-setting";
@@ -600,7 +602,10 @@ export function createComposer({
           closeTool();
           fileInput.click();
         } else if (name === "poll") togglePoll();
-        else openTool(name);
+        else if (name === "longform") {
+          closeTool();
+          onLongForm?.(input.value);
+        } else openTool(name);
       };
       let collapseTimer = 0;
       root?.addEventListener("focusin", () => {

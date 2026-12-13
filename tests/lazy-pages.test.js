@@ -67,3 +67,12 @@ test("a failed lazy import reports its error and allows retry", async () => {
   await page.open("articles");
   assert.deepEqual(calls, [["articles", ""]]);
 });
+
+test("options for the page (the composer text for the article editor) reach it, and only when there are some", async () => {
+  const { page, calls, finish } = fixture();
+  const opening = page.open("articles", "", { compose: "testo del composer" });
+  finish();
+  await opening;
+  await page.open("articles");
+  assert.deepEqual(calls, [["articles", "", { compose: "testo del composer" }], ["articles", ""]]);
+});
