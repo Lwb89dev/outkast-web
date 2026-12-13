@@ -21,11 +21,15 @@ export function createMessagesPage({ container, chats, getIdentity, getPeer, set
 }) {
   let tab = "inbox", filter = "all", search = "", renderedPeer = null, loading = false, frame = null, account = null;
   let accepted = new Set(), hidden = new Set();
+  // The page is built once per account and put back as it was on every later visit, so the conversations, their
+  // avatars, the open chat and the scroll positions are not rebuilt (and the pictures not reloaded) each time.
+  let shell = null;
+  const scrolls = { "#messages-conversations": 0, "#messages-list": 0 };
   const drafts = new Map();
   const key = (name) => `outkast-chat-${name}:${getIdentity() || "guest"}`;
   function loadState() {
     if (account === getIdentity()) return;
-    account = getIdentity(); drafts.clear(); renderedPeer = null;
+    account = getIdentity(); drafts.clear(); renderedPeer = null; shell = null;
     for (const [name, assign] of [["accepted", (value) => accepted = value], ["hidden", (value) => hidden = value]]) {
       try { assign(new Set(JSON.parse(localStorage.getItem(key(name)) || "[]").slice(-2000))); } catch { assign(new Set()); }
     }
@@ -95,13 +99,23 @@ export function createMessagesPage({ container, chats, getIdentity, getPeer, set
   }
   function refresh() { if (frame === null && container.querySelector("#messages-app")) frame = requestAnimationFrame(draw); }
   return {
-    reset() { drafts.clear(); accepted.clear(); hidden.clear(); account = null; renderedPeer = null; },
+    reset() { drafts.clear(); accepted.clear(); hidden.clear(); account = null; renderedPeer = null; shell = null; },
     refresh,
     render() {
       loadState();
-      if (!getIdentity()) { container.innerHTML = '<div class="feed-head"><h2>Messaggi</h2></div><p class="empty">Connetti la tua identità per aprire la inbox NIP-17.</p>'; return; }
+      if (!getIdentity()) { shell = null; container.innerHTML = '<div class="feed-head"><h2>Messaggi</h2></div><p class="empty">Connetti la tua identità per aprire la inbox NIP-17.</p>'; return; }
+      if (shell) {
+        container.replaceChildren(...shell);
+        // A node that was out of the page lost its scroll offset.
+        for (const [selector, top] of Object.entries(scrolls)) container.querySelector(selector).scrollTop = top;
+        renderedPeer = getPeer();
+        draw(); void start();
+        return;
+      }
       renderedPeer = null;
       container.innerHTML = `<section id="messages-app" class="chat-layout" data-pane="${getPeer() ? "conversation" : "list"}"><aside class="chat-sidebar"><div class="chat-list-heading"><h2>Chat</h2><label class="sr-only" for="chat-filter">Filtro conversazioni</label><select id="chat-filter"><option value="all">Tutte</option><option value="unread">Non lette</option></select><button type="button" class="icon-button" data-new-chat aria-label="Nuova chat">${icon("plus")}</button></div><div class="chat-tabs" role="tablist" aria-label="Inbox"><button type="button" role="tab" data-chat-tab="inbox">Inbox</button><button type="button" role="tab" data-chat-tab="requests">Richieste</button></div><label class="chat-search">${icon("search")}<input id="chat-search" type="search" placeholder="Cerca conversazioni" value="${esc(search)}"></label><div class="chat-read-controls"><button type="button" class="text-button" id="inbox-read-all">Segna tutti come letti</button></div><div id="messages-errors" role="status"></div><div id="messages-conversations"></div><details class="chat-tools"><summary>Gestisci inbox</summary><button type="button" id="inbox-older">Carica precedenti</button><button type="button" id="inbox-configure">Usa i primi 3 relay come inbox</button><button type="button" id="inbox-retry">Riprova connessione</button></details></aside><section class="chat-stage"><div class="chat-toolbar"><button type="button" id="chat-back" class="icon-button" aria-label="Torna alla inbox">${icon("back")}</button><div id="chat-person"></div><button type="button" id="chat-delete" aria-label="Nascondi conversazione">${icon("delete")}</button></div><div id="chat-empty" class="chat-empty">${icon("messages", 72)}<h3>Inizia una conversazione</h3><p>Scegli una chat o scrivi a qualcuno.</p><button type="button" class="primary" data-new-chat>Nuova chat</button></div><div id="chat-request" class="chat-request" hidden><p>Questa persona non è nei tuoi contatti.</p><button id="chat-accept" type="button">Accetta</button><button id="chat-block" type="button">Blocca</button></div><div id="messages-list" role="log" aria-live="polite"></div><form id="chat-form"><label class="sr-only" for="chat-text">Messaggio</label><textarea id="chat-text" required maxlength="10000" placeholder="Scrivi un messaggio" rows="2"></textarea><button type="submit" class="primary">${icon("send")}Invia</button></form></section></section><dialog id="new-chat-dialog"><h3>Nuova chat</h3><form id="new-chat-form" class="settings-form"><label>Persona<input id="chat-peer" required placeholder="Nome utente, NIP-05 o identità pubblica" autocomplete="off"></label><button id="chat-open">Apri conversazione</button></form><button type="button" id="new-chat-close">Chiudi</button></dialog>`;
+      shell = [...container.children];
+      for (const selector of Object.keys(scrolls)) container.querySelector(selector).addEventListener("scroll", (e) => { scrolls[selector] = e.target.scrollTop; }, { passive: true });
       container.querySelectorAll("[data-new-chat]").forEach((b) => b.onclick = newChat);
       container.querySelector("#new-chat-close").onclick = () => container.querySelector("#new-chat-dialog").close();
       container.querySelector("#new-chat-form").onsubmit = async (e) => { e.preventDefault(); try { const peer = await resolvePerson(container.querySelector("#chat-peer").value.trim()); open(peer); container.querySelector("#new-chat-dialog").close(); } catch(error) { message(error.message); } };
