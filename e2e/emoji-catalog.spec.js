@@ -40,6 +40,41 @@ test("OUTKAST faces render locally and publish NIP-30 reaction tags without publ
   expect(reaction.tags).toContainEqual(["emoji", emoji.shortcode, emoji.url]);
 });
 
+test("reopening the composer emoji menu and the reaction picker reuses the OUTKAST images instead of loading them again", async ({ page }) => {
+  await richClient(page, { port: "" });
+  const faceRequests = [];
+  page.on("request", (request) => { if (/\/emoji\/outkast\/[a-f0-9-]+\.png/.test(request.url())) faceRequests.push(request.url()); });
+  const loaded = (scope) => scope.locator(".outkast-grid img").first().evaluate((img) => img.complete && img.naturalWidth === 256);
+
+  await page.locator("#note").focus();
+  const tool = page.locator('.composer-toolbar [data-tool="emoji"]'), popover = page.locator("#composer-popover");
+  await tool.click();
+  await popover.locator('[data-emoji-kind="outkast"]').click();
+  await expect.poll(() => loaded(popover)).toBe(true);
+  await popover.locator(".emoji-search").fill("grin");
+  await popover.locator(".outkast-grid img").first().evaluate((img) => { window.__keptFace = img; });
+  await tool.click(); // close
+  await expect(popover).toBeHidden();
+  await tool.click(); // reopen
+  await expect(popover.locator(".emoji-search")).toHaveValue("");
+  await expect(popover.locator(".outkast-grid button")).toHaveCount(36);
+  expect(await popover.locator(".outkast-grid img").first().evaluate((img) => img === window.__keptFace)).toBe(true);
+  await tool.click();
+
+  const note = page.locator("#feed .note").first(), picker = page.locator(".reaction-picker");
+  await note.locator("[data-react]").click();
+  await picker.locator('[data-emoji-kind="outkast"]').click();
+  await expect.poll(() => loaded(picker)).toBe(true);
+  await picker.locator(".outkast-grid img").first().evaluate((img) => { window.__keptReactionFace = img; });
+  const before = faceRequests.length;
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await note.locator("[data-react]").click();
+  await expect(picker.locator(".outkast-grid button")).toHaveCount(36);
+  expect(await picker.locator(".outkast-grid img").first().evaluate((img) => img === window.__keptReactionFace)).toBe(true);
+  expect(faceRequests.length).toBe(before);
+});
+
 test("custom mascot emoji in a note retain metadata after reload and render inline", async ({ page }) => {
   await richClient(page, { port: "" });
   await page.locator("#note").focus();

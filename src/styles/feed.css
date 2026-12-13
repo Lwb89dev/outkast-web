@@ -1618,6 +1618,8 @@ details[open] > .note-menu {
   min-height: 40px;
 }
 .reaction-picker > *, .reaction-all-grid, .emoji-results { min-width: 0; }
+/* The browser lives in a wrapper that is moved between popovers; it must not change how its children are laid out. */
+.emoji-browser-host { display: contents; }
 .emoji-search-controls { display: flex; gap: 6px; margin: 8px 0; min-width: 0; }
 .emoji-search-controls .emoji-search { flex: 1; min-width: 0; width: 0; }
 .emoji-search-controls .emoji-tone { width: 100px; padding-inline: 5px; font-size: var(--fs-xs); }

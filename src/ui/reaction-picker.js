@@ -16,11 +16,16 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
     note = null,
     custom = [],
     editing = false, hoverOpen = false, leaveTimer;
+  // Built on first use and moved into each new panel, so the emoji and the OUTKAST images are not re-created and
+  // re-decoded every time the picker opens.
+  let browserHost = null, browser = null;
+  const customButtons = new Map();
 
   const close = ({ focus = true } = {}) => {
     clearTimeout(leaveTimer);
     panel?.remove();
     panel = null;
+    browser?.clearStatus();
     editing = false;
     trigger?.setAttribute("aria-expanded", "false");
     if (focus && trigger?.isConnected) trigger.focus({ preventScroll: true });
@@ -36,18 +41,39 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
       ? renderCustomEmoji(emoji)
       : `<span class="custom-emoji-name">:${esc(emoji.shortcode)}:</span>`;
 
+  const removeBadge = `<span class="custom-emoji-remove" aria-hidden="true">${icon("close", 12)}</span>`;
+  // A button keeps its node, and so its picture, between openings and between edit and normal mode. One whose image is
+  // neither loaded nor still on the page is rebuilt: the avatar loader cancels images that leave the page mid-load
+  // and never looks at the same node twice, so reusing it would leave the picture blank.
+  function customButton(emoji) {
+    const key = `${privacyEnabled("media")}\n${emoji.shortcode}\n${emoji.url}`;
+    let button = customButtons.get(key);
+    const img = button?.querySelector("img");
+    if (!button || (img && img.dataset.loaded !== "true" && !button.isConnected)) {
+      const template = document.createElement("template");
+      template.innerHTML = `<button type="button" data-react-custom="${esc(emoji.shortcode)}" title=":${esc(emoji.shortcode)}:">${picture(emoji)}</button>`;
+      button = template.content.firstElementChild;
+      customButtons.set(key, button);
+    }
+    button.setAttribute("aria-label", editing ? `Rimuovi :${emoji.shortcode}:` : `:${emoji.shortcode}:`);
+    const badge = button.querySelector(".custom-emoji-remove");
+    if (editing && !badge) button.insertAdjacentHTML("beforeend", removeBadge);
+    else if (!editing && badge) badge.remove();
+    return button;
+  }
   function drawCustom() {
     const host = panel?.querySelector(".reaction-custom");
     if (!host) return;
     const personal = custom.filter((e) => !builtinEmojiPath(e.url));
-    host.innerHTML = personal.length
-      ? personal
-          .map(
-            (e) =>
-              `<button type="button" data-react-custom="${esc(e.shortcode)}" title=":${esc(e.shortcode)}:" aria-label="${esc(editing ? `Rimuovi :${e.shortcode}:` : `:${e.shortcode}:`)}">${picture(e)}${editing ? `<span class="custom-emoji-remove" aria-hidden="true">${icon("close", 12)}</span>` : ""}</button>`,
-          )
-          .join("")
-      : '<p class="reaction-empty">Non hai ancora emoji personalizzate: aggiungine una qui sotto.</p>';
+    const buttons = personal.map(customButton);
+    for (const [key, button] of customButtons) if (!buttons.includes(button)) customButtons.delete(key);
+    if (buttons.length) host.replaceChildren(...buttons);
+    else {
+      const empty = document.createElement("p");
+      empty.className = "reaction-empty";
+      empty.textContent = "Non hai ancora emoji personalizzate: aggiungine una qui sotto.";
+      host.replaceChildren(empty);
+    }
     const toggle = panel.querySelector("[data-react-edit]");
     if (toggle) {
       toggle.hidden = !personal.length;
@@ -59,10 +85,16 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
     const host = panel?.querySelector(".reaction-all-grid");
     if (!host || host.dataset.ready) return;
     host.dataset.ready = "true";
-    mountEmojiBrowser(host, { onPick: (emoji) => pick({ content: emoji, tags: [], label: emoji }),
-      onCustomPick: (emoji) => pick({ content: reactionContent(emoji), tags: reactionTags(note, emoji).slice(3), label: emoji.name }),
-      onInstall: async () => { custom = await library.installPack(outkastPack()); drawCustom(); },
-    });
+    if (!browser) {
+      browserHost = document.createElement("div");
+      browserHost.className = "emoji-browser-host";
+      browser = mountEmojiBrowser(browserHost, { onPick: (emoji) => pick({ content: emoji, tags: [], label: emoji }),
+        onCustomPick: (emoji) => pick({ content: reactionContent(emoji), tags: reactionTags(note, emoji).slice(3), label: emoji.name }),
+        onInstall: async () => { custom = await library.installPack(outkastPack()); drawCustom(); },
+      });
+    }
+    host.replaceChildren(browserHost);
+    browser.refresh();
   }
 
   async function open(button, target, { focus = true } = {}) {

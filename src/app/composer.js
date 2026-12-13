@@ -42,6 +42,8 @@ export function createComposer({
   storage = localStorage,
 }) {
   let emojiMod = null,
+    emojiHost = null,
+    emojiBrowser = null,
     gifMod = null,
     gifClient = gifSearch;
   const loadEmoji = () => (emojiMod ??= import("../ui/emoji-browser.js"));
@@ -195,15 +197,25 @@ export function createComposer({
   }
 
   async function renderEmoji(pop) {
-    const [{ mountEmojiBrowser }, { outkastPack }] = await Promise.all([loadEmoji(), import("../ui/outkast-emoji.js")]);
-    if (!pop.isConnected || pop.hidden || pop.dataset.tool !== "emoji") return;
-    mountEmojiBrowser(pop, { storage, onPick: (emoji) => { insertText(emoji); refresh(); },
-      onCustomPick: (emoji) => {
-        draft.emojis = [...(draft.emojis || []).filter((e) => e.shortcode !== emoji.shortcode), { shortcode: emoji.shortcode, url: emoji.url }];
-        insertText(`:${emoji.shortcode}:`); refresh();
-      },
-      onInstall: async () => (await getEmojiLibrary()).installPack(outkastPack()),
-    });
+    // The browser is built once and moved in and out of the popover, so its buttons and OUTKAST images are never
+    // re-created (and never re-decoded) when the menu is reopened.
+    if (!emojiHost) {
+      const [{ mountEmojiBrowser }, { outkastPack }] = await Promise.all([loadEmoji(), import("../ui/outkast-emoji.js")]);
+      if (!pop.isConnected || pop.hidden || pop.dataset.tool !== "emoji") return;
+      if (!emojiHost) { // another opening may have mounted it while the modules were loading
+        emojiHost = document.createElement("div");
+        emojiHost.className = "emoji-browser-host";
+        emojiBrowser = mountEmojiBrowser(emojiHost, { storage, onPick: (emoji) => { insertText(emoji); refresh(); },
+          onCustomPick: (emoji) => {
+            draft.emojis = [...(draft.emojis || []).filter((e) => e.shortcode !== emoji.shortcode), { shortcode: emoji.shortcode, url: emoji.url }];
+            insertText(`:${emoji.shortcode}:`); refresh();
+          },
+          onInstall: async () => (await getEmojiLibrary()).installPack(outkastPack()),
+        });
+      }
+    }
+    pop.replaceChildren(emojiHost);
+    emojiBrowser.refresh();
   }
 
   let gifController, gifTimer;
@@ -465,6 +477,7 @@ export function createComposer({
       uploadController?.abort();
       uploading = false;
       closeTool();
+      emojiBrowser?.clearStatus();
       refresh();
     },
     reply(note) {
