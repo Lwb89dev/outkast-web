@@ -1404,3 +1404,102 @@ dialog > textarea {
     padding-bottom: 20px;
   }
 }
+
+/* Account menu: the accounts that stay signed in, then add account and logout. Opens under the header button. */
+.account-menu {
+  position: fixed;
+  z-index: 70;
+  display: grid;
+  gap: 4px;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(70vh, 480px);
+  padding: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--edge-lit);
+  border-radius: var(--r-lg);
+  background: var(--bg-elevated);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  animation: menu-in var(--dur-menu) var(--ease);
+}
+.account-list,
+.account-actions {
+  display: grid;
+  gap: 2px;
+}
+.account-actions {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.account-pick,
+.account-actions button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.account-pick {
+  flex: 1;
+  min-width: 0;
+}
+.account-pick:hover,
+.account-pick:focus-visible,
+.account-actions button:hover:not(:disabled),
+.account-actions button:focus-visible {
+  background: var(--hover);
+}
+.account-row.is-active .account-pick {
+  background: var(--ember-wash);
+}
+.account-pick .avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+}
+.account-meta {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.account-meta strong,
+.account-meta small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-meta small {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.account-check {
+  display: inline-grid;
+  color: var(--ember, currentColor);
+}
+.account-remove {
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.account-remove:hover,
+.account-remove:focus-visible {
+  background: var(--hover);
+  color: var(--danger);
+}
+.account-choice-options {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}

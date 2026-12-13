@@ -73,7 +73,7 @@ import {
 import { notificationTarget } from "../lib/notification-target.js";
 import { createLazySocialPages } from "./lazy-social-pages.js";
 import { guardSigner } from "../services/signer.js";
-import { loadSession, saveSession, clearSession } from "../services/session-store.js";
+import { loadSession, saveSession, clearSession, suspendSession, loadAccounts, forgetAccount, MAX_ACCOUNTS } from "../services/session-store.js";
 import { createNoteStats } from "../services/note-stats.js";
 import { inspectInvoice } from "../services/invoices.js";
 import {
@@ -1737,56 +1737,179 @@ async function publish() {
     composer.setBusy(false);
   }
 }
-let restoring = false, restoreRetry = 0, restoreTimer = 0, manualRestoreTried = false;
-document.querySelector("#login").onclick = async () => {
-  if (pubkey) {
-    contactSub?.close();
-    notificationSub?.close();
-    chats.stop();
-    nwc.disconnect();
-    notificationPager?.reset();
-    notificationPager = null;
-    notifications.clear();
-    notificationsPage.reset();
-    messagesPage.reset();
-    notificationState.load();
-    chatPeer = null;
-    remoteSession?.logout();
-    clearSession();
-    signer = null;
-    signerEpoch++;
-    miningController?.abort();
-    trust.stop();
-    profileGraph.stop();
-    pubkey = null;
-    loadExperience();
-    applyRelaySelection(storedArray("outkast-relays", defaults));
-    publisher.clear();
-    relayAccess.reset();
-    composer.switchIdentity();
-    armSchedule();
-    pulse.reset();
-    switchAccountLists();
-    notificationState.load();
-    updateBadges();
-    social.resetIdentity();
-    followingGeneration++;
-    contactsReady = false;
-    follows = new Set();
-    contactTags = [];
-    contactContent = "";
-    if (followingSub) followingSub.close();
-    followingSub = null;
-    delete document.querySelector("#login").dataset.userContent;
-    document.querySelector("#login").textContent = "Connetti";
-    ownPublishedIds.clear();
-    userPickedFeed = false;
-    if (selected === "following") selected = "global";
-    resetFeedPagination();
-    render();
-    message("Sessione disconnessa.");
-    return;
+let restoring = false, restoreRetry = 0, restoreTimer = 0, manualRestoreTried = false, switching = false;
+// Releases everything that belongs to the signed-in identity. Sign-out and switching account both go through it, so
+// the two cannot drift. It neither tells the signer nor forgets the account: the caller decides that.
+function endSession({ draw = true } = {}) {
+  contactSub?.close();
+  notificationSub?.close();
+  chats.stop();
+  nwc.disconnect();
+  notificationPager?.reset();
+  notificationPager = null;
+  notifications.clear();
+  notificationsPage.reset();
+  messagesPage.reset();
+  notificationState.load();
+  chatPeer = null;
+  signer = null;
+  signerEpoch++;
+  miningController?.abort();
+  trust.stop();
+  profileGraph.stop();
+  pubkey = null;
+  loadExperience();
+  applyRelaySelection(storedArray("outkast-relays", defaults));
+  publisher.clear();
+  relayAccess.reset();
+  composer.switchIdentity();
+  armSchedule();
+  pulse.reset();
+  switchAccountLists();
+  notificationState.load();
+  updateBadges();
+  social.resetIdentity();
+  followingGeneration++;
+  contactsReady = false;
+  follows = new Set();
+  contactTags = [];
+  contactContent = "";
+  if (followingSub) followingSub.close();
+  followingSub = null;
+  delete document.querySelector("#login").dataset.userContent;
+  document.querySelector("#login").textContent = "Connetti";
+  ownPublishedIds.clear();
+  userPickedFeed = false;
+  if (selected === "following") selected = "global";
+  resetFeedPagination();
+  if (draw) render();
+}
+// Logs out of the active account only: it is forgotten in this browser and its signer is told. Another remembered
+// account, if there is one, takes over; otherwise the person is a guest again.
+async function signOut() {
+  const leaving = remoteSession;
+  remoteSession = null; // its logout finishes by itself; the next remote sign-in builds a new session
+  leaving?.logout();
+  clearSession();
+  endSession();
+  message("Sessione disconnessa.");
+  const next = loadAccounts()[0];
+  if (next) await switchAccount(next.identity);
+}
+// Leaves the current account (which stays signed in) and starts the given session. The new remote link, if any, is
+// already connected: nothing is torn down until the next account is known to work.
+function adoptSession({ identity, raw, kind, remote = null }) {
+  const previous = remoteSession;
+  endSession({ draw: false });
+  if (previous && previous !== remote) previous.close();
+  if (remote) remoteSession = remote;
+  startSession(identity, raw, { kind });
+}
+const switchProblem = (error) =>
+  TRANSIENT.test(String(error?.message))
+    ? "Questo account non risponde: riprova tra poco."
+    : error?.message || "Non sono riuscito a cambiare account.";
+async function switchAccount(identity) {
+  const saved = loadAccounts().find((a) => a.identity === identity);
+  if (!saved || identity === pubkey || switching || restoring) return false;
+  switching = true;
+  const login = document.querySelector("#login");
+  login.disabled = true;
+  let candidate = null;
+  try {
+    let raw;
+    if (saved.kind === "nip07") {
+      raw = await waitForExtension(3000);
+      if (!raw) throw new Error("Estensione non disponibile.");
+      if ((await raw.getPublicKey()) !== identity)
+        throw new Error("L’estensione usa un altro account: cambialo nell’estensione e riprova.");
+    } else {
+      message("Cambio account…");
+      candidate = await newRemoteSession();
+      const result = await candidate.restore(saved);
+      if (result.identity !== identity)
+        throw new Error("Il signer remoto ora usa un’altra identità: rimuovi l’account e collegalo di nuovo.");
+      raw = result.signer;
+    }
+    adoptSession({ identity, raw, kind: saved.kind, remote: candidate });
+    return true;
+  } catch (error) {
+    candidate?.close();
+    message(switchProblem(error));
+    return false;
+  } finally {
+    switching = false;
+    login.disabled = false;
   }
+}
+function removeAccount(identity) {
+  if (identity === pubkey) return;
+  forgetAccount(identity);
+  accountMenu?.refresh();
+  message("Account rimosso da questo browser. Puoi revocare l’accesso anche dal signer.");
+}
+async function addAccount() {
+  if (switching || restoring) return;
+  if (loadAccounts().length >= MAX_ACCOUNTS) return message("Hai raggiunto il numero massimo di account: rimuovine uno prima di aggiungerne un altro.");
+  try {
+    const { showAccountChoice } = await import("./login-dialog.js");
+    showAccountChoice({ extension: !!getSigner(), onExtension: addExtensionAccount, onRemote: addRemoteAccount });
+  } catch {
+    message("Caricamento non riuscito.");
+  }
+}
+async function addExtensionAccount() {
+  try {
+    const raw = window.nostr;
+    const identity = await raw.getPublicKey();
+    if (identity === pubkey) return message("Questo account è già in uso.");
+    adoptSession({ identity, raw, kind: "nip07" });
+    message("Account aggiunto.");
+  } catch {
+    message("Connessione annullata o non disponibile.");
+  }
+}
+async function addRemoteAccount() {
+  try {
+    const [session, { showRemoteLogin }] = await Promise.all([newRemoteSession(), import("./login-dialog.js")]);
+    remoteAuth = showRemoteLogin({
+      session,
+      getRelays: () => relays,
+      onConnected: async (result) => {
+        if (result.identity === pubkey) {
+          session.close();
+          throw new Error("Questo account è già in uso.");
+        }
+        adoptSession({ identity: result.identity, raw: result.signer, kind: "nip46", remote: session });
+        message("Account aggiunto.");
+      },
+    });
+  } catch {
+    message("Caricamento non riuscito.");
+  }
+}
+// The menu behind the signed-in button is built on first use: it is not needed to start Home.
+let accountMenu = null;
+async function toggleAccountMenu() {
+  if (!accountMenu) {
+    const { createAccountMenu } = await import("../ui/account-menu.js");
+    accountMenu ||= createAccountMenu({
+      anchor: document.querySelector("#login"),
+      getAccounts: () => loadAccounts(),
+      getActive: () => pubkey,
+      getProfile: (key) => profiles.get(key),
+      requestProfile: (key) => profileCache.request(key),
+      canAdd: () => loadAccounts().length < MAX_ACCOUNTS,
+      onSwitch: (key) => switchAccount(key),
+      onAdd: addAccount,
+      onRemove: removeAccount,
+      onLogout: signOut,
+    });
+  }
+  accountMenu.toggle();
+}
+document.querySelector("#login").onclick = async () => {
+  if (pubkey) return toggleAccountMenu();
   // A remembered remote signer that could not be reached yet: the first click tries it again, the next
   // one falls through to the browser extension.
   if (loadSession()?.kind === "nip46" && !manualRestoreTried) {
@@ -1834,6 +1957,7 @@ function startSession(identity, raw, { kind } = {}) {
   loadFollows();
   startNotifications();
   fetchProfile(pubkey);
+  for (const account of loadAccounts()) fetchProfile(account.identity);
   render();
 }
 function persistRemoteSession(identity) {
@@ -1843,13 +1967,19 @@ function persistRemoteSession(identity) {
 }
 // The remote signer pulls in the whole NIP-46 stack: load it on first use so Home starts without it.
 let remoteModule = null;
-async function ensureRemoteSession() {
+async function newRemoteSession() {
   remoteModule ||= import("../services/remote-signer.js").catch((error) => {
     remoteModule = null;
     throw error;
   });
   const { createRemoteSession } = await remoteModule;
-  remoteSession ||= createRemoteSession({ onAuth: (url) => remoteAuth(url) });
+  return createRemoteSession({ onAuth: (url) => remoteAuth(url) });
+}
+async function ensureRemoteSession() {
+  if (!remoteSession) {
+    const made = await newRemoteSession();
+    remoteSession ||= made; // two callers may both have waited: the first one in wins
+  }
   return remoteSession;
 }
 document.querySelector("#remote-login").onclick = async () => {
@@ -2134,13 +2264,15 @@ async function fetchProfile(key) {
 function profileChanged(key, profile) {
   if (key === pubkey) {
     document.querySelector("#login").dataset.userContent = "";
-    labelButton(document.querySelector("#login"), "logout", profileName(key, profile));
+    labelButton(document.querySelector("#login"), "profile", profileName(key, profile));
     interfaceUI.syncAccount();
     const me = document.querySelector(".composer .avatar.me");
     if (me) me.innerHTML = composerAvatar();
   }
   const event = profileCache.events.get(key);
   if (event) store.put(event);
+  // A remembered account's name and picture may arrive while the account menu is open.
+  if (accountMenu?.isOpen() && loadAccounts().some((a) => a.identity === key)) accountMenu.refresh();
   document.querySelectorAll(`[data-profile-name="${key}"]`).forEach((el) => { if (el.textContent !== profileName(key, profile)) el.textContent = profileName(key, profile); });
   cards?.refresh();
   orbit.refresh();
@@ -4208,7 +4340,8 @@ async function restoreSession() {
       if (!raw) throw new Error("estensione non disponibile");
       const identity = await raw.getPublicKey();
       if (identity !== saved.identity) {
-        clearSession();
+        // Not taken over silently, but the saved account is not lost either: it stays in the list.
+        suspendSession();
         message("L’account dell’estensione è cambiato: collegati di nuovo.");
         return;
       }

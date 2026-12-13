@@ -371,14 +371,22 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
     const login = document.querySelector("#login");
     labelButton(
       login,
-      getIdentity() ? "logout" : "login",
+      getIdentity() ? "profile" : "login",
       login.textContent.trim(),
     );
     login.dataset.signed = String(!!getIdentity());
+    // Signed in, the button opens the account menu (switch, add account, log out); signed out it connects.
     const loginTitle = getIdentity()
-      ? "Disconnetti questa identità"
+      ? "Account: cambia, aggiungi o esci"
       : "Connetti con un’estensione Nostr";
     if (login.title !== loginTitle) login.title = loginTitle;
+    if (getIdentity()) {
+      login.setAttribute("aria-haspopup", "menu");
+      if (!login.hasAttribute("aria-expanded")) login.setAttribute("aria-expanded", "false");
+    } else {
+      login.removeAttribute("aria-haspopup");
+      login.removeAttribute("aria-expanded");
+    }
     // On narrow screens the signed-in button shrinks to its icon; its name stays available to AT.
     const loginName = getIdentity() ? loginTitle + ": " + login.textContent.trim() : "";
     if (loginName) login.setAttribute("aria-label", loginName);

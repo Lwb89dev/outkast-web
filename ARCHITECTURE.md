@@ -12,7 +12,7 @@ We adopt its principles of relay exploration and of separating protocol logic fr
 - `src/app/social-pages.js`: sections and flows for articles, polls and communities, with subscriptions closed when the page changes. It is loaded on demand through `src/app/lazy-social-pages.js`, which drops a download that finishes after the person has navigated away.
 - `src/services/social-content.js`: event construction and validation, article versions, vote counts and moderator checks.
 - `src/services/remote-signer.js`: NIP-46 transport on a separate pool, pairing verified by the nostr-tools library, expiry and session cancellation. Loaded on demand together with `src/app/login-dialog.js`.
-- `src/services/session-store.js`: what is remembered between page loads so a reload does not sign the person out (see SECURITY.md); validated on read, discarded when malformed.
+- `src/services/session-store.js`: what is remembered between page loads so a reload does not sign the person out (see SECURITY.md); validated on read, discarded when malformed. It keeps up to 12 accounts (`outkast-accounts-v1`) and which one is active (`outkast-session-v1`), so the account menu (`src/ui/account-menu.js`, loaded on first use) can switch between them.
 - `src/services/signer.js`: common adapter for signing and encryption; comparison of the requested and signed hash, allowed kinds and a session generation check.
 - `src/app/login-dialog.js`: explicit remote connection, with no automatic navigation to authorisation URLs.
 - `src/services/private-lists.js` and `src/app/list-dialog.js`: legacy NIP-04 reading, new NIP-44 edits, separate handling of public and private content and version checks.

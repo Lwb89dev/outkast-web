@@ -115,7 +115,8 @@ test("the sign-in survives reloads and is forgotten only on an explicit sign-out
   await goTo(page, "global");
   await expect(page.locator("#account-status")).toHaveText("Connesso");
 
-  await page.locator("#login").click(); // "Disconnetti"
+  await page.locator("#login").click(); // the account menu...
+  await page.locator("[data-account-logout]").click(); // ...and its logout
   await expect(page.locator("#account-status")).toHaveText("Non connesso");
   expect(await page.evaluate(() => localStorage.getItem("outkast-session-v1"))).toBeNull();
   await page.reload();

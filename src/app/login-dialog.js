@@ -74,3 +74,26 @@ export function showRemoteLogin({ session, getRelays, onConnected }) {
       "Il signer richiede un’autorizzazione esterna. Verifica il dominio prima di aprire il link.";
   };
 }
+
+// "Add account": how the new account will sign. The current account stays signed in either way.
+export function showAccountChoice({ extension, onExtension, onRemote }) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "zap-dialog account-choice";
+  dialog.innerHTML =
+    '<h3>Aggiungi un account</h3><p>L’account attuale resta collegato: potrai tornare su di esso dal menu del profilo.</p><div class="account-choice-options"><button type="button" id="choose-extension">Estensione del browser (NIP-07)</button><button type="button" id="choose-remote">Signer remoto (NIP-46)</button></div><p class="search-help" id="choice-hint">L’estensione usa l’account che hai scelto al suo interno in questo momento.</p><button type="button" id="choice-cancel">Annulla</button>';
+  document.body.append(dialog);
+  const pick = (action) => () => {
+    dialog.close();
+    action();
+  };
+  const withExtension = dialog.querySelector("#choose-extension");
+  withExtension.onclick = pick(onExtension);
+  if (!extension) {
+    withExtension.disabled = true;
+    dialog.querySelector("#choice-hint").textContent = "Nessuna estensione Nostr trovata in questo browser.";
+  }
+  dialog.querySelector("#choose-remote").onclick = pick(onRemote);
+  dialog.querySelector("#choice-cancel").onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+}

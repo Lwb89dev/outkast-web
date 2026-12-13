@@ -84,7 +84,8 @@ test("client navigation, identity, search, replies and deletion with simulated r
     await press("[data-delete]");
     await waitFor(() => published.some((e) => e.kind === 5), { what: "the deletion to be published" });
     assert.ok(published.some((e) => e.kind === 5));
-    await press("#login");
+    await press("#login"); // signed in, the button opens the account menu
+    await press("[data-account-logout]");
     await waitFor(() => text("#login") === "Connetti", { what: "the signed-out state" });
     assert.equal(text("#login"), "Connetti");
     assert.deepEqual(errors, []);

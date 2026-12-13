@@ -93,6 +93,7 @@ test("desktop: readable controls, navigation, composer and remote signer", async
   await screenshot(page, "artifacts/ui-light.png");
   await accessible(page);
   await page.locator("#login").click();
+  await page.locator("[data-account-logout]").click(); // signed out again: the remote signer button is back
   await page.locator("#remote-login").click();
   await expect(page.locator("dialog[open]")).toBeVisible();
   await screenshot(page, "artifacts/ui-signer.png", false);
@@ -319,6 +320,7 @@ test("language changes are local, preserve user text and survive navigation and 
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
   // ...logging out brings back the guest's preference, and signing in again the identity's.
   await page.locator("#login").click();
+  await page.locator("[data-account-logout]").click();
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
   await page.locator("#login").click();
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
