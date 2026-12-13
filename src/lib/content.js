@@ -51,7 +51,9 @@ export function renderMedia(url, type = "image/png", alt = "Immagine della nota"
     // Reserve the frame before the bytes arrive so the feed never jumps.
     return `<button type="button" class="media-frame" data-lightbox ${ratio ? `data-ar="${ratio.toFixed(4)}"` : ""} aria-label="${escapeHtml(alt)} · Ingrandisci"><img class="note-media" data-avatar-src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="media-fallback">Immagine non disponibile</span></button>`;
   }
-  if (/^video\/(mp4|webm)$/.test(type)) return `<video class="note-media" src="${escapeHtml(safe)}" controls preload="none" playsinline referrerpolicy="no-referrer"></video>`;
+  // `#t=0.001` makes the browser show the first frame as the preview. Nothing is downloaded until the video is near
+  // the screen: remote-avatars.js then switches preload from "none" to "metadata" (data-preview marks those videos).
+  if (/^video\/(mp4|webm)$/.test(type)) return `<video class="note-media" data-preview src="${escapeHtml(safe.includes("#") ? safe : safe + "#t=0.001")}" controls preload="none" playsinline referrerpolicy="no-referrer"></video>`;
   if (/^audio\/(mpeg|ogg|webm|wav)$/.test(type)) return `<audio class="note-media" src="${escapeHtml(safe)}" controls preload="none"></audio>`;
   return "";
 }
