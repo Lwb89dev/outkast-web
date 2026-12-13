@@ -66,7 +66,7 @@ test("switching pictures off rebuilds the OUTKAST buttons as plain emoji, and ba
   assert.ok(outkastButtons(host)[0].querySelector("img"));
 });
 
-test("the reaction picker moves the same emoji browser into every panel it opens", async () => {
+test("the reaction picker puts the emoji controls on top and moves the same browser into every panel it opens", async () => {
   const mine = { shortcode: "loaded_one", url: "https://cdn.example.org/a.png" };
   const pending = { shortcode: "pending_one", url: "https://cdn.example.org/b.png" };
   const library = { cached: () => [mine, pending], load: async () => [mine, pending], add: async () => [], remove: async () => [], installPack: async () => [] };
@@ -78,7 +78,14 @@ test("the reaction picker moves the same emoji browser into every panel it opens
   const personal = (name) => panel().querySelector(`[data-react-custom="${name}"]`);
 
   await picker.open(trigger, note);
-  const host = panel().querySelector(".emoji-browser-host");
+  const controls = panel().querySelector(".emoji-controls"), results = panel().querySelector(".emoji-results-pane");
+  assert.deepEqual(
+    [...panel().children].map((el) => el.className.split(" ")[0]),
+    ["reaction-quick", "reaction-controls", "reaction-results", "reaction-head", "reaction-custom", "reaction-add"],
+    "pack selector, recents and search first, then the grid, then the person's own emoji",
+  );
+  assert.ok(controls.querySelector('[data-emoji-kind="outkast"]') && controls.querySelector(".emoji-search") && controls.querySelector(".emoji-tabs"));
+  assert.ok(results.querySelector(".emoji-grid"));
   click(panel().querySelector('[data-emoji-kind="outkast"]'));
   const faces = outkastButtons(panel());
   assert.equal(faces.length, 36);
@@ -97,7 +104,8 @@ test("the reaction picker moves the same emoji browser into every panel it opens
   picker.close({ focus: false });
   assert.equal(panel(), null);
   await picker.open(trigger, note);
-  assert.equal(panel().querySelector(".emoji-browser-host"), host, "same browser");
+  assert.equal(panel().querySelector(".emoji-controls"), controls, "same controls");
+  assert.equal(panel().querySelector(".emoji-results-pane"), results, "same grid");
   assert.deepEqual(outkastButtons(panel()), faces, "same OUTKAST images, still on the OUTKAST pack");
   assert.equal(personal("loaded_one"), loaded, "a picture that finished loading is kept");
   assert.notEqual(personal("pending_one"), notYet, "one cancelled mid-load is rebuilt so the loader sees it again");

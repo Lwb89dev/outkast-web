@@ -6,6 +6,7 @@ import { privacyEnabled } from "../services/privacy.js";
 
 // Render one page of a category, not thousands of buttons on a phone, and reuse
 // button/image nodes so switching packs, loading more, or reopening never reloads images.
+// With a `host` both panes are appended to it; without one the caller places `controls` and `results` itself.
 export function mountEmojiBrowser(host, { storage = globalThis.localStorage, onPick, onCustomPick, onInstall }) {
   let recentKey = "";
   let groups = [];
@@ -15,26 +16,31 @@ export function mountEmojiBrowser(host, { storage = globalThis.localStorage, onP
   const unicodeNodes = new Map();
   const outkastNodes = new Map();
 
-  host.innerHTML = `<div class="emoji-search-controls"><label class="sr-only">Cerca emoji</label><input type="search" class="emoji-search" aria-label="Cerca emoji" placeholder="Cerca emoji"><select class="emoji-tone" aria-label="Tonalità della pelle"><option value="all">Tutte le tonalità</option><option value="base">Senza tonalità</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${String.fromCodePoint(0x1f3fa + n)}</option>`).join("")}</select></div><div class="emoji-tabs" role="tablist" aria-label="Categorie di emoji"></div><div class="emoji-results"><div class="emoji-grid" role="group" aria-label="Emoji"></div><p class="emoji-result-count" role="status"></p><button type="button" class="emoji-more">Mostra altre emoji</button></div>`;
+  // Two panes so a caller can put the controls (pack, search, categories) and the grid in different places.
+  const controlsEl = document.createElement("div");
+  controlsEl.className = "emoji-controls";
+  const resultsEl = document.createElement("div");
+  resultsEl.className = "emoji-results-pane";
+  controlsEl.innerHTML = `${onCustomPick ? '<div class="emoji-kinds" role="group" aria-label="Set di emoji"><button type="button" data-emoji-kind="unicode" aria-pressed="true">Emoji</button><button type="button" data-emoji-kind="outkast" aria-pressed="false">OUTKAST · 132</button></div>' : ""}<div class="emoji-search-controls"><label class="sr-only">Cerca emoji</label><input type="search" class="emoji-search" aria-label="Cerca emoji" placeholder="Cerca emoji"><select class="emoji-tone" aria-label="Tonalità della pelle"><option value="all">Tutte le tonalità</option><option value="base">Senza tonalità</option>${[1, 2, 3, 4, 5].map((n) => `<option value="${n}">${String.fromCodePoint(0x1f3fa + n)}</option>`).join("")}</select></div><div class="emoji-tabs" role="tablist" aria-label="Categorie di emoji"></div>`;
+  resultsEl.innerHTML = `<div class="emoji-results"><div class="emoji-grid" role="group" aria-label="Emoji"></div><p class="emoji-result-count" role="status"></p><button type="button" class="emoji-more">Mostra altre emoji</button></div>${onCustomPick ? '<div class="emoji-pack-publish" hidden><p>Rende il set pubblico sui relay e lo aggiunge alle tue emoji.</p><button type="button" data-install-outkast>Pubblica il set OUTKAST</button><p class="emoji-pack-status" role="status"></p></div>' : ""}`;
+  host?.append(controlsEl, resultsEl);
   if (onCustomPick) {
-    host.insertAdjacentHTML("afterbegin", '<div class="emoji-kinds" role="group" aria-label="Set di emoji"><button type="button" data-emoji-kind="unicode" aria-pressed="true">Emoji</button><button type="button" data-emoji-kind="outkast" aria-pressed="false">OUTKAST · 132</button></div>');
-    host.insertAdjacentHTML("beforeend", '<div class="emoji-pack-publish" hidden><p>Rende il set pubblico sui relay e lo aggiunge alle tue emoji.</p><button type="button" data-install-outkast>Pubblica il set OUTKAST</button><p class="emoji-pack-status" role="status"></p></div>');
-    host.querySelector("[data-install-outkast]").onclick = async (e) => {
+    resultsEl.querySelector("[data-install-outkast]").onclick = async (e) => {
       if (!onInstall) return;
       const button = e.currentTarget; button.disabled = true;
-      try { await onInstall(); host.querySelector(".emoji-pack-status").textContent = translate("Set OUTKAST pubblicato e aggiunto alle tue emoji."); }
-      catch (error) { host.querySelector(".emoji-pack-status").textContent = translate(error.message); }
+      try { await onInstall(); resultsEl.querySelector(".emoji-pack-status").textContent = translate("Set OUTKAST pubblicato e aggiunto alle tue emoji."); }
+      catch (error) { resultsEl.querySelector(".emoji-pack-status").textContent = translate(error.message); }
       finally { button.disabled = false; }
     };
   }
 
-  const tabsEl = host.querySelector(".emoji-tabs");
-  const gridEl = host.querySelector(".emoji-grid");
-  const countEl = host.querySelector(".emoji-result-count");
-  const moreEl = host.querySelector(".emoji-more");
-  const searchEl = host.querySelector(".emoji-search");
-  const toneEl = host.querySelector(".emoji-tone");
-  const publishEl = host.querySelector(".emoji-pack-publish");
+  const tabsEl = controlsEl.querySelector(".emoji-tabs");
+  const gridEl = resultsEl.querySelector(".emoji-grid");
+  const countEl = resultsEl.querySelector(".emoji-result-count");
+  const moreEl = resultsEl.querySelector(".emoji-more");
+  const searchEl = controlsEl.querySelector(".emoji-search");
+  const toneEl = controlsEl.querySelector(".emoji-tone");
+  const publishEl = resultsEl.querySelector(".emoji-pack-publish");
 
   function syncGroups({ initial = false } = {}) {
     const recent = recentEmoji(storage);
@@ -92,7 +98,7 @@ export function mountEmojiBrowser(host, { storage = globalThis.localStorage, onP
     }
     toneEl.hidden = kind === "outkast";
     tabsEl.hidden = kind === "outkast";
-    host.querySelectorAll("[data-emoji-kind]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.emojiKind === kind)));
+    controlsEl.querySelectorAll("[data-emoji-kind]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.emojiKind === kind)));
     if (publishEl) publishEl.hidden = kind !== "outkast";
     if (kind === "outkast") {
       const matching = new Set(filterEmoji(OUTKAST_EMOJI.map((e) => e.emoji), query));
@@ -107,14 +113,14 @@ export function mountEmojiBrowser(host, { storage = globalThis.localStorage, onP
     const items = query ? EMOJI_GROUPS.flatMap((g) => g.items) : groups.find((g) => g.id === active).items;
     const found = filterEmoji(items, query, tone);
     gridEl.replaceChildren(...found.slice(0, limit).map(unicodeButton));
-    host.querySelectorAll("[data-emoji-group]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.emojiGroup === active)));
+    tabsEl.querySelectorAll("[data-emoji-group]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.emojiGroup === active)));
     countEl.textContent = `${Math.min(limit, found.length)} / ${found.length} · ${EMOJI_COUNT} ${translate("emoji")}`;
     moreEl.hidden = limit >= found.length;
   }
 
   searchEl.oninput = (e) => { query = e.target.value; limit = kind === "outkast" ? 36 : 96; draw(); };
   toneEl.onchange = (e) => { tone = e.target.value; limit = 96; draw(); };
-  host.onclick = (event) => {
+  const onClick = (event) => {
     const type = event.target.closest("[data-emoji-kind]");
     if (type) { kind = type.dataset.emojiKind; query = ""; searchEl.value = ""; limit = kind === "outkast" ? 36 : 96; draw(); return; }
     const custom = event.target.closest("[data-outkast-emoji]");
@@ -125,11 +131,14 @@ export function mountEmojiBrowser(host, { storage = globalThis.localStorage, onP
     const button = event.target.closest("[data-emoji]");
     if (button) { rememberEmoji(button.dataset.emoji, storage); onPick(button.dataset.emoji); }
   };
+  controlsEl.onclick = resultsEl.onclick = onClick;
 
   syncGroups({ initial: true });
   draw();
 
   return {
+    controls: controlsEl,
+    results: resultsEl,
     // Called each time the browser is shown again: the pack, the category and every node stay as they were, but a
     // stale search would reopen on a filtered grid.
     refresh() {
@@ -140,7 +149,7 @@ export function mountEmojiBrowser(host, { storage = globalThis.localStorage, onP
       if (staleQuery || mediaChanged || (groupsChanged && kind === "unicode" && active === "recent")) draw();
     },
     clearStatus() {
-      const status = host.querySelector(".emoji-pack-status");
+      const status = resultsEl.querySelector(".emoji-pack-status");
       if (status) status.textContent = "";
     },
   };

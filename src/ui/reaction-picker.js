@@ -18,7 +18,7 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
     editing = false, hoverOpen = false, leaveTimer;
   // Built on first use and moved into each new panel, so the emoji and the OUTKAST images are not re-created and
   // re-decoded every time the picker opens.
-  let browserHost = null, browser = null;
+  let browser = null;
   const customButtons = new Map();
 
   const close = ({ focus = true } = {}) => {
@@ -81,19 +81,18 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
       toggle.textContent = editing ? "Fatto" : "Modifica";
     }
   }
+  // The pack selector, recents and search sit at the top; the grid follows them, and the person's own emoji come last.
   function drawAll() {
-    const host = panel?.querySelector(".reaction-all-grid");
-    if (!host || host.dataset.ready) return;
-    host.dataset.ready = "true";
+    const controls = panel?.querySelector(".reaction-controls"), results = panel?.querySelector(".reaction-results");
+    if (!controls || !results) return;
     if (!browser) {
-      browserHost = document.createElement("div");
-      browserHost.className = "emoji-browser-host";
-      browser = mountEmojiBrowser(browserHost, { onPick: (emoji) => pick({ content: emoji, tags: [], label: emoji }),
+      browser = mountEmojiBrowser(null, { onPick: (emoji) => pick({ content: emoji, tags: [], label: emoji }),
         onCustomPick: (emoji) => pick({ content: reactionContent(emoji), tags: reactionTags(note, emoji).slice(3), label: emoji.name }),
         onInstall: async () => { custom = await library.installPack(outkastPack()); drawCustom(); },
       });
     }
-    host.replaceChildren(browserHost);
+    controls.replaceChildren(browser.controls);
+    results.replaceChildren(browser.results);
     browser.refresh();
   }
 
@@ -116,20 +115,17 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Scegli una reazione");
     panel.innerHTML = `<div class="reaction-quick" role="group" aria-label="Reazioni rapide">${QUICK.map((e) => `<button type="button" data-react-unicode="${e}" aria-label="${e}">${e}</button>`).join("")}</div>
+<div class="reaction-controls"></div>
+<div class="reaction-results"></div>
 <div class="reaction-head"><strong>Le tue emoji</strong><button type="button" class="text-button" data-react-edit aria-pressed="false" hidden>Modifica</button></div>
 <div class="reaction-custom" role="group" aria-label="Emoji personalizzate"></div>
 <details class="reaction-add"><summary>Aggiungi un’emoji personalizzata</summary>
-<form class="reaction-form" novalidate><label>Nome<input name="shortcode" maxlength="32" autocomplete="off" placeholder="pepe_felice" required></label><label>Indirizzo dell’immagine (https)<input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…/emoji.png" required></label><button type="submit" class="primary">Aggiungi</button><p class="reaction-status" role="status"></p></form></details>
-<details class="reaction-all" open><summary>Tutte le emoji</summary><div class="reaction-all-grid"></div></details>`;
+<form class="reaction-form" novalidate><label>Nome<input name="shortcode" maxlength="32" autocomplete="off" placeholder="pepe_felice" required></label><label>Indirizzo dell’immagine (https)<input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…/emoji.png" required></label><button type="submit" class="primary">Aggiungi</button><p class="reaction-status" role="status"></p></form></details>`;
     document.body.append(panel);
     drawCustom();
     drawAll();
     place();
     if (focus) panel.querySelector("button")?.focus({ preventScroll: true });
-    panel.querySelector(".reaction-all").addEventListener("toggle", (event) => {
-      if (event.target.open) drawAll();
-      place();
-    });
     panel.querySelector(".reaction-add").addEventListener("toggle", place);
     panel.addEventListener("click", (event) => {
       const unicode = event.target.closest("[data-react-unicode]");

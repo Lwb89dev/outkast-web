@@ -1617,25 +1617,32 @@ details[open] > .note-menu {
 .reaction-picker button {
   min-height: 40px;
 }
-.reaction-picker > *, .reaction-all-grid, .emoji-results { min-width: 0; }
+.reaction-picker > *, .emoji-results { min-width: 0; }
 /* The browser lives in a wrapper that is moved between popovers; it must not change how its children are laid out. */
 .emoji-browser-host { display: contents; }
-.emoji-search-controls { display: flex; gap: 6px; margin: 8px 0; min-width: 0; }
+/* Controls (pack, search, categories) and results (grid, count, publish) are two panes so the reaction picker can
+   put the grid between them and the person's own emoji. */
+.emoji-controls, .emoji-results-pane { display: grid; gap: 8px; min-width: 0; }
+.emoji-search-controls { display: flex; gap: 6px; min-width: 0; }
 .emoji-search-controls .emoji-search { flex: 1; min-width: 0; width: 0; }
 .emoji-search-controls .emoji-tone { width: 100px; padding-inline: 5px; font-size: var(--fs-xs); }
-.emoji-kinds { display: flex; gap: 6px; margin-block: 8px; }
+.emoji-kinds { display: flex; gap: 6px; }
 .emoji-kinds button { flex: 1; }
 .emoji-kinds button[aria-pressed="true"] { background: var(--ember-wash); border-color: var(--edge-lit); }
-.emoji-tabs { max-width: 100%; min-width: 0; overflow-x: auto; }
+.emoji-tabs { max-width: 100%; min-width: 0; margin-bottom: 0; overflow-x: auto; }
 .emoji-tabs button { flex: none; }
 .emoji-results .emoji-grid { max-height: 250px; overflow-y: auto; }
 .emoji-grid.outkast-grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
 .outkast-grid button img { width: 40px; height: 40px; object-fit: contain; }
 .emoji-result-count, .emoji-pack-publish p { color: var(--muted); font-size: var(--fs-xs); margin-block: 6px; }
 .emoji-more { width: 100%; font-size: var(--fs-sm); }
-.emoji-pack-publish { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+.emoji-pack-publish { border-top: 1px solid var(--line); padding-top: 6px; }
 .emoji-pack-publish button { width: 100%; font-size: var(--fs-sm); }
-.reaction-quick,
+.reaction-quick {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+}
 .reaction-custom,
 .reaction-group > div {
   display: flex;
@@ -1651,6 +1658,11 @@ details[open] > .note-menu {
   background: transparent;
   font-size: 1.35rem;
   line-height: 1;
+}
+/* Placed after the shared rule above: the eight quick reactions share the row instead of keeping a 40 px minimum. */
+.reaction-quick button {
+  min-width: 0;
+  padding-inline: 0;
 }
 .reaction-quick button:hover,
 .reaction-group button:hover,
@@ -1702,13 +1714,6 @@ details[open] > .note-menu {
   cursor: pointer;
   font-size: var(--fs-sm);
   font-weight: 600;
-}
-.reaction-all-grid {
-  display: grid;
-  gap: 8px;
-  max-height: 260px;
-  margin-top: 6px;
-  overflow-y: auto;
 }
 .reaction-group small {
   color: var(--muted);
