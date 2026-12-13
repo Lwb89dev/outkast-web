@@ -2,7 +2,7 @@
 // Applied at import time so the first paint already has the right theme.
 const PREFIX = "outkast-ui-";
 const schema = {
-  theme: { values: ["dark", "light", "oled", "system"], fallback: "dark" },
+  theme: { values: ["dark", "light", "oled", "system", "pixel-light", "pixel-dark"], fallback: "dark" },
   density: { values: ["comfortable", "compact"], fallback: "comfortable" },
   rail: { values: ["auto", "expanded", "collapsed"], fallback: "auto" },
   orbit: { values: ["on", "off"], fallback: "on" },
@@ -41,8 +41,13 @@ function apply() {
   root.dataset.motion = state.motion;
   root.dataset.effects = state.effects;
   root.dataset.transparency = state.transparency;
+  root.querySelectorAll("[data-appearance]").forEach((group) => {
+    group.querySelectorAll("button[data-value]").forEach((button) => {
+      button.setAttribute("aria-checked", String(button.dataset.value === state[group.dataset.appearance]));
+    });
+  });
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = { light: "#F3F0EA", oled: "#000000", dark: "#090A0B" }[theme];
+  if (meta) meta.content = { light: "#F3F0EA", oled: "#000000", dark: "#090A0B", "pixel-light": "#F4F0D8", "pixel-dark": "#111827" }[theme];
 }
 export function getAppearance() {
   return { ...state };
@@ -61,7 +66,8 @@ export function setAppearance(patch) {
 }
 // Light ↔ dark quick toggle used by the rail and sheet buttons.
 export function toggleTheme() {
-  setAppearance({ theme: resolvedTheme() === "light" ? "dark" : "light" });
+  const theme = resolvedTheme();
+  setAppearance({ theme: theme.startsWith("pixel-") ? (theme === "pixel-light" ? "pixel-dark" : "pixel-light") : theme === "light" ? "dark" : "light" });
 }
 system?.addEventListener?.("change", () => {
   if (state.theme === "system") {
@@ -78,7 +84,7 @@ const choice = (name, label, options) =>
     .join("")}</div></fieldset>`;
 export function appearanceMarkup() {
   return `<section class="panel appearance-settings"><h3>Aspetto</h3><p class="search-help">Queste preferenze restano solo in questo browser.</p>
-  ${choice("theme", "Tema", [["dark", "Underground Glass"], ["light", "Chiaro"], ["oled", "OLED nero"], ["system", "Sistema"]])}
+  ${choice("theme", "Tema", [["dark", "Underground Glass"], ["light", "Chiaro"], ["oled", "OLED nero"], ["system", "Sistema"], ["pixel-light", "Pixel chiaro"], ["pixel-dark", "Pixel scuro"]])}
   ${choice("density", "Densità del feed", [["comfortable", "Comoda"], ["compact", "Compatta"]])}
   ${choice("rail", "Navigazione laterale", [["auto", "Automatica"], ["expanded", "Estesa"], ["collapsed", "Compatta"]])}
   ${choice("orbit", "Pannello Orbit", [["on", "Visibile"], ["off", "Nascosto"]])}

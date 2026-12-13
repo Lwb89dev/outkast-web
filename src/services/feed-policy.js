@@ -1,4 +1,5 @@
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+import { rankTrending } from "./trending.js";
 const powCache = new WeakMap();
 const spamScoreCache = new WeakMap();
 function lastEventRef(tags) {
@@ -105,14 +106,13 @@ export function rankFeed(
     minimumPow = 0,
     events = [],
     now = Math.floor(Date.now() / 1000),
+    trendingHours = 24, getZap = () => null, isVerified = () => false, incumbents = new Set(),
   } = {},
 ) {
   const seen = new Set(),
-    perAuthor = new Map(),
-    content = new Set(),
     chronological = mode === "following" || mode === "wot";
   // Chronological feeds ("following", "wot") never use engagement scores, so skip indexing all interactions.
-  const byTarget = chronological ? null : new Map();
+  const byTarget = chronological || mode === "trending" ? null : new Map();
   if (byTarget) {
     for (const event of events) {
       if (event.kind !== 1 && event.kind !== 6 && event.kind !== 7) continue;
@@ -139,12 +139,16 @@ export function rankFeed(
       }).hidden
     )
       return false;
-    if (mode === "trending" && now - e.created_at > 48 * 3600) return false;
+    if (mode === "trending" && now - e.created_at > trendingHours * 3600) return false;
     return true;
   });
   if (chronological)
     return eligible.sort((a, b) => b.created_at - a.created_at);
   const trustedSet = identity && wot ? graph.trusted : null;
+  if (mode === "trending") return rankTrending(eligible, events, {
+    now, hours: trendingHours, getZap, isVerified, incumbents,
+    isAllowed: (key) => !trustedSet || trustedSet.has(key),
+  }).map((row) => row.note);
   const scored = eligible
     .map((e) => {
       const activity = engagement(
@@ -160,24 +164,9 @@ export function rankFeed(
           : follows.has(e.pubkey)
             ? 2
             : Math.min(2, (graph.endorsements.get(e.pubkey)?.size || 0) * 0.5);
-      const score =
-        mode === "trending"
-          ? activity / Math.pow(age + 2, 1.35)
-          : (1 + affinity + Math.log2(1 + activity) * 2) /
-            Math.pow(age + 2, 0.85);
+      const score = (1 + affinity + Math.log2(1 + activity) * 2) / Math.pow(age + 2, 0.85);
       return { e, score, activity };
     })
-    .filter((x) => mode !== "trending" || x.activity > 0)
     .sort((a, b) => b.score - a.score || b.e.created_at - a.e.created_at);
-  return scored
-    .filter(({ e }) => {
-      if (mode !== "trending") return true;
-      const signature = e.content.trim().toLowerCase().replace(/\s+/g, " ");
-      if (content.has(signature) || (perAuthor.get(e.pubkey) || 0) >= 2)
-        return false;
-      content.add(signature);
-      perAuthor.set(e.pubkey, (perAuthor.get(e.pubkey) || 0) + 1);
-      return true;
-    })
-    .map((x) => x.e);
+  return scored.map((x) => x.e);
 }

@@ -102,12 +102,15 @@ export function createNoteStats({ pool, getRelays, onChange, store }) {
       if (next === key) return;
       key = next;
       sub?.close();
-      if (ids.length)
-        sub = pool.subscribeMany(
+      if (ids.length) {
+        const direct = pool.subscribeMany(
           getRelays(),
           { kinds: [1, 6, 7, 9735], "#e": ids, limit: 1000 },
           { onevent: (e) => this.ingest(e) },
         );
+        const quotes = pool.subscribeMany(getRelays(), { kinds: [1], "#q": ids, limit: 500 }, { onevent: (e) => this.ingest(e) });
+        sub = { close() { direct.close(); quotes.close(); } };
+      }
     },
     close() {
       sub?.close();

@@ -4,7 +4,7 @@
   var root = document.documentElement;
   var defaults = { theme: "dark", density: "comfortable", motion: "system", effects: "full", transparency: "full" };
   var allowed = {
-    theme: ["dark", "light", "oled", "system"],
+    theme: ["dark", "light", "oled", "system", "pixel-light", "pixel-dark"],
     density: ["comfortable", "compact"],
     motion: ["system", "reduced"],
     effects: ["full", "reduced"],
@@ -26,5 +26,5 @@
   root.dataset.effects = state.effects;
   root.dataset.transparency = state.transparency;
   var meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = { light: "#F3F0EA", oled: "#000000", dark: "#090A0B" }[theme];
+  if (meta) meta.content = { light: "#F3F0EA", oled: "#000000", dark: "#090A0B", "pixel-light": "#F4F0D8", "pixel-dark": "#111827" }[theme];
 })();

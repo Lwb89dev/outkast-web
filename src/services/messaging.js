@@ -306,6 +306,11 @@ export function createMessaging({
     markRead(peer) {
       for (const m of messages.values())
         if (peerFor(m) === peer) read.add(m.id);
+      changed();
+    },
+    markAllRead() {
+      for (const m of messages.values()) read.add(m.id);
+      changed();
     },
     conversations() {
       const byPeer = new Map();

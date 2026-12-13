@@ -1,15 +1,19 @@
-// The emoji picker's catalogue: plain Unicode, grouped, with a short list of the ones used last.
-const words = (value) => value.trim().split(/\s+/);
-export const EMOJI_GROUPS = Object.freeze([
-  { id: "faces", label: "Facce", icon: "😀", items: words("😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😋 😛 😜 🤪 😝 🤗 🤭 🤫 🤔 🫡 🤐 😐 😑 😶 😏 😒 🙄 😬 😮‍💨 🤥 😌 😔 😪 😴 😷 🤒 🤕 🤢 🤮 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 🥹 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 💩 🤡 👻 👽 🤖") },
-  { id: "people", label: "Persone e gesti", icon: "👍", items: words("👍 👎 👌 🤌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ ✋ 🤚 🖐️ 🖖 👋 🤝 🙏 ✍️ 💪 🦾 👏 🙌 🫶 👐 🤲 🫵 🫰 🧠 👀 👁️ 👅 👄 🫂 🙋 🙆 🙅 🤷 🤦 💁 🙇 🧑‍💻 👨‍🚀 🦸 🧙 🧛 🧟") },
-  { id: "hearts", label: "Cuori e simboli", icon: "❤️", items: words("❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💔 ❤️‍🔥 💕 💞 💓 💗 💖 💘 💝 💯 ✨ ⭐ 🌟 💫 ⚡ 🔥 💥 💢 💤 💬 🗯️ ♾️ ✅ ❌ ❓ ❗ ⚠️ 🚫 🔔 🔒 🔓 🔑 ➕ ➖ ➡️ ⬅️ ⬆️ ⬇️ 🔄 🔴 🟠 🟡 🟢 🔵 🟣 ⚫ ⚪") },
-  { id: "nature", label: "Natura e animali", icon: "🌿", items: words("🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐔 🐧 🐦 🦅 🦉 🦇 🐺 🐗 🐴 🦄 🐝 🦋 🐌 🐞 🐢 🐍 🦎 🐙 🦑 🦀 🐠 🐬 🐳 🦈 🐘 🦒 🦓 🦘 🐕 🐈 🌵 🌲 🌳 🌴 🌱 🌿 🍀 🍁 🍄 🌸 🌹 🌻 🌞 🌝 🌙 ⭐ ☁️ ⛅ 🌧️ ⛈️ ❄️ 🌈 🌊 🔥") },
-  { id: "food", label: "Cibo e bevande", icon: "🍕", items: words("🍏 🍎 🍐 🍊 🍋 🍌 🍉 🍇 🍓 🫐 🍒 🍑 🥭 🍍 🥥 🥝 🍅 🥑 🥦 🥕 🌽 🌶️ 🥔 🍞 🥐 🥖 🧀 🥚 🍳 🥓 🥩 🍗 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🥗 🍝 🍜 🍣 🍱 🍤 🍙 🍚 🍦 🍩 🍪 🎂 🍰 🍫 🍬 🍿 ☕ 🍵 🥤 🍺 🍻 🥂 🍷 🥃 🍸 🍹 🍾") },
-  { id: "activity", label: "Attività e viaggi", icon: "🎮", items: words("⚽ 🏀 🏈 ⚾ 🎾 🏐 🏉 🎱 🏓 🏸 🥊 🥋 ⛳ 🏹 🎣 🎿 🛹 🏄 🏊 🚴 🏋️ 🧗 🎯 🎮 🕹️ 🎲 🧩 🎨 🎬 🎤 🎧 🎸 🎹 🥁 🎺 🎻 🚗 🚕 🚌 🏎️ 🚲 🛵 ✈️ 🚀 🛸 🚁 ⛵ 🚢 🏠 🏔️ 🏖️ 🌋 🗺️ 🧭 ⛺ 🎡 🎢 🎪") },
-  { id: "objects", label: "Oggetti", icon: "💡", items: words("💡 🔦 🕯️ 💰 💸 💳 💎 🪙 ⚖️ 🔧 🔨 🛠️ ⚙️ 🧰 🔬 🔭 📡 💻 🖥️ ⌨️ 🖱️ 📱 ☎️ 📷 📹 🎥 📺 📻 🔋 🔌 📦 📬 📝 ✏️ 🖊️ 📚 📖 📰 🔖 🏷️ 📌 📎 ✂️ 🗑️ 🛡️ ⏰ ⌛ 🧭 🪫 🎁 🎉 🎊 🏆 🥇 🥈 🥉 🏅 🎖️") },
-  { id: "flags", label: "Bandiere", icon: "🏴", items: words("🏳️ 🏴 🏁 🚩 🏴‍☠️ 🇮🇹 🇪🇺 🇺🇸 🇬🇧 🇫🇷 🇩🇪 🇪🇸 🇵🇹 🇨🇭 🇦🇹 🇧🇪 🇳🇱 🇸🇪 🇳🇴 🇫🇮 🇩🇰 🇮🇪 🇬🇷 🇵🇱 🇨🇿 🇭🇺 🇷🇴 🇧🇬 🇭🇷 🇺🇦 🇨🇦 🇲🇽 🇧🇷 🇦🇷 🇨🇱 🇨🇴 🇯🇵 🇰🇷 🇨🇳 🇮🇳 🇦🇺 🇳🇿 🇿🇦 🇸🇻 🇵🇦") },
-]);
+import catalog from "./emoji-catalog.json" with { type: "json" };
+export const EMOJI_VERSION = catalog.version;
+export const EMOJI_GROUPS = Object.freeze(catalog.groups);
+export const emojiName = (emoji) => catalog.names[emoji] || emoji;
+export const EMOJI_COUNT = Object.keys(catalog.names).length;
+const aliases = { sorriso: "smil", felice: "grin", triste: "sad", pianto: "cry", lacrime: "tear", amore: "heart", cuore: "heart", bacio: "kiss", occhi: "eye", arrabbiato: "angry", gatto: "cat", cane: "dog", mano: "hand", pollice: "thumb", bandiera: "flag", italia: "italy", fuoco: "fire", sole: "sun", luna: "moon", cibo: "food", risata: "laugh", occhiolino: "wink" };
+export function filterEmoji(items, query = "", tone = "all") {
+  const words = query.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().split(/\s+/).filter(Boolean).map((w) => aliases[w] || w);
+  return items.filter((emoji) => {
+    const modifiers = [...emoji].map((c) => c.codePointAt(0)).filter((n) => n >= 0x1f3fb && n <= 0x1f3ff);
+    if (tone === "base" && modifiers.length) return false;
+    if (tone !== "all" && tone !== "base" && !modifiers.includes(0x1f3fa + Number(tone))) return false;
+    const name = emojiName(emoji).toLowerCase();
+    return words.every((word) => name.includes(word) || emoji.includes(word));
+  });
+}
 
 export const RECENT_EMOJI_KEY = "outkast-recent-emoji";
 const MAX_RECENT = 16;

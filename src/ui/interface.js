@@ -169,7 +169,7 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
 
   // --- Theme toggles (rail + sheet). Full appearance lives in Settings. -----------------------------
   function paintThemeToggles() {
-    const light = resolvedTheme() === "light";
+    const light = ["light", "pixel-light"].includes(resolvedTheme());
     document.querySelectorAll(".theme-toggle").forEach((button) => {
       button.setAttribute("aria-label", light ? "Attiva tema scuro" : "Attiva tema chiaro");
       button.title = button.getAttribute("aria-label");

@@ -8,7 +8,7 @@ import { compileSearch } from "../services/advanced-search.js";
 import { mountSearchControls } from "../ui/search-controls.js";
 import { createPersonResolver } from "../services/people.js";
 import { getPreferences, loadPreferences, hiddenByPreferences } from "../services/preferences.js";
-import { identityLabel, initIdentityBadges, verifiedIdentity } from "../ui/identity.js";
+import { identityLabel, initIdentityBadges, verifiedIdentity, cachedVerifiedIdentity } from "../ui/identity.js";
 import { initSensitiveContent } from "../lib/sensitive.js";
 import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
 import { BoundedMap } from "../lib/bounded-collections.js";
@@ -33,6 +33,7 @@ import {
   withinWeb,
 } from "../services/social-graph.js";
 import { rankFeed } from "../services/feed-policy.js";
+import { createFollowerCounts } from "../services/follower-counts.js";
 import { createFeedGate } from "../services/feed-gate.js";
 import {
   boundedPool,
@@ -81,6 +82,7 @@ import {
 } from "../services/relay-directory.js";
 import { createComposer } from "./composer.js";
 import { createScheduledNotes, dueEvent, pollEnded } from "../services/scheduled-notes.js";
+import { TRENDING_WINDOWS } from "../services/trending.js";
 import { createOrbitPulse } from "../services/orbit-pulse.js";
 import { parseRoute, routeHash } from "../lib/routes.js";
 import { SimplePool } from "nostr-tools/pool";
@@ -256,6 +258,13 @@ const profileGraph = createProfileGraph({
     if (selected === "profile" && profileKey === key) updateProfileCounts();
   },
 });
+const followerCounts = createFollowerCounts({
+  pool,
+  getRelays: () => relays,
+  onChange: (key) => {
+    if (selected === "profile" && profileKey === key) updateProfileCounts();
+  },
+});
 let visibleLimit = 40;
 let feedLoadEpoch = 0,
   loadingMore = false,
@@ -294,6 +303,8 @@ function profileRevision(p) {
   return id;
 }
 // Timelines hold still once loaded; arrivals wait behind a pill and the Home badge (see feed-gate.js).
+let trendingHours = 24;
+try { const saved = Number(localStorage.getItem("outkast-trending-hours")); if (TRENDING_WINDOWS.includes(saved)) trendingHours = saved; } catch {}
 const GATED_VIEWS = new Set(["global", "following", "wot", "trending"]);
 const feedGate = createFeedGate();
 const ownPublishedIds = new Set();
@@ -359,6 +370,8 @@ const zapValidator = createZapValidator({
     updateStats();
     updateBadges();
     if (selected === "notifications") notificationsPage.refresh();
+    if (selected === "trending") drawNotes();
+    orbit.refresh();
   },
 });
 
@@ -399,6 +412,7 @@ const composer = createComposer({
   onPublish: publish,
   getProfileName: (key) => profileName(key, profiles.get(key)),
   getRelays: () => relays,
+  getEmojiLibrary,
   scheduled: {
     list: () => (pubkey ? scheduledNotes.list(pubkey) : []),
     remove: (id) => {
@@ -557,14 +571,18 @@ let relaysReady = false;
 // Refresh what Orbit says every few minutes while the page is open (the pulse itself skips a run that is too soon).
 setInterval(() => {
   if (pubkey && !document.hidden && !trust.loading) pulse.start();
-}, 10 * 60 * 1000);
+}, 5 * 60 * 1000);
 // What the web of trust did in the last 24 hours, read in the background for Orbit's cards.
 const pulse = createOrbitPulse({
   pool,
   getRelays: () => bulkRelays(relays),
   // The people closest to you: everyone you follow, then the best-endorsed friends of friends.
   getAuthors: () => [...(trust.graph.direct || []), ...(trust.graph.second || [])],
-  onChange: () => orbit.refresh(),
+  onChange: () => {
+    orbit.refresh();
+    if (selected === "trending") drawNotes();
+    for (const event of pulse.events()) if (event.kind === 9735 && !zapValidator.valid.has(event.id) && !zapValidator.errors.has(event.id)) { store.put(event); void validateZap(event); }
+  },
 });
 const orbit = createOrbit({
   getNotes: () => notes,
@@ -581,6 +599,8 @@ const orbit = createOrbit({
   isHidden: (n) => muted.has(n.pubkey) || blocked.has(n.pubkey) || removed.has(n.id) || hiddenByPreferences(n),
   isInWeb: (key) => withinWeb(trust.graph, key),
   getEvents: () => store.values(),
+  getZap: (id) => zapValidator.valid.get(id),
+  isVerified: (key) => cachedVerifiedIdentity(key, profiles.get(key)),
   relayState: () => ({
     ready: relaysReady,
     offline: navigator.onLine === false,
@@ -612,23 +632,27 @@ const bookmarkManager = createBookmarkManager({
 });
 // The picker and the custom emoji library are only needed once somebody opens the picker, so they stay out of
 // the startup bundle and load on the first click.
-let reactionPicker = null;
-async function openReactionPicker(button, note) {
+let reactionPicker = null, emojiLibrary = null;
+async function getEmojiLibrary() {
+  const { createCustomEmoji } = await import("../services/custom-emoji-library.js");
+  return emojiLibrary ||= createCustomEmoji({
+    pool,
+    getRelays: () => [...new Set([...relays, ...(pubkey ? directory.relaysFor(pubkey, "write") : [])])],
+    getIdentity: () => pubkey, publish: (template) => publishTemplate(template),
+  });
+}
+async function openReactionPicker(button, note, { hover = false } = {}) {
+  if (hover && !pubkey) return;
   if (!note) return;
   if (!reactionPicker) {
     try {
-      const [{ createCustomEmoji }, { createReactionPicker }] = await Promise.all([
-        import("../services/custom-emoji-library.js"),
+      const [library, { createReactionPicker }] = await Promise.all([
+        getEmojiLibrary(),
         import("../ui/reaction-picker.js"),
       ]);
       reactionPicker ||= createReactionPicker({
         getIdentity: () => pubkey,
-        library: createCustomEmoji({
-          pool,
-          getRelays: () => [...new Set([...relays, ...(pubkey ? directory.relaysFor(pubkey, "write") : [])])],
-          getIdentity: () => pubkey,
-          publish: (template) => publishTemplate(template),
-        }),
+        library,
         message: (text) => message(text),
         onPick: (target, reaction) => interact(7, target, reaction.content, reaction.tags),
       });
@@ -641,7 +665,21 @@ async function openReactionPicker(button, note) {
   const shown = (el) => el?.isConnected && el.getClientRects().length > 0;
   const menu = button.closest(".note-more");
   const anchor = [menu ? menu.querySelector("summary") : button, ...[...document.querySelectorAll("[data-react]")].filter((b) => b.dataset.react === note.id)].find(shown);
-  if (anchor) reactionPicker.open(anchor, note);
+  if (anchor && (!hover || anchor.matches(":hover"))) reactionPicker.open(anchor, note, { focus: !hover });
+}
+let shareMenu = null;
+async function openShareMenu(button, note) {
+  try {
+    const { createShareMenu } = await import("../ui/share-menu.js");
+    shareMenu ||= createShareMenu({
+      getIdentity: () => pubkey, getProfile: (key) => profiles.get(key),
+      getPeople: () => [...new Set([...chats.conversations().map((c) => c.peer), ...follows])].filter((key) => !blocked.has(key)),
+      resolvePerson, chats, message,
+      onSent: (peer) => personAction("dm", peer),
+    });
+    const anchor = button.isConnected ? button : document.querySelector(`[data-share="${note.id}"]`);
+    if (anchor) shareMenu.open(anchor, note);
+  } catch { message("Caricamento non riuscito."); }
 }
 const palette = createPalette({
   getProfiles: () => profiles,
@@ -836,8 +874,13 @@ function render() {
     renderExplore();
     return;
   }
-  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="feed-scope" id="feed-scope" role="group" aria-label="Tipo di note" ${selected === "following" ? "" : "hidden"}><button type="button" data-following-replies="false" aria-pressed="${!followingReplies}">Solo note</button><button type="button" data-following-replies="true" aria-pressed="${followingReplies}">Note e risposte</button></div><div class="new-notes"><button type="button" id="feed-new" hidden></button></div><div id="feed"></div><div id="feed-sentinel" class="feed-sentinel" aria-live="polite" hidden></div>`;
+  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="feed-scope" id="feed-scope" role="group" aria-label="Tipo di note" ${selected === "following" ? "" : "hidden"}><button type="button" data-following-replies="false" aria-pressed="${!followingReplies}">Solo note</button><button type="button" data-following-replies="true" aria-pressed="${followingReplies}">Note e risposte</button></div>${selected === "trending" ? `<div class="trending-windows" role="group" aria-label="Periodo tendenze">${TRENDING_WINDOWS.map((hours) => `<button type="button" data-trending-hours="${hours}" aria-pressed="${trendingHours === hours}">${hours} h</button>`).join("")}</div>` : ""}<div class="new-notes"><button type="button" id="feed-new" hidden></button></div><div id="feed"></div><div id="feed-sentinel" class="feed-sentinel" aria-live="polite" hidden></div>`;
   bindFeedActions(document.querySelector("#feed"));
+  content.querySelectorAll("[data-trending-hours]").forEach((button) => button.onclick = () => {
+    trendingHours = Number(button.dataset.trendingHours);
+    try { localStorage.setItem("outkast-trending-hours", String(trendingHours)); } catch {}
+    refreshTimeline("trending"); render();
+  });
   composer.bind({ context: null });
   document.querySelectorAll("[data-following-replies]").forEach((btn) => {
     btn.onclick = () => {
@@ -900,7 +943,9 @@ function drawNotes() {
 // The notes a timeline view would show right now, best first (nothing is cut off here).
 function timelineNotes(mode) {
   const ranked = rankFeed(
-    [...notes.values()].sort((a, b) => b.created_at - a.created_at),
+    [...new Map([...notes.values(), ...(mode === "trending" ? pulse.notes() : [])].map((n) => [n.id, n])).values()]
+      .filter((n) => !removed.has(n.id) && !hiddenByPreferences(n) && !store.isDeleted(n) && !muted.has(n.pubkey) && !blocked.has(n.pubkey))
+      .sort((a, b) => b.created_at - a.created_at),
     {
       mode,
       identity: pubkey,
@@ -909,9 +954,14 @@ function timelineNotes(mode) {
       graph: trust.graph,
       wot: wotEnabled,
       minimumPow: incomingPow,
-      events: store.values(),
+      events: mode === "trending" ? [...store.values(), ...pulse.events()] : store.values(),
+      trendingHours,
+      getZap: (id) => zapValidator.valid.get(id),
+      isVerified: (key) => cachedVerifiedIdentity(key, profiles.get(key)),
+      incumbents: new Set(lastRenderedItems.map((n) => n.id)),
     },
   );
+  if (mode === "trending") for (const note of ranked) if (!notes.has(note.id)) receiveNote(note, { draw: false });
   const relayHref = mode === "global" && feedRelay ? new URL(feedRelay).href : "";
   const onFeedRelay = (n) =>
     [...(pool.seenOn.get(n.id) || [])].some((r) => new URL(r.url).href === relayHref);
@@ -973,9 +1023,23 @@ function refreshTimeline(mode = selected) {
 function bindFeedActions(feed) {
   if (!feed || feed.dataset.actionsBound) return;
   feed.dataset.actionsBound = "1";
+  let hoverTimer;
+  feed.addEventListener("pointerover", (event) => {
+    const button = event.target.closest("[data-react]");
+    if (!button || button.contains(event.relatedTarget) || event.pointerType !== "mouse") return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => {
+      const note = notes.get(button.dataset.react);
+      if (note && button.isConnected && button.matches(":hover")) openReactionPicker(button, note, { hover: true });
+    }, 180);
+  });
+  feed.addEventListener("pointerout", (event) => {
+    const button = event.target.closest("[data-react]");
+    if (button && !button.contains(event.relatedTarget)) clearTimeout(hoverTimer);
+  });
   feed.addEventListener("click", async (event) => {
     const button = event.target.closest(
-      "[data-verify-zaps],[data-delete],[data-media],[data-thread],[data-copy-note],[data-collapse],[data-bookmark],[data-profile],[data-zap],[data-quote],[data-reply],[data-like],[data-react],[data-repost],[data-follow],[data-mute]",
+      "[data-verify-zaps],[data-delete],[data-media],[data-thread],[data-copy-note],[data-collapse],[data-bookmark],[data-profile],[data-zap],[data-quote],[data-reply],[data-like],[data-react],[data-share],[data-repost],[data-follow],[data-mute]",
     );
     if (!button || !feed.contains(button)) return;
     if (button.dataset.verifyZaps) {
@@ -1073,12 +1137,12 @@ function bindFeedActions(feed) {
     } else if (button.dataset.reply) {
       const note = notes.get(button.dataset.reply);
       if (note) composer.reply(note);
-    } else if (button.dataset.like) {
-      const note = notes.get(button.dataset.like);
-      if (note) interact(7, note, "+");
     } else if (button.dataset.react) {
       const note = notes.get(button.dataset.react);
       if (note) openReactionPicker(button, note);
+    } else if (button.dataset.share) {
+      const note = notes.get(button.dataset.share);
+      if (note) openShareMenu(button, note);
     } else if (button.dataset.repost) {
       const note = notes.get(button.dataset.repost);
       if (note) interact(6, note, JSON.stringify(note));
@@ -1427,7 +1491,7 @@ function drawNotesNow() {
             (n) =>
               !blocked.has(n.pubkey) &&
               !muted.has(n.pubkey) &&
-              Date.now() / 1000 - n.created_at <= 48 * 3600,
+              Date.now() / 1000 - n.created_at <= trendingHours * 3600,
           )
           .slice(0, 120)
       : items;
@@ -1490,8 +1554,8 @@ function updateStatsNow() {
       if (button.getAttribute("aria-pressed") === String(active)) continue;
       button.setAttribute("aria-pressed", String(active));
       button.title = active
-        ? kind === 7 ? "Annulla mi piace" : "Annulla repost"
-        : kind === 7 ? "Mi piace" : "Ripubblica";
+        ? kind === 7 ? "Cambia o annulla reazione" : "Annulla repost"
+        : kind === 7 ? "Scegli una reazione" : "Ripubblica";
       const label = button.querySelector(".button-label");
       if (label) label.textContent = button.title;
       if (active) interfaceUI.animate(button.querySelector("svg"), [{ transform: "scale(.7)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 260 });
@@ -2107,7 +2171,7 @@ function renderExplore() {
   const p = profiles.get(profileKey) || {};
   content.innerHTML = `${
     isProfile
-      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Follower osservati sui relay selezionati: il conteggio può essere parziale.</p></div>`
+      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Conteggio dai relay selezionati, salvato per un’ora. La copertura può essere parziale.</p></div>`
       : isThread || isBookmarks
         ? `<p class="search-help">${isBookmarks ? (pubkey ? "Qui trovi i tuoi salvati: quelli fatti con OUTKAST e quelli delle altre app Nostr." : "Qui trovi i salvati di questo browser. Connetti la tua identità per importare anche quelli delle altre app Nostr.") : "Risposte trovate sui relay configurati."}</p>`
         : `<form id="search-form" role="search"><label><span class="sr-only">Tipo</span><select id="search-kind">${Object.entries(
@@ -2346,7 +2410,8 @@ function openProfile(key, hints = []) {
     .forEach((n) => n.classList.remove("active"));
   if (profileSub) profileSub.close();
   fetchProfile(key);
-  profileGraph.watch(key);
+  profileGraph.watch(key, 500, { followers: false });
+  void followerCounts.request(key);
   directory
     .load([key])
     .then(() => {
@@ -2944,7 +3009,7 @@ async function loadMore(items) {
       for (let round = 0; round < 3; round++) {
         if (
           view === "trending" &&
-          until < Math.floor(Date.now() / 1000) - 48 * 3600
+          until < Math.floor(Date.now() / 1000) - trendingHours * 3600
         ) {
           feedExhausted = true;
           break;
@@ -3484,11 +3549,12 @@ store.subscribe((batch) => {
     updateBadges();
   });
 });
-window.addEventListener("outkast-nip05", () => { if (selected === "discover") { drawNotes(); drawSearchResults(); } });
+window.addEventListener("outkast-nip05", () => { if (["discover", "trending"].includes(selected)) { drawNotes(); drawSearchResults(); } orbit.refresh(); });
 window.addEventListener("outkast-preferences", () => { drawNotes(); social.refresh?.(); updateBadges(); if (selected === "notifications") notificationsPage.refresh(); });
 window.addEventListener("outkast-privacy", () => {
   drawNotes();
   cards.refresh();
+  if (selected === "notifications") notificationsPage.refresh();
 });
 window.addEventListener("pagehide", () => {
   signerEpoch++;
@@ -3855,13 +3921,14 @@ function mountFeedControls() {
     ["trending", "Tendenze"],
   ]
     .map(([mode, label]) => `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`)
-    .join("")}<span class="tab-indicator" aria-hidden="true"></span></div><details class="feed-config"><summary class="icon-button" aria-label="Impostazioni del feed" title="Impostazioni del feed">${icon("sliders", 18)}</summary><div class="feed-config-panel float"><h3>Feed</h3>${selected === "global" ? `<label class="feed-relay">Esplora relay<select id="feed-relay"><option value="">Tutti i relay configurati</option>${relayOptions}</select></label>` : ""}<div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Web of Trust sono cronologici. Tendenze considera le ultime 48 ore, esclude duplicati e limita ogni autore a due note. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details></div></details>`;
+    .join("")}<span class="tab-indicator" aria-hidden="true"></span></div><details class="feed-config"><summary class="icon-button" aria-label="Impostazioni del feed" title="Impostazioni del feed">${icon("sliders", 18)}</summary><div class="feed-config-panel float"><h3>Feed</h3>${selected === "global" ? `<label class="feed-relay">Esplora relay<select id="feed-relay"><option value="">Tutti i relay configurati</option>${relayOptions}</select></label>` : ""}<div class="trust-toolbar"><button type="button" id="wot-toggle" aria-pressed="${!!pubkey && wotEnabled}" ${!pubkey ? "disabled" : ""}>${pubkey && wotEnabled ? "Rete fidata attiva" : "Rete pubblica"}</button><span id="trust-status" role="status"></span></div><details class="feed-explanation"><summary>Come viene ordinato il feed?</summary><p>Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Web of Trust sono cronologici. Tendenze considera il periodo selezionato: zap da persone distinte, repost e citazioni, risposte e reaction. Mostra una nota per autore ed esclude duplicati. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.</p></details></div></details>`;
   tabs.querySelectorAll("[data-feed-mode]").forEach(
     (b) =>
       (b.onclick = () => {
         if (selected === b.dataset.feedMode) return;
         userPickedFeed = true;
         selected = b.dataset.feedMode;
+        if (selected === "trending") void pulse.start();
         resetFeedPagination();
         refreshTimeline(selected);
         setRoute(selected);
@@ -3990,10 +4057,12 @@ async function personAction(action, key) {
 function updateProfileCounts() {
   if (selected !== "profile") return;
   const view = profileGraph.get(profileKey);
+  const count = followerCounts.get(profileKey);
   const follower = document.querySelector("#follower-count"),
     following = document.querySelector("#following-count");
   if (follower)
-    follower.textContent = view.loading ? "…" : view.followers.length + "+";
+    follower.textContent = count.count !== null ? count.count.toLocaleString(getLocale())
+      : count.loading ? "…" : "—";
   if (following)
     following.textContent = view.followingKnown
       ? String(view.following.length)
@@ -4002,6 +4071,7 @@ function updateProfileCounts() {
         : "—";
 }
 function showConnections(key, mode) {
+  if (mode === "followers") profileGraph.watch(key);
   const dialog = document.createElement("dialog");
   dialog.className = "zap-dialog";
   dialog.setAttribute(

@@ -230,7 +230,7 @@ test("avatars, follower graph, hover actions, WoT and blocking stay usable", asy
   await expect(page.locator("#messages-app .chat-stage")).toContainText("Marco");
   await expect(page.locator("#messages-app")).not.toContainText("npub1");
   await page.locator('.nav[data-view="me"]').click();
-  await expect(page.locator("#follower-count")).toHaveText("1+");
+  await expect(page.locator("#follower-count")).toHaveText("1");
   await expect(page.locator("#following-count")).toHaveText("1");
   await page.locator("#profile-followers").click();
   await expect(page.locator("#connection-list")).toContainText("Giulia");

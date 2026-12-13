@@ -7,6 +7,7 @@ import { timeMarkup } from "../ui/time.js";
 import { safeWebUrl } from "./safe-url.js";
 import * as nip19 from "nostr-tools/nip19";
 import { routeHash } from "./routes.js";
+import { parseEmojiTags, builtinEmojiPath } from "../services/custom-emoji.js";
 export function escapeHtml(s) {
   return String(s).replace(
     /[&<>"']/g,
@@ -15,6 +16,10 @@ export function escapeHtml(s) {
         c
       ],
   );
+}
+export function renderCustomEmoji(emoji, alt = `:${emoji.shortcode}:`) {
+  const local = builtinEmojiPath(emoji.url);
+  return `<img class="custom-emoji" ${local ? `src="${escapeHtml(local)}"` : `data-avatar-src="${escapeHtml(emoji.url)}"`} alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
 }
 let contentProfiles = () => null, requestProfile = () => {}, contentEvent = () => null, requestEvent = () => {}, contentHidden = () => false;
 export function configureContent(options) {
@@ -94,6 +99,9 @@ function quoteCard(id, { placeholder = false } = {}) {
   return `<a class="quote-card" href="${href}" aria-label="Nota citata di ${name}"><span class="quote-head">${avatarMark}<strong data-user-content data-profile-name="${quoted.pubkey}">${name}</strong>${timeMarkup(quoted.created_at)}<span class="quote-tag">Nota citata</span></span>${body}</a>`;
 }
 export function renderText(text, { event = null } = {}) {
+  const emojis = new Map(parseEmojiTags(event?.tags).map((e) => [":" + e.shortcode + ":", e]));
+  const plain = (value) => value.split(/(:[A-Za-z0-9_-]{1,64}:)/g).map((part) =>
+    emojis.has(part) && privacyEnabled("media") ? renderCustomEmoji(emojis.get(part)) : escapeHtml(part)).join("");
   const metadata = new Map((event?.tags || []).filter((t) => t[0] === "imeta").slice(0, 8).map((tag) => {
     const fields = Object.fromEntries(tag.slice(1).map((value) => { const i = value.indexOf(" "); return [value.slice(0, i), value.slice(i + 1)]; }));
     return [fields.url, { type: fields.m, dim: fields.dim }];
@@ -104,7 +112,7 @@ export function renderText(text, { event = null } = {}) {
       /(https?:\/\/[^\s<>]+|(?:nostr:)?(?:nevent|note|npub|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]+)/g,
     )
     .map((part, i) => {
-      if (i % 2 === 0) return escapeHtml(part);
+      if (i % 2 === 0) return plain(part);
       if (!/^https?:/.test(part)) {
         try {
           const decoded = nip19.decode(part.replace(/^nostr:/, ""));

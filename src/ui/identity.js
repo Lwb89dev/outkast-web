@@ -28,6 +28,10 @@ function pump() {
     Promise.resolve().then(() => verify(...args)).then((valid) => verified.set(id, { valid: !!valid, expires: Date.now() + 300000 }), () => verified.set(id, { valid: false, expires: Date.now() + 30000 })).finally(() => { running--; pending.delete(id); paint(); window.dispatchEvent(new CustomEvent("outkast-nip05")); });
   }
 }
+export function cachedVerifiedIdentity(key, profile) {
+  const result = profile?.nip05 && verified.get(profile.nip05 + ":" + key);
+  return !!result?.valid && result.expires > Date.now();
+}
 export function verifiedIdentity(key, profile) {
   if (!profile?.nip05) return false;
   const id = profile.nip05 + ":" + key, result = verified.get(id);

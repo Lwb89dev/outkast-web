@@ -4,13 +4,13 @@ import { richClient } from "./visual/rich-client.js";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("Orbit shows three cards, with 4/12/24 hour switches on the first two", async ({ page }) => {
+test("Orbit shows three cards, with 1/4/24h note windows and 4/12/24h topics", async ({ page }) => {
   await richClient(page, { port: "", clock: false });
   const orbit = page.locator("#orbit-context");
   await expect(orbit.locator("[data-orbit-card]")).toHaveCount(3);
   for (const card of ["tags", "notes"]) {
     const buttons = orbit.locator(`[data-orbit-card="${card}"] [data-orbit-window]`);
-    await expect(buttons).toHaveText(["4 h", "12 h", "24 h"]);
+    await expect(buttons).toHaveText(card === "notes" ? ["1 h", "4 h", "24 h"] : ["4 h", "12 h", "24 h"]);
     await expect(buttons.nth(2)).toHaveAttribute("aria-pressed", "true");
   }
   await expect(orbit.locator('[data-orbit-card="people"] [data-orbit-window]')).toHaveCount(0);

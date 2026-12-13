@@ -55,7 +55,9 @@ export function createCustomEmoji({ pool, getRelays, getIdentity, publish, stora
       if (!identity) return [];
       const list = await latestList(identity);
       if (identity !== getIdentity()) return [];
-      const all = merge(parseEmojiTags(list?.tags), await packEmoji(list), cached());
+      const linked = await packEmoji(list);
+      if (identity !== getIdentity()) return [];
+      const all = merge(parseEmojiTags(list?.tags), linked, cached());
       remember(all);
       return all;
     },
@@ -64,6 +66,30 @@ export function createCustomEmoji({ pool, getRelays, getIdentity, publish, stora
     },
     remove(shortcode) {
       return this._change({ remove: shortcode });
+    },
+    installPack({ identifier, title, emojis }) {
+      const identity = getIdentity();
+      if (!identity) return Promise.reject(new Error("Connetti la tua identità."));
+      if (!/^[a-z0-9_-]{1,64}$/.test(identifier || "")) return Promise.reject(new Error("Nome del set non valido."));
+      const usable = parseEmojiTags(emojis.map((e) => ["emoji", e.shortcode, e.url]));
+      if (usable.length !== emojis.length) return Promise.reject(new Error("Set di emoji non valido."));
+      const work = async () => {
+        const existing = await latestList(identity);
+        if (identity !== getIdentity()) throw new Error("Sessione cambiata.");
+        const address = `30030:${identity}:${identifier}`;
+        if (packAddresses(existing?.tags).length >= 12 && !packAddresses(existing?.tags).includes(address)) throw new Error("Hai già 12 set di emoji nella tua lista.");
+        const previous = await pool.querySync(getRelays(), { kinds: [EMOJI_PACK_KIND], authors: [identity], "#d": [identifier], limit: 5 });
+        const latest = newest(previous, (e) => e.kind === EMOJI_PACK_KIND && e.pubkey === identity && verifyNostrEvent(e));
+        if (identity !== getIdentity()) throw new Error("Sessione cambiata.");
+        await publish({ kind: EMOJI_PACK_KIND, pubkey: identity, created_at: Math.max(Math.floor(Date.now() / 1000), (latest?.created_at || 0) + 1), content: "",
+          tags: [["d", identifier], ["title", title], ...usable.map((e) => ["emoji", e.shortcode, e.url])] });
+        if (identity !== getIdentity()) throw new Error("Sessione cambiata.");
+        await publish({ kind: EMOJI_LIST_KIND, pubkey: identity, created_at: Math.max(Math.floor(Date.now() / 1000), (existing?.created_at || 0) + 1), content: existing?.content || "",
+          tags: [...(existing?.tags || []).filter((t) => !(t[0] === "a" && t[1] === address)), ["a", address]] });
+        if (identity !== getIdentity()) throw new Error("Sessione cambiata.");
+        const all = merge(parseEmojiTags(existing?.tags), usable, cached()); remember(all); return all;
+      };
+      const job = queue.then(work); queue = job.catch(() => {}); return job;
     },
     _change(change) {
       const identity = getIdentity();
@@ -81,6 +107,7 @@ export function createCustomEmoji({ pool, getRelays, getIdentity, publish, stora
         template.pubkey = identity;
         template.created_at = Math.max(Math.floor(Date.now() / 1000), (existing?.created_at || 0) + 1);
         await publish(template);
+        if (identity !== getIdentity()) throw new Error("Sessione cambiata.");
         const own = parseEmojiTags(template.tags);
         const kept = cached().filter((e) => e.shortcode !== change.remove && e.shortcode !== change.add?.shortcode);
         const all = merge(own, kept);

@@ -53,6 +53,9 @@ A click on the body or keyboard activation opens the conversation. Links, media,
 | Avatars | Native lazy images: four queued at a time, 15 s timeout, no referrer; transfer and size limits are the browser's |
 | Zaps | Four concurrent jobs, 64 pending; provider cache 256 and results/errors up to 1,000 each |
 | Encrypted inbox | Decryption queue 100; message/wrap cache 2,000, deduplication 4,000 and failures 500 |
+| Unicode emoji | 3,963 fully-qualified sequences, deferred catalog; pages of 96 entries |
+| OUTKAST faces | 132 transparent 256px PNGs, pages of 36; fixed on-demand service-worker cache, no install-time image download |
+| Trending | 400 authors / 1,200 notes; interaction reads for 120 candidates, five IDs per filter, three concurrent queries, five-minute reuse |
 
 These are application budgets, not new Nostr limits. Very large events or lists may be excluded. Caches and tombstones have finite memory; results remain partial and tied to the consulted relays. JavaScript cannot stop the browser from initially receiving a hostile packet and does not replace network defences.
 

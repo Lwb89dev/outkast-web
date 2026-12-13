@@ -137,6 +137,14 @@ test("message history separates conversations and tracks unread counts", async (
     client.conversations().find((c) => c.peer === thirdPub).unread,
     1,
   );
+  client.markAllRead();
+  assert.ok(client.conversations().every((c) => c.unread === 0));
+  const incoming = nip59.wrapEvent(
+    { kind: 14, created_at: 120, tags: [["p", bob]], content: "new after mark all" },
+    third, bob,
+  );
+  await handlers.onevent(incoming);
+  assert.equal(client.conversations().find((c) => c.peer === thirdPub).unread, 1);
   client.stop();
   assert.equal(client.messages.size, 0);
 });

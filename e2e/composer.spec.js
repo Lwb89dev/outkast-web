@@ -34,7 +34,7 @@ test("an emoji is inserted where the cursor is, and remembered", async ({ page }
   await page.locator("#note").fill("ciao  mondo");
   await page.locator("#note").evaluate((el) => el.setSelectionRange(5, 5));
   await page.locator('#composer-tools [data-tool="emoji"]').click();
-  await page.locator("[data-emoji-group=hearts]").click();
+  await page.locator("#composer-popover .emoji-search").fill("fuoco");
   await page.locator('[data-emoji="🔥"]').click();
   await expect(page.locator("#note")).toHaveValue("ciao 🔥 mondo");
   expect(await page.evaluate(() => localStorage.getItem("outkast-recent-emoji"))).toContain("🔥");

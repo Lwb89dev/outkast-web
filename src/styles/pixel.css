@@ -1,0 +1,136 @@
+/* Pixel themes: opaque panels, a monospace grid and stepped, hard edges.
+   Scoped to the two opt-in themes; Underground Glass keeps its original tokens. */
+:root[data-theme^="pixel-"] {
+  --font-ui: "Courier New", ui-monospace, "Liberation Mono", monospace;
+  --font-display: var(--font-ui);
+  --r-sm: 0px;
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-panel: 0px;
+  --r-pill: 0px;
+  --glass-blur: 0px;
+  --glass-sheen: none;
+  --light-1: none;
+  --light-2: none;
+  --light-3: none;
+  --grain-opacity: 0;
+  --shadow-2: 4px 4px 0 var(--pixel-shadow);
+  --shadow-3: 6px 6px 0 var(--pixel-shadow);
+  --shadow-4: 8px 8px 0 var(--pixel-shadow);
+  --dur-now: 0ms;
+  --dur-fast: 0ms;
+  --dur-menu: 0ms;
+  --dur-layout: 0ms;
+}
+:root[data-theme="pixel-light"] {
+  color-scheme: light;
+  --bg: #f4f0d8;
+  --bg-elevated: #fffce9;
+  --surface: #fffce9;
+  --surface-2: #e6dfbb;
+  --e2: #eee8ca;
+  --e3: #fffce9;
+  --e4: #fffce9;
+  --e2-solid: #eee8ca;
+  --e3-solid: #fffce9;
+  --text: #202b25;
+  --text-2: #3f5043;
+  --text-3: #5a6455;
+  --muted: #58624f;
+  --line: #b4ba96;
+  --line-strong: #697552;
+  --hover: #dcdcb5;
+  --press: #cdd1a4;
+  --ember: #35613b;
+  --ember-hi: #244b2c;
+  --ember-text: #244b2c;
+  --on-ember: #fffce9;
+  --ember-wash: #dce5b7;
+  --ember-wash-strong: #c7d797;
+  --edge-lit: #697552;
+  --success: #25643a;
+  --danger: #a52c37;
+  --on-danger: #ffffff;
+  --warning: #785100;
+  --scrim: rgba(32, 43, 37, 0.6);
+  --pixel-shadow: #b4ba96;
+}
+:root[data-theme="pixel-dark"] {
+  color-scheme: dark;
+  --bg: #111827;
+  --bg-elevated: #172235;
+  --surface: #1b2940;
+  --surface-2: #243650;
+  --e2: #172235;
+  --e3: #1b2940;
+  --e4: #1b2940;
+  --e2-solid: #172235;
+  --e3-solid: #1b2940;
+  --text: #e0f2d3;
+  --text-2: #b7c8b3;
+  --text-3: #94aa9c;
+  --muted: #9eb4a5;
+  --line: #354d5a;
+  --line-strong: #6b8f82;
+  --hover: #253b45;
+  --press: #304d51;
+  --ember: #b0e878;
+  --ember-hi: #d0ff9a;
+  --ember-text: #c2f68b;
+  --on-ember: #17251b;
+  --ember-wash: #2a4036;
+  --ember-wash-strong: #385840;
+  --edge-lit: #8db65e;
+  --success: #a9e77f;
+  --danger: #ff9aab;
+  --on-danger: #351018;
+  --warning: #f8d77b;
+  --scrim: rgba(4, 10, 20, 0.8);
+  --pixel-shadow: #060c17;
+}
+:root[data-theme^="pixel-"] :is(button, input, select, textarea, dialog, .avatar, .quote-avatar, .account-avatar, .brand-mark, .nav, .nav-icon, .notification-badge, .media-frame, .quote-card, .chat-message) {
+  border-radius: 0;
+}
+:root[data-theme^="pixel-"] :is(h1, h2, h3, h4) {
+  font-weight: 700;
+  letter-spacing: 0;
+}
+:root[data-theme^="pixel-"] :is(.primary, .write-note, .orbit-compose, .settings-form > button:not([type="button"]), #relay-form > button, #search-form > button) {
+  background: var(--ember);
+  color: var(--on-ember);
+  border: 2px solid var(--ember-hi);
+  box-shadow: 3px 3px 0 var(--pixel-shadow);
+}
+:root[data-theme^="pixel-"] .write-note::before {
+  display: none;
+}
+:root[data-theme^="pixel-"] .nav.active {
+  background: var(--ember-wash);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+:root[data-theme^="pixel-"] .chat-message.outgoing {
+  background: var(--ember-wash-strong);
+  box-shadow: inset 0 0 0 1px var(--edge-lit);
+}
+:root[data-theme^="pixel-"] .primary:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--pixel-shadow);
+}
+:root[data-theme^="pixel-"] :is(.brand-mark, .bottom-compose) {
+  background: var(--ember);
+  color: var(--on-ember);
+}
+:root[data-theme^="pixel-"] :is(.panel, .chat-layout, dialog, .sidebar, .orbit-card) {
+  border: 2px solid var(--line-strong);
+}
+:root[data-theme^="pixel-"] .avatar {
+  box-shadow: 2px 2px 0 var(--pixel-shadow);
+}
+:root[data-theme^="pixel-"] .nav.active::before {
+  border-radius: 0;
+  box-shadow: none;
+}
+:root[data-theme^="pixel-"] .lucide {
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}

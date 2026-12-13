@@ -1,0 +1,662 @@
+[
+  {
+    "emoji": "😀",
+    "name": "grinning face",
+    "code": "1f600"
+  },
+  {
+    "emoji": "😃",
+    "name": "grinning face with big eyes",
+    "code": "1f603"
+  },
+  {
+    "emoji": "😄",
+    "name": "grinning face with smiling eyes",
+    "code": "1f604"
+  },
+  {
+    "emoji": "😁",
+    "name": "beaming face with smiling eyes",
+    "code": "1f601"
+  },
+  {
+    "emoji": "😆",
+    "name": "grinning squinting face",
+    "code": "1f606"
+  },
+  {
+    "emoji": "😅",
+    "name": "grinning face with sweat",
+    "code": "1f605"
+  },
+  {
+    "emoji": "🤣",
+    "name": "rolling on the floor laughing",
+    "code": "1f923"
+  },
+  {
+    "emoji": "😂",
+    "name": "face with tears of joy",
+    "code": "1f602"
+  },
+  {
+    "emoji": "🙂",
+    "name": "slightly smiling face",
+    "code": "1f642"
+  },
+  {
+    "emoji": "🙃",
+    "name": "upside-down face",
+    "code": "1f643"
+  },
+  {
+    "emoji": "🫠",
+    "name": "melting face",
+    "code": "1fae0"
+  },
+  {
+    "emoji": "🫫",
+    "name": "cracking face",
+    "code": "1faeb"
+  },
+  {
+    "emoji": "😉",
+    "name": "winking face",
+    "code": "1f609"
+  },
+  {
+    "emoji": "😊",
+    "name": "smiling face with smiling eyes",
+    "code": "1f60a"
+  },
+  {
+    "emoji": "😇",
+    "name": "smiling face with halo",
+    "code": "1f607"
+  },
+  {
+    "emoji": "🥰",
+    "name": "smiling face with hearts",
+    "code": "1f970"
+  },
+  {
+    "emoji": "😍",
+    "name": "smiling face with heart-eyes",
+    "code": "1f60d"
+  },
+  {
+    "emoji": "🤩",
+    "name": "star-struck",
+    "code": "1f929"
+  },
+  {
+    "emoji": "😘",
+    "name": "face blowing a kiss",
+    "code": "1f618"
+  },
+  {
+    "emoji": "😗",
+    "name": "kissing face",
+    "code": "1f617"
+  },
+  {
+    "emoji": "☺️",
+    "name": "smiling face",
+    "code": "263a-fe0f"
+  },
+  {
+    "emoji": "😚",
+    "name": "kissing face with closed eyes",
+    "code": "1f61a"
+  },
+  {
+    "emoji": "😙",
+    "name": "kissing face with smiling eyes",
+    "code": "1f619"
+  },
+  {
+    "emoji": "🥲",
+    "name": "smiling face with tear",
+    "code": "1f972"
+  },
+  {
+    "emoji": "😋",
+    "name": "face savoring food",
+    "code": "1f60b"
+  },
+  {
+    "emoji": "😛",
+    "name": "face with tongue",
+    "code": "1f61b"
+  },
+  {
+    "emoji": "😜",
+    "name": "winking face with tongue",
+    "code": "1f61c"
+  },
+  {
+    "emoji": "🤪",
+    "name": "zany face",
+    "code": "1f92a"
+  },
+  {
+    "emoji": "😝",
+    "name": "squinting face with tongue",
+    "code": "1f61d"
+  },
+  {
+    "emoji": "🤑",
+    "name": "money-mouth face",
+    "code": "1f911"
+  },
+  {
+    "emoji": "🤗",
+    "name": "smiling face with open hands",
+    "code": "1f917"
+  },
+  {
+    "emoji": "🤭",
+    "name": "face with hand over mouth",
+    "code": "1f92d"
+  },
+  {
+    "emoji": "🫢",
+    "name": "face with open eyes and hand over mouth",
+    "code": "1fae2"
+  },
+  {
+    "emoji": "🫣",
+    "name": "face with peeking eye",
+    "code": "1fae3"
+  },
+  {
+    "emoji": "🤫",
+    "name": "shushing face",
+    "code": "1f92b"
+  },
+  {
+    "emoji": "🤔",
+    "name": "thinking face",
+    "code": "1f914"
+  },
+  {
+    "emoji": "🫡",
+    "name": "saluting face",
+    "code": "1fae1"
+  },
+  {
+    "emoji": "🤐",
+    "name": "zipper-mouth face",
+    "code": "1f910"
+  },
+  {
+    "emoji": "🤨",
+    "name": "face with raised eyebrow",
+    "code": "1f928"
+  },
+  {
+    "emoji": "😐",
+    "name": "neutral face",
+    "code": "1f610"
+  },
+  {
+    "emoji": "😑",
+    "name": "expressionless face",
+    "code": "1f611"
+  },
+  {
+    "emoji": "😶",
+    "name": "face without mouth",
+    "code": "1f636"
+  },
+  {
+    "emoji": "🫥",
+    "name": "dotted line face",
+    "code": "1fae5"
+  },
+  {
+    "emoji": "😶‍🌫️",
+    "name": "face in clouds",
+    "code": "1f636-200d-1f32b-fe0f"
+  },
+  {
+    "emoji": "😏",
+    "name": "smirking face",
+    "code": "1f60f"
+  },
+  {
+    "emoji": "😒",
+    "name": "unamused face",
+    "code": "1f612"
+  },
+  {
+    "emoji": "🙄",
+    "name": "face with rolling eyes",
+    "code": "1f644"
+  },
+  {
+    "emoji": "😬",
+    "name": "grimacing face",
+    "code": "1f62c"
+  },
+  {
+    "emoji": "😮‍💨",
+    "name": "face exhaling",
+    "code": "1f62e-200d-1f4a8"
+  },
+  {
+    "emoji": "🤥",
+    "name": "lying face",
+    "code": "1f925"
+  },
+  {
+    "emoji": "🫨",
+    "name": "shaking face",
+    "code": "1fae8"
+  },
+  {
+    "emoji": "🙂‍↔️",
+    "name": "head shaking horizontally",
+    "code": "1f642-200d-2194-fe0f"
+  },
+  {
+    "emoji": "🙂‍↕️",
+    "name": "head shaking vertically",
+    "code": "1f642-200d-2195-fe0f"
+  },
+  {
+    "emoji": "😌",
+    "name": "relieved face",
+    "code": "1f60c"
+  },
+  {
+    "emoji": "😔",
+    "name": "pensive face",
+    "code": "1f614"
+  },
+  {
+    "emoji": "😪",
+    "name": "sleepy face",
+    "code": "1f62a"
+  },
+  {
+    "emoji": "🤤",
+    "name": "drooling face",
+    "code": "1f924"
+  },
+  {
+    "emoji": "😴",
+    "name": "sleeping face",
+    "code": "1f634"
+  },
+  {
+    "emoji": "🫩",
+    "name": "face with bags under eyes",
+    "code": "1fae9"
+  },
+  {
+    "emoji": "😷",
+    "name": "face with medical mask",
+    "code": "1f637"
+  },
+  {
+    "emoji": "🤒",
+    "name": "face with thermometer",
+    "code": "1f912"
+  },
+  {
+    "emoji": "🤕",
+    "name": "face with head-bandage",
+    "code": "1f915"
+  },
+  {
+    "emoji": "🤢",
+    "name": "nauseated face",
+    "code": "1f922"
+  },
+  {
+    "emoji": "🤮",
+    "name": "face vomiting",
+    "code": "1f92e"
+  },
+  {
+    "emoji": "🤧",
+    "name": "sneezing face",
+    "code": "1f927"
+  },
+  {
+    "emoji": "🥵",
+    "name": "hot face",
+    "code": "1f975"
+  },
+  {
+    "emoji": "🥶",
+    "name": "cold face",
+    "code": "1f976"
+  },
+  {
+    "emoji": "🥴",
+    "name": "woozy face",
+    "code": "1f974"
+  },
+  {
+    "emoji": "😵",
+    "name": "face with crossed-out eyes",
+    "code": "1f635"
+  },
+  {
+    "emoji": "😵‍💫",
+    "name": "face with spiral eyes",
+    "code": "1f635-200d-1f4ab"
+  },
+  {
+    "emoji": "🤯",
+    "name": "exploding head",
+    "code": "1f92f"
+  },
+  {
+    "emoji": "🤠",
+    "name": "cowboy hat face",
+    "code": "1f920"
+  },
+  {
+    "emoji": "🥳",
+    "name": "partying face",
+    "code": "1f973"
+  },
+  {
+    "emoji": "🥸",
+    "name": "disguised face",
+    "code": "1f978"
+  },
+  {
+    "emoji": "😎",
+    "name": "smiling face with sunglasses",
+    "code": "1f60e"
+  },
+  {
+    "emoji": "🤓",
+    "name": "nerd face",
+    "code": "1f913"
+  },
+  {
+    "emoji": "🧐",
+    "name": "face with monocle",
+    "code": "1f9d0"
+  },
+  {
+    "emoji": "😕",
+    "name": "confused face",
+    "code": "1f615"
+  },
+  {
+    "emoji": "🫤",
+    "name": "face with diagonal mouth",
+    "code": "1fae4"
+  },
+  {
+    "emoji": "😟",
+    "name": "worried face",
+    "code": "1f61f"
+  },
+  {
+    "emoji": "🙁",
+    "name": "slightly frowning face",
+    "code": "1f641"
+  },
+  {
+    "emoji": "☹️",
+    "name": "frowning face",
+    "code": "2639-fe0f"
+  },
+  {
+    "emoji": "😮",
+    "name": "face with open mouth",
+    "code": "1f62e"
+  },
+  {
+    "emoji": "😯",
+    "name": "hushed face",
+    "code": "1f62f"
+  },
+  {
+    "emoji": "😲",
+    "name": "astonished face",
+    "code": "1f632"
+  },
+  {
+    "emoji": "😳",
+    "name": "flushed face",
+    "code": "1f633"
+  },
+  {
+    "emoji": "🫪",
+    "name": "distorted face",
+    "code": "1faea"
+  },
+  {
+    "emoji": "🥺",
+    "name": "pleading face",
+    "code": "1f97a"
+  },
+  {
+    "emoji": "🥹",
+    "name": "face holding back tears",
+    "code": "1f979"
+  },
+  {
+    "emoji": "😦",
+    "name": "frowning face with open mouth",
+    "code": "1f626"
+  },
+  {
+    "emoji": "😧",
+    "name": "anguished face",
+    "code": "1f627"
+  },
+  {
+    "emoji": "😨",
+    "name": "fearful face",
+    "code": "1f628"
+  },
+  {
+    "emoji": "😰",
+    "name": "anxious face with sweat",
+    "code": "1f630"
+  },
+  {
+    "emoji": "😥",
+    "name": "sad but relieved face",
+    "code": "1f625"
+  },
+  {
+    "emoji": "😢",
+    "name": "crying face",
+    "code": "1f622"
+  },
+  {
+    "emoji": "😭",
+    "name": "loudly crying face",
+    "code": "1f62d"
+  },
+  {
+    "emoji": "😱",
+    "name": "face screaming in fear",
+    "code": "1f631"
+  },
+  {
+    "emoji": "😖",
+    "name": "confounded face",
+    "code": "1f616"
+  },
+  {
+    "emoji": "😣",
+    "name": "persevering face",
+    "code": "1f623"
+  },
+  {
+    "emoji": "😞",
+    "name": "disappointed face",
+    "code": "1f61e"
+  },
+  {
+    "emoji": "😓",
+    "name": "downcast face with sweat",
+    "code": "1f613"
+  },
+  {
+    "emoji": "😩",
+    "name": "weary face",
+    "code": "1f629"
+  },
+  {
+    "emoji": "😫",
+    "name": "tired face",
+    "code": "1f62b"
+  },
+  {
+    "emoji": "🥱",
+    "name": "yawning face",
+    "code": "1f971"
+  },
+  {
+    "emoji": "😤",
+    "name": "face with steam from nose",
+    "code": "1f624"
+  },
+  {
+    "emoji": "😡",
+    "name": "enraged face",
+    "code": "1f621"
+  },
+  {
+    "emoji": "😠",
+    "name": "angry face",
+    "code": "1f620"
+  },
+  {
+    "emoji": "🤬",
+    "name": "face with symbols on mouth",
+    "code": "1f92c"
+  },
+  {
+    "emoji": "😈",
+    "name": "smiling face with horns",
+    "code": "1f608"
+  },
+  {
+    "emoji": "👿",
+    "name": "angry face with horns",
+    "code": "1f47f"
+  },
+  {
+    "emoji": "💀",
+    "name": "skull",
+    "code": "1f480"
+  },
+  {
+    "emoji": "☠️",
+    "name": "skull and crossbones",
+    "code": "2620-fe0f"
+  },
+  {
+    "emoji": "💩",
+    "name": "pile of poo",
+    "code": "1f4a9"
+  },
+  {
+    "emoji": "🤡",
+    "name": "clown face",
+    "code": "1f921"
+  },
+  {
+    "emoji": "👹",
+    "name": "ogre",
+    "code": "1f479"
+  },
+  {
+    "emoji": "👺",
+    "name": "goblin",
+    "code": "1f47a"
+  },
+  {
+    "emoji": "👻",
+    "name": "ghost",
+    "code": "1f47b"
+  },
+  {
+    "emoji": "👽",
+    "name": "alien",
+    "code": "1f47d"
+  },
+  {
+    "emoji": "👾",
+    "name": "alien monster",
+    "code": "1f47e"
+  },
+  {
+    "emoji": "🤖",
+    "name": "robot",
+    "code": "1f916"
+  },
+  {
+    "emoji": "😺",
+    "name": "grinning cat",
+    "code": "1f63a"
+  },
+  {
+    "emoji": "😸",
+    "name": "grinning cat with smiling eyes",
+    "code": "1f638"
+  },
+  {
+    "emoji": "😹",
+    "name": "cat with tears of joy",
+    "code": "1f639"
+  },
+  {
+    "emoji": "😻",
+    "name": "smiling cat with heart-eyes",
+    "code": "1f63b"
+  },
+  {
+    "emoji": "😼",
+    "name": "cat with wry smile",
+    "code": "1f63c"
+  },
+  {
+    "emoji": "😽",
+    "name": "kissing cat",
+    "code": "1f63d"
+  },
+  {
+    "emoji": "🙀",
+    "name": "weary cat",
+    "code": "1f640"
+  },
+  {
+    "emoji": "😿",
+    "name": "crying cat",
+    "code": "1f63f"
+  },
+  {
+    "emoji": "😾",
+    "name": "pouting cat",
+    "code": "1f63e"
+  },
+  {
+    "emoji": "🙈",
+    "name": "see-no-evil monkey",
+    "code": "1f648"
+  },
+  {
+    "emoji": "🙉",
+    "name": "hear-no-evil monkey",
+    "code": "1f649"
+  },
+  {
+    "emoji": "🙊",
+    "name": "speak-no-evil monkey",
+    "code": "1f64a"
+  }
+]

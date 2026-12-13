@@ -1,21 +1,17 @@
 import { updateFeed } from "../ui/feed.js";
 import { avatar } from "../ui/profile-card.js";
 import { identityLabel } from "../ui/identity.js";
-import { escapeHtml as esc } from "../lib/content.js";
-import { getPreferences } from "../services/preferences.js";
-import { profileName } from "../services/profiles.js";
+import { escapeHtml as esc, renderText, renderCustomEmoji } from "../lib/content.js";
+import { getPreferences, preferencesRevision } from "../services/preferences.js";
 import { emojiOfReaction } from "../services/custom-emoji.js";
-import { privacyEnabled } from "../services/privacy.js";
+import { privacyEnabled, privacyRevision } from "../services/privacy.js";
 import { timeMarkup } from "../ui/time.js";
 import { icon } from "../ui/icons.js";
-import { plainPreview } from "../lib/plain-preview.js";
 
 const kinds = { mentions: [1], reactions: [7], reposts: [6], comments: [1111], approvals: [4550], zaps: [9735] };
 const FILTERS = { all: "Tutte", mentions: "Menzioni", reactions: "Reazioni", reposts: "Repost", comments: "Commenti", approvals: "Approvazioni", zaps: "Zap verificati" };
 // Type -> icon shown on the avatar corner. Never a color alone: the verb is also written out.
 const BADGES = { 7: "like", 6: "repost", 1: "at", 1111: "messages", 4550: "check", 9735: "zap" };
-
-const preview = (text, getProfile) => plainPreview(text, (key) => profileName(key, getProfile(key)));
 
 export function createNotificationsPage({ container, getIdentity, getItems, getProfile,
   getTarget, getZap, getNote = () => null, isRead, markRead, onChange, onOpen, onProfile, more, onError,
@@ -27,10 +23,10 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     if (e.kind === 6) return { head: "ha ripubblicato" + others, text: "" };
     if (e.kind === 4550) return { head: "ha approvato il tuo post in una community", text: "" };
     if (zap) return { head: "ti ha inviato " + (BigInt(zap.millisats) / 1000n).toLocaleString() + " sat", text: "" };
-    if (e.kind === 1111) return { head: "ha commentato", text: preview(e.content, getProfile) };
+    if (e.kind === 1111) return { head: "ha commentato", text: e.content };
     // A kind-1 that points at one of our notes through an e tag is a reply, otherwise a plain mention.
     const reply = e.tags?.some((t) => t[0] === "e");
-    return { head: reply ? "ti ha risposto" : "ti ha menzionato", text: preview(e.content, getProfile) };
+    return { head: reply ? "ti ha risposto" : "ti ha menzionato", text: e.content };
   };
   function draw() {
     frame = null;
@@ -62,15 +58,16 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
       const said = verb(e, zap, events.length);
       // For reactions/reposts/zaps, quote the note they refer to when we have it.
       const about = !said.text && target?.id ? getNote(target.id) : null;
-      const quoted = about ? preview(about.content, getProfile) : "";
+      const quoted = about ? renderText(about.content, { event: about }) : "";
+      const body = said.text && !said.emoji ? renderText(said.text, { event: e }) : "";
       return {
         id,
-        revision: JSON.stringify([events.map((x) => x.id), read, getProfile(person), said, quoted]),
+        revision: JSON.stringify([events.map((x) => x.id), read, getProfile(person), said, body, quoted, privacyRevision(), preferencesRevision()]),
         render: () => `<article class="note notification-item ${read ? "" : "unread"}" data-note-id="${esc(id)}" data-open-target="${target ? esc(e.id) : ""}">`
           + `<div class="note-rail notification-rail">${avatar(person, getProfile(person))}<span class="notification-badge badge-${e.kind}" aria-hidden="true">${icon(BADGES[zap ? 9735 : e.kind] || "bell", 12)}</span></div>`
           + `<div class="note-body"><div class="notification-person"><button type="button" class="profile-link" data-user-content data-who="${esc(person)}">${identityLabel(person, getProfile(person))}</button><span class="notification-verb">${esc(said.head)}</span>${timeMarkup(e.created_at)}</div>`
-          + (said.emoji && privacyEnabled("media") ? `<p class="notification-preview"><img class="custom-emoji" data-avatar-src="${esc(said.emoji.url)}" alt="${esc(said.text)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></p>` : said.text ? `<p class="notification-preview" data-user-content>${esc(said.text)}</p>` : "")
-          + (quoted ? `<p class="notification-quoted" data-user-content>${esc(quoted)}</p>` : "")
+          + (said.emoji && privacyEnabled("media") ? `<p class="notification-preview">${renderCustomEmoji(said.emoji, said.text)}</p>` : said.text ? `<div class="notification-preview note-content" data-user-content>${said.emoji ? esc(said.text) : body}</div>` : "")
+          + (quoted ? `<div class="notification-quoted note-content" data-user-content>${quoted}</div>` : "")
           + `<div class="notification-actions">${target ? `<button type="button" class="text-button" data-open-notification="${esc(e.id)}">Apri</button>` : ""}<button type="button" class="text-button" data-read-notification="${esc(id)}">${read ? "Letta" : "Segna letta"}</button></div></div></article>`,
       };
     });

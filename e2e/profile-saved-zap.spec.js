@@ -226,28 +226,24 @@ test("custom emoji: add one to your list, then react with it", async ({ page }) 
   expect((await published(page, 7)).map((e) => e.content).sort()).toEqual([":pepe:", "🔥"].sort());
 });
 
-// Six 44 px targets do not fit the action bar of a 320 px phone: there the emoji reaction lives in the note menu.
-test("custom emoji: on the narrowest phones the reaction is in the note menu, with nothing overflowing", async ({ page }) => {
+test("the single heart opens the reaction picker on a 320 px phone without overflowing", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await richClient(page, { port: "" });
   const note = page.locator("#feed .note").first();
-  await expect(note.locator(".note-actions [data-react]")).toBeHidden();
+  const heart = note.locator(".note-actions [data-react]");
+  await expect(heart).toBeVisible();
+  await expect(note.locator(".note-menu [data-react]")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await note.locator(".note-more > summary").click();
-  await note.locator(".note-menu [data-react]").click();
+  await heart.click();
   const picker = page.locator(".reaction-picker");
   await expect(picker).toBeVisible();
-  // On a phone the picker is a bottom sheet inside the viewport. It is anchored to the "⋯" button, which stays on
-  // screen, not to the menu item that has just closed: closing it must give the focus back to something visible.
   const sheet = await picker.boundingBox();
   expect(sheet.x).toBeGreaterThanOrEqual(0);
   expect(sheet.x + sheet.width).toBeLessThanOrEqual(320);
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await expect(note.locator(".note-more > summary")).toBeFocused();
-  await note.locator(".note-more > summary").click();
-  await note.locator(".note-menu [data-react]").click();
-  await expect(picker).toBeVisible();
+  await expect(heart).toBeFocused();
+  await heart.click();
   await picker.locator('.reaction-quick [data-react-unicode="🔥"]').click();
   await expect.poll(async () => (await published(page, 7)).map((e) => e.content)).toContain("🔥");
 });

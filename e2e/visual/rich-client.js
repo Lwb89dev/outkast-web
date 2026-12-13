@@ -242,6 +242,7 @@ export async function richClient(page, { port, login = true, theme, clock = true
       };
       const sockets = [];
       window.__visualPublished = [];
+      window.__visualRequests = [];
       window.__visualDeliver = (batch) => {
         for (const event of batch) store.set(event.id, event);
         for (const socket of sockets)
@@ -258,6 +259,11 @@ export async function richClient(page, { port, login = true, theme, clock = true
         }
         send(raw) {
           const [type, id, ...filters] = JSON.parse(raw);
+          if (type === "REQ" || type === "COUNT") window.__visualRequests.push({ type, filters });
+          if (type === "COUNT") queueMicrotask(() => {
+            const authors = new Set([...store.values()].filter((e) => filters.some((f) => matches(f, e))).map((e) => e.pubkey));
+            this.onmessage?.({ data: JSON.stringify(["COUNT", id, { count: authors.size }]) });
+          });
           if (type === "CLOSE") this.subscriptions.delete(id);
           if (type === "REQ") {
             this.subscriptions.set(id, filters);

@@ -36,6 +36,7 @@ export function createComposer({
   onPublish,
   getProfileName = () => "Utente Nostr",
   getRelays = () => [],
+  getEmojiLibrary = async () => null,
   scheduled = { list: () => [], remove() {}, publishNow() {} },
   gifSearch = null,
   storage = localStorage,
@@ -43,7 +44,7 @@ export function createComposer({
   let emojiMod = null,
     gifMod = null,
     gifClient = gifSearch;
-  const loadEmoji = () => (emojiMod ??= import("../ui/emoji-data.js"));
+  const loadEmoji = () => (emojiMod ??= import("../ui/emoji-browser.js"));
   const loadGif = () => (gifMod ??= import("../services/gif-search.js"));
   let owner = getIdentity(),
     context = null,
@@ -193,27 +194,16 @@ export function createComposer({
     if (name === "schedule") renderSchedule(pop);
   }
 
-  async function renderEmoji(pop, groupId) {
-    const { EMOJI_GROUPS, recentEmoji, rememberEmoji } = await loadEmoji();
+  async function renderEmoji(pop) {
+    const [{ mountEmojiBrowser }, { outkastPack }] = await Promise.all([loadEmoji(), import("../ui/outkast-emoji.js")]);
     if (!pop.isConnected || pop.hidden || pop.dataset.tool !== "emoji") return;
-    const recents = recentEmoji(storage);
-    const chosenGroup = groupId || (recents.length ? "recent" : EMOJI_GROUPS[0].id);
-    const groups = recents.length ? [{ id: "recent", label: "Usate di recente", icon: "🕘", items: recents }, ...EMOJI_GROUPS] : EMOJI_GROUPS;
-    const active = groups.find((g) => g.id === chosenGroup) || groups[0];
-    pop.innerHTML = `<div class="emoji-tabs" role="tablist" aria-label="Categorie di emoji">${groups
-      .map((g) => `<button type="button" role="tab" data-emoji-group="${g.id}" aria-selected="${g.id === active.id}" title="${esc(g.label)}" aria-label="${esc(g.label)}">${g.icon}</button>`)
-      .join("")}</div><div class="emoji-grid" role="group" aria-label="${esc(active.label)}">${active.items
-      .map((e) => `<button type="button" data-emoji="${e}" aria-label="${e}">${e}</button>`)
-      .join("")}</div>`;
-    pop.onclick = (event) => {
-      const tab = event.target.closest("[data-emoji-group]");
-      if (tab) return renderEmoji(pop, tab.dataset.emojiGroup);
-      const pick = event.target.closest("[data-emoji]");
-      if (!pick) return;
-      insertText(pick.dataset.emoji);
-      rememberEmoji(pick.dataset.emoji, storage);
-      refresh();
-    };
+    mountEmojiBrowser(pop, { storage, onPick: (emoji) => { insertText(emoji); refresh(); },
+      onCustomPick: (emoji) => {
+        draft.emojis = [...(draft.emojis || []).filter((e) => e.shortcode !== emoji.shortcode), { shortcode: emoji.shortcode, url: emoji.url }];
+        insertText(`:${emoji.shortcode}:`); refresh();
+      },
+      onInstall: async () => (await getEmojiLibrary()).installPack(outkastPack()),
+    });
   }
 
   let gifController, gifTimer;

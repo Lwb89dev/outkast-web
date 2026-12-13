@@ -557,7 +557,48 @@ audio.note-media {
   justify-content: space-between;
   max-width: 396px;
   margin: 5px 0 -5px -8px;
+  flex-wrap: wrap;
 }
+.share-menu {
+  position: fixed;
+  z-index: 110;
+  width: min(260px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--e4);
+  box-shadow: var(--shadow-3);
+}
+.share-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+.share-menu button:hover { background: var(--hover); }
+.share-dialog { width: min(460px, calc(100vw - 24px)); }
+.share-note {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--line-strong);
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+.share-form { display: grid; gap: 12px; }
+.share-form label { display: grid; gap: 6px; }
+.share-people { max-height: 36dvh; overflow-y: auto; }
+.share-people button { width: 100%; }
+.share-people button[aria-pressed="true"] { background: var(--ember-wash); }
+.share-status { color: var(--danger); }
+.share-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.trending-windows { display: flex; gap: 4px; padding: 4px 12px; }
+.trending-windows button { min-height: 36px; }
+.trending-windows button[aria-pressed="true"] { background: var(--ember-wash); color: var(--ember-text); }
 .note-actions > button,
 .note-more > summary {
   display: inline-flex;
@@ -680,18 +721,6 @@ details[open] > .note-menu {
 }
 .note-menu > button .icon {
   color: var(--muted);
-}
-/* The emoji reaction sits in the action bar; on the narrowest phones (six 44 px targets no longer fit) it moves here. */
-.note-menu > .menu-react {
-  display: none;
-}
-@media (max-width: 359px) {
-  .note-actions > .act-react {
-    display: none;
-  }
-  .note-menu > .menu-react {
-    display: flex;
-  }
 }
 .note-menu > button:hover {
   background: var(--press);
@@ -1581,6 +1610,22 @@ details[open] > .note-menu {
 .reaction-picker button {
   min-height: 40px;
 }
+.reaction-picker > *, .reaction-all-grid, .emoji-results { min-width: 0; }
+.emoji-search-controls { display: flex; gap: 6px; margin: 8px 0; min-width: 0; }
+.emoji-search-controls .emoji-search { flex: 1; min-width: 0; width: 0; }
+.emoji-search-controls .emoji-tone { width: 100px; padding-inline: 5px; font-size: var(--fs-xs); }
+.emoji-kinds { display: flex; gap: 6px; margin-block: 8px; }
+.emoji-kinds button { flex: 1; }
+.emoji-kinds button[aria-pressed="true"] { background: var(--ember-wash); border-color: var(--edge-lit); }
+.emoji-tabs { max-width: 100%; min-width: 0; overflow-x: auto; }
+.emoji-tabs button { flex: none; }
+.emoji-results .emoji-grid { max-height: 250px; overflow-y: auto; }
+.emoji-grid.outkast-grid { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); }
+.outkast-grid button img { width: 40px; height: 40px; object-fit: contain; }
+.emoji-result-count, .emoji-pack-publish p { color: var(--muted); font-size: var(--fs-xs); margin-block: 6px; }
+.emoji-more { width: 100%; font-size: var(--fs-sm); }
+.emoji-pack-publish { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; }
+.emoji-pack-publish button { width: 100%; font-size: var(--fs-sm); }
 .reaction-quick,
 .reaction-custom,
 .reaction-group > div {

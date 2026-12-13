@@ -236,6 +236,10 @@ export async function isolatedClient(page, options = {}) {
         }
         send(raw) {
           const [type, id, ...filters] = JSON.parse(raw);
+          if (type === "COUNT") queueMicrotask(() => {
+            const authors = new Set([...events.values()].filter((event) => filters.some((filter) => matches(filter, event))).map((event) => event.pubkey));
+            this.onmessage?.({ data: JSON.stringify(["COUNT", id, { count: authors.size }]) });
+          });
           if (type === "CLOSE") this.subscriptions.delete(id);
           if (type === "REQ") this.subscriptions.set(id, filters);
           if (type === "REQ")

@@ -351,7 +351,7 @@ export function createProfileGraph({ pool, getRelays, onChange = () => {} }) {
         }
       );
     },
-    watch(key, limit = 500) {
+    watch(key, limit = 500, { followers = true } = {}) {
       this.stop();
       const token = epoch;
       const contacts = new Map(),
@@ -413,7 +413,7 @@ export function createProfileGraph({ pool, getRelays, onChange = () => {} }) {
           { onevent: ingest },
         ),
       );
-      subs.push(
+      if (followers) subs.push(
         pool.subscribeMany(
           bulkRelays(getRelays()),
           { kinds: [3], "#p": [key], limit },
@@ -443,6 +443,7 @@ export function createProfileGraph({ pool, getRelays, onChange = () => {} }) {
           },
         ),
       );
+      else loading = false;
       expiry = setTimeout(() => {
         if (token === epoch) {
           loading = false;

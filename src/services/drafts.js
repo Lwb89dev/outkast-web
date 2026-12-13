@@ -1,12 +1,13 @@
 import * as nip19 from "nostr-tools/nip19";
 import { pollTemplate } from "./social-content.js";
+import { parseEmojiTags } from "./custom-emoji.js";
 
 export const MAX_ATTACHMENTS = 8;
 export const MAX_POLL_OPTIONS = 20;
 export const emptyPoll = () => ({ options: ["", ""], type: "singlechoice", ends: "" });
 
 export function emptyDraft() {
-  return { text: "", reply: null, attachments: [], sensitive: false, poll: null, scheduleAt: null };
+  return { text: "", reply: null, attachments: [], emojis: [], sensitive: false, poll: null, scheduleAt: null };
 }
 export function isEmptyDraft(draft) {
   return !draft.text && !draft.reply && !draft.attachments?.length && !draft.poll && !draft.scheduleAt && !draft.sensitive;
@@ -33,6 +34,7 @@ export function readDraft(storage, identity, context = null) {
     if (!d || typeof d.text !== "string") return emptyDraft();
     return {
       text: d.text,
+      emojis: parseEmojiTags((Array.isArray(d.emojis) ? d.emojis : []).map((e) => ["emoji", e?.shortcode, e?.url])),
       sensitive: d.sensitive === true,
       poll: cleanPoll(d.poll),
       scheduleAt: Number.isSafeInteger(d.scheduleAt) && d.scheduleAt > 0 ? d.scheduleAt : null,
@@ -56,6 +58,8 @@ export function buildNote(draft, pubkey, { relays = [] } = {}) {
   const text = draft.text.trim();
   if (!text) throw new Error("Scrivi qualcosa prima di pubblicare.");
   const tags = draft.sensitive ? [["content-warning", "NSFW o contenuto sensibile"]] : [];
+  for (const emoji of parseEmojiTags((draft.emojis || []).map((e) => ["emoji", e.shortcode, e.url])))
+    if (text.includes(`:${emoji.shortcode}:`)) tags.push(["emoji", emoji.shortcode, emoji.url]);
   if (draft.reply) {
     const note = draft.reply,
       root = note.tags?.find((t) => t[0] === "e" && t[3] === "root");

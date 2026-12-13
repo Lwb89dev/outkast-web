@@ -1,7 +1,9 @@
-import { EMOJI_GROUPS, rememberEmoji, recentEmoji } from "./emoji-data.js";
-import { escapeHtml as esc } from "../lib/content.js";
+import { rememberEmoji } from "./emoji-data.js";
+import { escapeHtml as esc, renderCustomEmoji } from "../lib/content.js";
 import { privacyEnabled } from "../services/privacy.js";
-import { isNewShortcode, reactionContent, reactionTags } from "../services/custom-emoji.js";
+import { isNewShortcode, reactionContent, reactionTags, builtinEmojiPath } from "../services/custom-emoji.js";
+import { mountEmojiBrowser } from "./emoji-browser.js";
+import { outkastPack } from "./outkast-emoji.js";
 import { icon } from "./icons.js";
 
 const QUICK = ["❤️", "👍", "🔥", "😂", "🙏", "🎉", "🤙", "😮"];
@@ -13,13 +15,15 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
     trigger = null,
     note = null,
     custom = [],
-    editing = false;
+    editing = false, hoverOpen = false, leaveTimer;
 
-  const close = () => {
+  const close = ({ focus = true } = {}) => {
+    clearTimeout(leaveTimer);
     panel?.remove();
     panel = null;
     editing = false;
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    trigger?.setAttribute("aria-expanded", "false");
+    if (focus && trigger?.isConnected) trigger.focus({ preventScroll: true });
     trigger = null;
   };
   const pick = (reaction) => {
@@ -29,14 +33,15 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
   };
   const picture = (emoji) =>
     privacyEnabled("media")
-      ? `<img class="custom-emoji" data-avatar-src="${esc(emoji.url)}" alt=":${esc(emoji.shortcode)}:" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+      ? renderCustomEmoji(emoji)
       : `<span class="custom-emoji-name">:${esc(emoji.shortcode)}:</span>`;
 
   function drawCustom() {
     const host = panel?.querySelector(".reaction-custom");
     if (!host) return;
-    host.innerHTML = custom.length
-      ? custom
+    const personal = custom.filter((e) => !builtinEmojiPath(e.url));
+    host.innerHTML = personal.length
+      ? personal
           .map(
             (e) =>
               `<button type="button" data-react-custom="${esc(e.shortcode)}" title=":${esc(e.shortcode)}:" aria-label="${esc(editing ? `Rimuovi :${e.shortcode}:` : `:${e.shortcode}:`)}">${picture(e)}${editing ? `<span class="custom-emoji-remove" aria-hidden="true">${icon("close", 12)}</span>` : ""}</button>`,
@@ -45,7 +50,7 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
       : '<p class="reaction-empty">Non hai ancora emoji personalizzate: aggiungine una qui sotto.</p>';
     const toggle = panel.querySelector("[data-react-edit]");
     if (toggle) {
-      toggle.hidden = !custom.length;
+      toggle.hidden = !personal.length;
       toggle.setAttribute("aria-pressed", String(editing));
       toggle.textContent = editing ? "Fatto" : "Modifica";
     }
@@ -54,23 +59,24 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
     const host = panel?.querySelector(".reaction-all-grid");
     if (!host || host.dataset.ready) return;
     host.dataset.ready = "true";
-    const recents = recentEmoji();
-    const groups = recents.length ? [{ id: "recent", label: "Usate di recente", items: recents }, ...EMOJI_GROUPS] : EMOJI_GROUPS;
-    host.innerHTML = groups
-      .map(
-        (g) =>
-          `<div class="reaction-group" role="group" aria-label="${esc(g.label)}"><small>${esc(g.label)}</small><div>${g.items.map((e) => `<button type="button" data-react-unicode="${e}" aria-label="${e}">${e}</button>`).join("")}</div></div>`,
-      )
-      .join("");
+    mountEmojiBrowser(host, { onPick: (emoji) => pick({ content: emoji, tags: [], label: emoji }),
+      onCustomPick: (emoji) => pick({ content: reactionContent(emoji), tags: reactionTags(note, emoji).slice(3), label: emoji.name }),
+      onInstall: async () => { custom = await library.installPack(outkastPack()); drawCustom(); },
+    });
   }
 
-  async function open(button, target) {
+  async function open(button, target, { focus = true } = {}) {
     if (!target) return;
     if (!getIdentity()) return message("Connetti la tua identità.");
     const same = panel && trigger === button;
-    close();
-    if (same) return;
+    if (same) {
+      if (focus) { hoverOpen = false; panel.querySelector("button")?.focus({ preventScroll: true }); }
+      return;
+    }
+    close({ focus: false });
     trigger = button;
+    trigger.setAttribute("aria-expanded", "true");
+    hoverOpen = !focus;
     note = target;
     custom = library.cached();
     panel = document.createElement("div");
@@ -82,11 +88,12 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
 <div class="reaction-custom" role="group" aria-label="Emoji personalizzate"></div>
 <details class="reaction-add"><summary>Aggiungi un’emoji personalizzata</summary>
 <form class="reaction-form" novalidate><label>Nome<input name="shortcode" maxlength="32" autocomplete="off" placeholder="pepe_felice" required></label><label>Indirizzo dell’immagine (https)<input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…/emoji.png" required></label><button type="submit" class="primary">Aggiungi</button><p class="reaction-status" role="status"></p></form></details>
-<details class="reaction-all"><summary>Tutte le emoji</summary><div class="reaction-all-grid"></div></details>`;
+<details class="reaction-all" open><summary>Tutte le emoji</summary><div class="reaction-all-grid"></div></details>`;
     document.body.append(panel);
     drawCustom();
+    drawAll();
     place();
-    panel.querySelector("button")?.focus({ preventScroll: true });
+    if (focus) panel.querySelector("button")?.focus({ preventScroll: true });
     panel.querySelector(".reaction-all").addEventListener("toggle", (event) => {
       if (event.target.open) drawAll();
       place();
@@ -191,6 +198,16 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
       event.preventDefault();
       close();
     }
+  });
+  document.addEventListener("pointerover", (event) => {
+    if (panel?.contains(event.target) || trigger?.contains(event.target)) clearTimeout(leaveTimer);
+  });
+  document.addEventListener("pointerout", (event) => {
+    if (!panel || !hoverOpen || (!panel.contains(event.target) && !trigger?.contains(event.target))) return;
+    clearTimeout(leaveTimer);
+    leaveTimer = setTimeout(() => {
+      if (hoverOpen && panel && !panel.matches(":hover") && !trigger?.matches(":hover") && !panel.contains(document.activeElement)) close({ focus: false });
+    }, 250);
   });
   window.addEventListener("scroll", () => panel && globalThis.matchMedia?.("(min-width: 900px)").matches && place(), { passive: true });
   window.addEventListener("resize", place);

@@ -18,6 +18,7 @@ function fakePool(events) {
           filter.kinds.includes(e.kind) &&
           (!filter.authors || filter.authors.includes(e.pubkey)) &&
           (!filter["#e"] || e.tags.some((t) => t[0] === "e" && filter["#e"].includes(t[1]))) &&
+          (!filter["#q"] || e.tags.some((t) => t[0] === "q" && filter["#q"].includes(t[1]))) &&
           e.created_at >= filter.since,
       );
     },
@@ -89,4 +90,14 @@ test("a relay that fails does not break the read", async () => {
   await pulse.start();
   assert.deepEqual([...pulse.notes()], []);
   assert.equal(pulse.loaded, true);
+});
+
+test("opening Trending before follows arrive does not cache an empty chart for five minutes", async () => {
+  let authors = [];
+  const n = note(1, 1), pool = fakePool([n]);
+  const pulse = createOrbitPulse({ pool, getRelays: () => ["wss://r.example"], getAuthors: () => authors, now: () => NOW });
+  await pulse.start(); assert.equal(pulse.loaded, false);
+  authors = [n.pubkey];
+  await pulse.start(); assert.equal(pulse.loaded, true);
+  assert.deepEqual([...pulse.notes()].map((e) => e.id), [n.id]);
 });

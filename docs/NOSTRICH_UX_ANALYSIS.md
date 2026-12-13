@@ -58,3 +58,21 @@ Legend: **Adopted** = same behaviour · **Adapted** = same idea, different form 
 - Any React/Next.js dependency, Prisma or server API.
 - Nostrich's client-side anti-spam rules (`campaign-domain`, `advertising-reply` in `lib/trust`): they are not part of this redesign's brief and were not evaluated.
 - A media reader that asks for consent before loading: the brief asks for the opposite as the default behaviour (see above).
+
+## Follower counts (verified 13 December 2026)
+
+Re-read the public source at commit `d696d78bccb9372836c8713aa5f96039467a7039`:
+
+- [`apps/web/lib/followers.ts`](https://github.com/nostrichOS/nostrich-client/blob/d696d78bccb9372836c8713aa5f96039467a7039/apps/web/lib/followers.ts) uses NIP-45 `COUNT` for kind 3 events tagged with the profile key, with a four-second deadline and one hour of freshness. Its fallback downloads up to 1,000 lists and counts distinct authors.
+- [`packages/nostr/src/pool.ts`](https://github.com/nostrichOS/nostrich-client/blob/d696d78bccb9372836c8713aa5f96039467a7039/packages/nostr/src/pool.ts) returns the maximum relay answer, avoiding double counting overlapping relay coverage. There is no separate follower-count HTTP API in this path.
+- [`apps/web/lib/profile-cache.ts`](https://github.com/nostrichOS/nostrich-client/blob/d696d78bccb9372836c8713aa5f96039467a7039/apps/web/lib/profile-cache.ts) keeps stats in localStorage, at most 400 profiles and at most 30 days; the stored timestamp determines freshness after reload.
+
+**Adapted**: the same COUNT, maximum, freshness and retention rules, on OUTKAST's selected relay connections. Concurrent requests are shared and a failed refresh retains the previous count. Relay selection changes invalidate the answer. Only count, timestamp, profile key and relay scope are stored; no contact events or follower identities are downloaded to calculate the number. If COUNT is unsupported, the result stays unknown (or keeps its cached value). The manual list fallback was deliberately excluded to satisfy the request to download nothing else. Opening the follower dialog remains a separate explicit request for its verified list.
+
+## Trending notes and sharing (13 December 2026)
+
+Nostrich's [`trending.ts`](https://github.com/nostrichOS/nostrich-client/blob/d696d78bccb9372836c8713aa5f96039467a7039/apps/web/lib/trending.ts) reads `/api/trending`; its worker rebuilds snapshots every five minutes from a configured index (`TRENDING_INDEX_URL`), resolves candidate notes and verifies interactions. It is not a public relay COUNT service. The index URL is deployment configuration rather than a reusable source published by the client.
+
+OUTKAST adopts the mathematical score in [`engagement.ts`](https://github.com/nostrichOS/nostrich-client/blob/d696d78bccb9372836c8713aa5f96039467a7039/packages/nostr/src/engagement.ts): distinct zappers ×3, reposts ×2, quotes another ×1, replies ×2, reactions ×1, plus at most seven sats-threshold points after two distinct verified payers. The existing NIP-05 verification cache can add five points. [`build.ts`](https://github.com/nostrichOS/nostrich-client/blob/d696d78bccb9372836c8713aa5f96039467a7039/packages/api/src/trending/build.ts) supplies one note per author, stable ties favoring existing rows and 1/4/24-hour periods. OUTKAST uses inclusive periods to retain useful results on a smaller selected-relay sample, and retains its own trust, sensitive-content, spam, block and mute policies. It does not import server-side profile gates, campaign blocklists or unsigned server snapshots. `#q` quotes are fetched separately from `#e` interactions; only already-validated zap receipts influence scoring, preserving the existing opt-in provider verification.
+
+The action bar now has one heart, which opens the reaction picker on hover or activation. Share is the final button; its menu offers an absolute note link or an encrypted forward. Picking a recipient alone does not send anything. The explicit Inoltra action sends a NIP-19 note reference using the existing NIP-17 sender and opens its conversation; references in DMs open locally without media prefetches.

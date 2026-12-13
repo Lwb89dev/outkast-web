@@ -81,10 +81,13 @@ test("the CSP header carries the same policy as the CSP in the page, plus frame-
 });
 
 test("security headers are set for every response, not lost to a location block", () => {
-  for (const header of ["X-Content-Type-Options nosniff", "X-Frame-Options DENY", "Referrer-Policy no-referrer", "Cross-Origin-Opener-Policy same-origin", "Cross-Origin-Resource-Policy same-origin"])
+  for (const header of ["X-Content-Type-Options nosniff", "X-Frame-Options DENY", "Referrer-Policy no-referrer", "Cross-Origin-Opener-Policy same-origin"])
     assert.match(conf, new RegExp(`add_header ${header} always;`), header);
   assert.match(conf, /add_header Permissions-Policy "[^"]*camera=\(\)[^"]*" always;/);
   assert.match(conf, /add_header Content-Security-Policy "/);
+  assert.match(conf, /add_header Cross-Origin-Resource-Policy \$resource_policy always;/);
+  assert.match(conf, /map \$uri \$resource_policy \{\s*default same-origin;/);
+  assert.match(conf, /map \$uri \$emoji_cors \{\s*default "";/);
   // nginx drops every inherited add_header in a block that has its own: none of the locations may add one.
   for (const block of blocks) assert.doesNotMatch(block.body, /add_header/, `${block.pattern} would discard the security headers`);
 });

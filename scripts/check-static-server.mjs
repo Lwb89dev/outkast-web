@@ -68,6 +68,12 @@ try {
   ])
     assert.equal((await fetch(base + path)).status, 404, path);
   assert.equal((await fetch(base, { method: "POST", body: "x" })).status, 405);
+  const emoji = await fetch(base + "/emoji/outkast/1f600.png");
+  assert.equal(emoji.status, 200);
+  assert.match(emoji.headers.get("content-type"), /image\/png/);
+  assert.equal(emoji.headers.get("cross-origin-resource-policy"), "cross-origin");
+  assert.equal(emoji.headers.get("access-control-allow-origin"), "*");
+  assert.equal(shell.headers.get("cross-origin-resource-policy"), "same-origin");
   const sw = await fetch(base + "/sw.js");
   assert.match(sw.headers.get("cache-control"), /no-cache/);
   // Every file the service worker precaches must be served, or its install (cache.addAll) fails as a whole.

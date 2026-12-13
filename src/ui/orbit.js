@@ -7,6 +7,7 @@ import { profileName } from "../services/profiles.js";
 import { translate, getLocale } from "../i18n/index.js";
 import { relativeTime } from "./time.js";
 import { hashtagsOf, webNotes, trendingTags, trendingNotes, recommendedPeople, WINDOWS } from "../services/orbit-insights.js";
+import { TRENDING_WINDOWS } from "../services/trending.js";
 import { excerptOf } from "../lib/content.js";
 export { hashtagsOf };
 
@@ -26,6 +27,7 @@ export function createOrbit({
   isHidden,
   isInWeb = () => false,
   getEvents = () => [],
+  getZap = () => null, isVerified = () => false,
   getPulse = () => ({ notes: [], events: [], loading: false, loaded: true }),
   storage = globalThis.localStorage,
   relayState,
@@ -34,11 +36,13 @@ export function createOrbit({
   onNote = () => {},
   onFollow = () => {},
 }) {
+  const windowOptions = (key) => key === "notes" ? TRENDING_WINDOWS : WINDOWS;
+  let incumbents = new Set();
   const WINDOW_KEY = "outkast-orbit-windows";
   const windows = { tags: 24, notes: 24 };
   try {
     const saved = JSON.parse(storage?.getItem(WINDOW_KEY) || "{}");
-    for (const key of Object.keys(windows)) if (WINDOWS.includes(saved[key])) windows[key] = saved[key];
+    for (const key of Object.keys(windows)) if (windowOptions(key).includes(saved[key])) windows[key] = saved[key];
   } catch {}
   const arrivals = new Map(); // minute index -> events received
   let timer = 0;
@@ -116,7 +120,7 @@ export function createOrbit({
       const group = el("div", "orbit-window");
       group.setAttribute("role", "group");
       group.setAttribute("aria-label", translate("Periodo"));
-      for (const hours of WINDOWS) {
+      for (const hours of windowOptions(windowKey)) {
         const button = el("button", "", hours + " h");
         button.type = "button";
         button.dataset.orbitWindow = windowKey + ":" + hours;
@@ -131,7 +135,7 @@ export function createOrbit({
   const status = (data, empty) =>
     el("p", "orbit-note", translate(data.loading && !data.loaded ? "Sto leggendo la tua rete di fiducia…" : empty));
 
-  function noteRow({ note, likes, replies, reposts }) {
+  function noteRow({ note, likes, replies, reposts, zapCount }) {
     const li = el("li");
     const button = el("button", "orbit-link orbit-note-row");
     button.type = "button";
@@ -147,6 +151,7 @@ export function createOrbit({
       ["messages", replies, "risposte"],
       ["repost", reposts, "repost"],
       ["like", likes, "mi piace"],
+      ["zap", zapCount, "zap verificati"],
     ]) {
       const part = el("span");
       part.title = value + " " + translate(label);
@@ -189,13 +194,14 @@ export function createOrbit({
       out.push(tagsCard);
 
       const notesCard = card("notes", "Note in tendenza", "notes");
-      const hot = trendingNotes({ entries: entriesFor(data, windows.notes), events: data.events, isInWeb, limit: 5 })
+      const hot = trendingNotes({ entries: entriesFor(data, windows.notes), events: data.events, isInWeb, limit: 5, hours: windows.notes, getZap, isVerified, incumbents })
         // A row without a name yet would read "Utente Nostr": ask for the profile and show the row once known.
         .filter((row) => {
           if (getProfile(row.note.pubkey)) return true;
           requestProfile(row.note.pubkey);
           return false;
         });
+      incumbents = new Set(hot.map((row) => row.note.id));
       if (hot.length) {
         const ul = el("ul", "orbit-list");
         for (const row of hot) ul.append(noteRow(row));
@@ -330,8 +336,9 @@ export function createOrbit({
     const switcher = event.target.closest("[data-orbit-window]");
     if (switcher) {
       const [key, hours] = switcher.dataset.orbitWindow.split(":");
-      if (key in windows && WINDOWS.includes(Number(hours))) {
+      if (key in windows && windowOptions(key).includes(Number(hours))) {
         windows[key] = Number(hours);
+        if (key === "notes") incumbents.clear();
         try {
           storage?.setItem(WINDOW_KEY, JSON.stringify(windows));
         } catch {}

@@ -44,10 +44,13 @@ const shell = [
   ]),
 ];
 const hash = createHash("sha256").update(html);
+const emojiFiles = readdirSync("dist/emoji/outkast").filter((f) => f.endsWith(".png")).map((f) => "/emoji/outkast/" + f);
+for (const path of emojiFiles) hash.update(path).update(readFileSync("dist" + path));
 for (const path of shell.filter((p) => p !== "/"))
   hash.update(path).update(readFileSync("dist" + path));
 const revision = hash.digest("hex").slice(0, 16);
 const worker = readFileSync("public/sw.js", "utf8")
   .replace("__REVISION__", revision)
+  .replace("__EMOJI_FILES__", JSON.stringify(emojiFiles))
   .replace("__SHELL_FILES__", JSON.stringify(shell));
 writeFileSync("dist/sw.js", worker);

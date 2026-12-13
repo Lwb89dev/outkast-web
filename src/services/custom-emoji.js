@@ -6,6 +6,10 @@ import { publicNetworkUrl } from "../lib/safe-url.js";
 //   kind 7      the reaction: content ":shortcode:" and the `emoji` tag that says which picture that is
 export const EMOJI_LIST_KIND = 10030;
 export const EMOJI_PACK_KIND = 30030;
+export function builtinEmojiPath(url) {
+  const match = /^https:\/\/outkast\.app(\/emoji\/outkast\/[a-f0-9-]+\.png)$/.exec(url || "");
+  return match?.[1] || null;
+}
 const SHORTCODE = /^[A-Za-z0-9_-]{1,64}$/;
 const PACK = /^30030:[a-f0-9]{64}:.+$/;
 export const MAX_EMOJI = 400;

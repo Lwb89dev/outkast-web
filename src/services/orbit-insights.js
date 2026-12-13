@@ -3,6 +3,7 @@
 // follow). A stranger's note, and a stranger's reaction, never count: that is what stops a wave of spam
 // (or a compromised-account campaign) from steering the panel, however loud it is.
 import { spamAssessment } from "./feed-policy.js";
+import { rankTrending } from "./trending.js";
 import { isSensitive } from "../lib/sensitive.js";
 
 export const WINDOWS = [4, 12, 24]; // hours
@@ -80,29 +81,9 @@ export function trendingTags(entries, { limit = 5 } = {}) {
     .map(([tag, row]) => ({ tag, notes: row.notes, people: row.authors.size, heat: row.heat }));
 }
 
-// Notes ranked by the traction they got from the web (replies count most, then reposts, then likes).
-export function trendingNotes({ entries, events, isInWeb, limit = 5 }) {
-  const wanted = new Set(entries.map((e) => e.note.id));
-  const parts = new Map();
-  for (const e of events) {
-    if ((e.kind !== 1 && e.kind !== 6 && e.kind !== 7) || (e.kind === 7 && e.content === "-") || !isInWeb(e.pubkey)) continue;
-    const id = lastEventRef(e.tags);
-    if (!id || !wanted.has(id)) continue;
-    const row = parts.get(id) || { likes: new Set(), replies: new Set(), reposts: new Set() };
-    row[e.kind === 7 ? "likes" : e.kind === 6 ? "reposts" : "replies"].add(e.pubkey);
-    parts.set(id, row);
-  }
-  return entries
-    .map(({ note }) => {
-      const row = parts.get(note.id);
-      const likes = row ? [...row.likes].filter((k) => k !== note.pubkey).length : 0;
-      const replies = row ? [...row.replies].filter((k) => k !== note.pubkey).length : 0;
-      const reposts = row ? [...row.reposts].filter((k) => k !== note.pubkey).length : 0;
-      return { note, likes, replies, reposts, score: likes + reposts * 2 + replies * 3 };
-    })
-    .filter((row) => row.score > 0)
-    .sort((a, b) => b.score - a.score || b.note.created_at - a.note.created_at)
-    .slice(0, limit);
+// The same distinct-person score used by the Tendenze feed.
+export function trendingNotes({ entries, events, isInWeb, limit = 5, hours = 24, now = Date.now() / 1000, getZap, isVerified, incumbents }) {
+  return rankTrending(entries.map(({ note }) => note), events, { isAllowed: isInWeb, limit, hours, now, getZap, isVerified, incumbents });
 }
 
 // People worth following: inside the web but not yet followed, ranked by how much they publish (and,

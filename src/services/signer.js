@@ -2,7 +2,7 @@ import { getEventHash } from "nostr-tools/pure";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 export const SIGNABLE_KINDS = [
   0, 1, 3, 5, 6, 7, 13, 1018, 1068, 1111, 4550, 9734, 10000, 10002, 10003,
-  10004, 10030, 10050, 22242, 24242, 30023, 34550,
+  10004, 10030, 10050, 22242, 24242, 30023, 30030, 34550,
 ];
 export function guardSigner(raw, identity, isCurrent) {
   const current = () => {
