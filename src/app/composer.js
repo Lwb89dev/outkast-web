@@ -11,8 +11,6 @@ import {
 } from "../services/drafts.js";
 import { uploadMediaAnywhere, blossomServerList } from "../services/blossom.js";
 import { getPreferences } from "../services/preferences.js";
-import { createGifSearch, GIF_TOPICS, GIF_SOURCES } from "../services/gif-search.js";
-import { EMOJI_GROUPS, recentEmoji, rememberEmoji } from "../ui/emoji-data.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../lib/content.js";
 
@@ -39,9 +37,14 @@ export function createComposer({
   getProfileName = () => "Utente Nostr",
   getRelays = () => [],
   scheduled = { list: () => [], remove() {}, publishNow() {} },
-  gifSearch = createGifSearch(),
+  gifSearch = null,
   storage = localStorage,
 }) {
+  let emojiMod = null,
+    gifMod = null,
+    gifClient = gifSearch;
+  const loadEmoji = () => (emojiMod ??= import("../ui/emoji-data.js"));
+  const loadGif = () => (gifMod ??= import("../services/gif-search.js"));
   let owner = getIdentity(),
     context = null,
     revision = 0,
@@ -190,10 +193,13 @@ export function createComposer({
     if (name === "schedule") renderSchedule(pop);
   }
 
-  function renderEmoji(pop, groupId = recentEmoji(storage).length ? "recent" : EMOJI_GROUPS[0].id) {
+  async function renderEmoji(pop, groupId) {
+    const { EMOJI_GROUPS, recentEmoji, rememberEmoji } = await loadEmoji();
+    if (!pop.isConnected || pop.hidden || pop.dataset.tool !== "emoji") return;
     const recents = recentEmoji(storage);
+    const chosenGroup = groupId || (recents.length ? "recent" : EMOJI_GROUPS[0].id);
     const groups = recents.length ? [{ id: "recent", label: "Usate di recente", icon: "🕘", items: recents }, ...EMOJI_GROUPS] : EMOJI_GROUPS;
-    const active = groups.find((g) => g.id === groupId) || groups[0];
+    const active = groups.find((g) => g.id === chosenGroup) || groups[0];
     pop.innerHTML = `<div class="emoji-tabs" role="tablist" aria-label="Categorie di emoji">${groups
       .map((g) => `<button type="button" role="tab" data-emoji-group="${g.id}" aria-selected="${g.id === active.id}" title="${esc(g.label)}" aria-label="${esc(g.label)}">${g.icon}</button>`)
       .join("")}</div><div class="emoji-grid" role="group" aria-label="${esc(active.label)}">${active.items
@@ -211,7 +217,10 @@ export function createComposer({
   }
 
   let gifController, gifTimer;
-  function renderGif(pop) {
+  async function renderGif(pop) {
+    const { createGifSearch, GIF_TOPICS, GIF_SOURCES } = await loadGif();
+    if (!pop.isConnected || pop.hidden || pop.dataset.tool !== "gif") return;
+    if (!gifClient) gifClient = createGifSearch();
     pop.innerHTML = `<div class="gif-bar"><input type="search" id="gif-query" placeholder="Cerca una GIF" aria-label="Cerca una GIF" autocomplete="off" maxlength="200"></div><div class="gif-topics">${GIF_TOPICS.map((t) => `<button type="button" data-gif-topic="${esc(t)}">${esc(t)}</button>`).join("")}</div><div class="gif-grid" id="gif-grid" role="group" aria-label="Risultati GIF" aria-busy="true"></div><p class="gif-status" id="gif-status" role="status" aria-live="polite"></p><p class="gif-credit" id="gif-credit"></p>`;
     const query = pop.querySelector("#gif-query");
     const run = async () => {
@@ -222,7 +231,7 @@ export function createComposer({
       grid.setAttribute("aria-busy", "true");
       status.textContent = "Ricerca in corso…";
       try {
-        const { results, source } = await gifSearch.search(query.value, { signal: gifController.signal });
+        const { results, source } = await gifClient.search(query.value, { signal: gifController.signal });
         if (!grid.isConnected) return;
         const info = GIF_SOURCES[source];
         pop.querySelector("#gif-credit").innerHTML = `GIF da <a href="${info.url}" target="_blank" rel="noopener noreferrer">${esc(info.label)}</a> · la ricerca contatta ${esc(new URL(info.url).hostname)}.`;
@@ -590,6 +599,19 @@ export function createComposer({
         } else if (name === "poll") togglePoll();
         else openTool(name);
       };
+      let collapseTimer = 0;
+      root?.addEventListener("focusin", () => {
+        clearTimeout(collapseTimer);
+        root.classList.add("is-open");
+      });
+      root?.addEventListener("focusout", () => {
+        clearTimeout(collapseTimer);
+        collapseTimer = setTimeout(() => {
+          if (!root.isConnected || root.contains(document.activeElement)) return;
+          const keep = !!(draft.text || draft.reply || draft.attachments.length || draft.poll || draft.scheduleAt || tool);
+          root.classList.toggle("is-open", keep);
+        }, 140);
+      });
       root?.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && tool) {
           event.preventDefault();
@@ -600,7 +622,10 @@ export function createComposer({
         if (tool && !event.target.closest?.("#composer-tools")) closeTool();
       };
       document.addEventListener("pointerdown", outside);
-      stopOutside = () => document.removeEventListener("pointerdown", outside);
+      stopOutside = () => {
+        clearTimeout(collapseTimer);
+        document.removeEventListener("pointerdown", outside);
+      };
       document.querySelector("#publish").onclick = onPublish;
       document.querySelector("#publish").title = "Pubblica (Ctrl/⌘ + Invio)";
       refresh();

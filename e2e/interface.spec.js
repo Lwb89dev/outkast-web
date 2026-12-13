@@ -312,7 +312,7 @@ test("language changes are local, preserve user text and survive navigation and 
   await expect(page.locator("#page-title")).toHaveText("設定");
   await page.locator('.nav[data-view="global"]').click();
   await expect(page.locator("#feed")).toContainText(
-    "Un internet costruito dalle persone.",
+    "Piccole idee, grandi conversazioni.",
   );
   await page.reload();
   // The signed-in session is restored on its own (it is persistent now), with the identity's own preference...

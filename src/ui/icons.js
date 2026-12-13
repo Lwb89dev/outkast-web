@@ -175,7 +175,7 @@ const icons = {
 };
 // Only application-owned names reach this helper. SVGs never contain event content.
 const markup = new Map();
-export function icon(name, size = 20) {
+export function icon(name, size = 18) {
   const key = name + ":" + size;
   if (markup.has(key)) return markup.get(key);
   const svg = createElement(icons[name] || icons.orbit, {

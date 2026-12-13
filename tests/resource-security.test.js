@@ -216,6 +216,23 @@ test("thread branches have stable depths, handle cycles and discard an old navig
     { id: "b".repeat(64), tags: [["e", "a".repeat(64)]], created_at: 2 },
   ];
   assert.ok(threadLayout(cyclic, "a".repeat(64)).length <= 2);
+  // A reply whose direct parent is missing stays attached to the known root instead of disappearing.
+  const orphanParent = "c".repeat(64);
+  const orphan = sign(
+    1,
+    [
+      ["e", root.id, "", "root"],
+      ["e", orphanParent, "", "reply"],
+    ],
+    "orphan",
+    key,
+    200,
+  );
+  const withOrphan = threadLayout([root, orphan], root.id);
+  assert.equal(withOrphan.length, 2);
+  assert.equal(withOrphan[1].event.id, orphan.id);
+  assert.equal(withOrphan[1].depth, 1);
+  assert.equal(withOrphan[1].missingParent, orphanParent);
   let finish;
   const received = [];
   const loader = createThreadLoader({

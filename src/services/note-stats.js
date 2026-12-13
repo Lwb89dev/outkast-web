@@ -27,31 +27,40 @@ export function createNoteStats({ pool, getRelays, onChange, store }) {
     revision = 0,
     indexed = "",
     byTarget = new Map();
+  function lastEventRef(tags) {
+    if (!Array.isArray(tags)) return null;
+    for (let i = tags.length - 1; i >= 0; i--) {
+      if (tags[i][0] === "e") return tags[i][1] || null;
+    }
+    return null;
+  }
   function index() {
     const next =
-      revision + ":" + (store?.revision ?? store?.deletions.size ?? 0);
+      revision + ":" + (store ? store.deletionRevision ?? store.deletions.size : 0);
     if (next === indexed) return;
     indexed = next;
     byTarget = new Map();
-    const deletions = [...events.values()]
-      .filter((e) => e.kind === 5)
-      .concat([...(store?.deletions.values() || [])]);
+    const deletions = store
+      ? null
+      : [...events.values()].filter((e) => e.kind === 5);
     for (const e of events.values()) {
       if (
         e.kind === 5 ||
         (store ? store.isDeleted(e) : deletedBy(e, deletions))
       )
         continue;
-      const target = e.tags.filter((t) => t[0] === "e").at(-1)?.[1];
+      const target = lastEventRef(e.tags);
       if (!target) continue;
-      if (!byTarget.has(target))
-        byTarget.set(target, {
+      let row = byTarget.get(target);
+      if (!row) {
+        row = {
           reactions: new Set(),
           reposts: new Set(),
           replies: new Set(),
           events: [],
-        });
-      const row = byTarget.get(target);
+        };
+        byTarget.set(target, row);
+      }
       row.events.push(e);
       if (e.kind === 7 && e.content !== "-") row.reactions.add(e.pubkey);
       if (e.kind === 6) row.reposts.add(e.pubkey);

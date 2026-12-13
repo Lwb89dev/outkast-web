@@ -631,10 +631,15 @@ details.advanced-search[open] > summary {
    never moves a single row. */
 #notification-new,
 #feed-new {
-  background: var(--glass-sheen), var(--e3);
+  background: var(--glass-sheen), var(--e3-solid);
   border: 1px solid var(--edge-lit);
   box-shadow: var(--shadow-3);
   color: var(--ember-hi);
+}
+#notification-new:hover,
+#feed-new:hover {
+  background: var(--surface-2);
+  border-color: var(--ember);
 }
 #notification-new[hidden],
 #feed-new[hidden] {

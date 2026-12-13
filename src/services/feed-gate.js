@@ -15,10 +15,12 @@ const newView = (instant = false) => ({
   instant, // a deliberate refresh: the list is already complete, freeze it at once
   order: [],
   shown: new Set(),
+  pendingIds: new Set(), // once a new arrival qualifies as pending, keep counting it until refreshed or removed
   signature: "",
   firstAt: 0,
   changedAt: 0,
   frozenAt: 0, // seconds
+  topLimit: 40, // screenful size when frozen; pending counts arrivals entering this top window
   floor: Infinity, // created_at of the oldest note on screen: nothing older counts as "new"
 });
 
@@ -31,21 +33,23 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
   };
   const own = (identity, c) => !!identity && c.pubkey === identity;
   // The list a keepOrder refresh shows: arrivals in front (the very ones the pill counted), then what was there.
-  const carry = ({ order, shown, floor }, candidates, limit) => {
+  const carry = ({ order, shown, floor, pendingIds }, candidates, limit) => {
     const byId = new Map(candidates.map((c) => [c.id, c]));
     const arrivals = candidates
-      .slice(0, limit)
-      .filter((c) => !shown.has(c.id) && c.created_at >= floor)
+      .filter((c, i) => !shown.has(c.id) && (pendingIds?.has(c.id) || (i < limit && c.created_at >= floor)))
       .sort((a, b) => b.created_at - a.created_at);
     const kept = order.filter((id) => byId.has(id)).map((id) => byId.get(id));
     return { list: [...arrivals, ...kept].slice(0, limit), seen: shown };
   };
   const lowest = (list) => list.reduce((m, c) => Math.min(m, c.created_at), Infinity);
   const waiting = (v, candidates, limit, identity) => {
-    let n = 0;
+    const allowed = new Set(candidates.map((c) => c.id));
+    for (const id of v.pendingIds)
+      if (!allowed.has(id) || v.shown.has(id)) v.pendingIds.delete(id);
     for (const c of candidates.slice(0, limit))
-      if (!v.shown.has(c.id) && !own(identity, c) && c.created_at >= v.floor) n++;
-    return n;
+      if (!v.shown.has(c.id) && !own(identity, c) && c.created_at >= v.floor)
+        v.pendingIds.add(c.id);
+    return v.pendingIds.size;
   };
 
   return {
@@ -64,7 +68,12 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
       const before = views.get(key);
       const next = newView(true);
       if (keepOrder && before?.phase === "frozen")
-        next.carry = { order: before.order.slice(), shown: new Set(before.shown), floor: before.floor };
+        next.carry = {
+          order: before.order.slice(),
+          shown: new Set(before.shown),
+          floor: before.floor,
+          pendingIds: new Set(before.pendingIds),
+        };
       views.set(key, next);
     },
     isFrozen: (key) => views.get(key)?.phase === "frozen",
@@ -96,6 +105,7 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
             v.phase = "frozen";
             delete v.carry;
             v.frozenAt = Math.floor(t / 1000);
+            v.topLimit = limit;
           }
         }
         return { notes: list, pending: 0, phase: v.phase };
@@ -111,25 +121,45 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
       v.order = [...mine.map((c) => c.id), ...v.order.filter((id) => byId.has(id))];
       return {
         notes: v.order.map((id) => byId.get(id)),
-        pending: waiting(v, candidates, limit, identity),
+        pending: waiting(v, candidates, Math.min(limit, v.topLimit), identity),
         phase: "frozen",
       };
     },
-    // Older notes the person explicitly asked for ("load more") join the end of the list.
+    // Older notes loaded via pagination join the end of the list without lowering `floor`
+    // (lowering `floor` would make other old notes count as "new" in the top pill).
     append(key, notes) {
       const v = views.get(key);
-      if (!v || v.phase !== "frozen") return;
+      if (!v || v.phase !== "frozen") return 0;
+      let added = 0;
       for (const c of notes)
         if (!v.shown.has(c.id)) {
           v.shown.add(c.id);
           v.order.push(c.id);
-          v.floor = Math.min(v.floor, c.created_at);
+          added++;
         }
+      return added;
+    },
+    // Pull the next batch of already-known older/lower-ranked notes below the fold,
+    // without swallowing live arrivals that belong behind the "new notes" pill.
+    more(key, candidates, count = 40) {
+      const v = views.get(key);
+      if (!v || v.phase !== "frozen") return [];
+      const picked = [];
+      for (let i = 0; i < candidates.length && picked.length < count; i++) {
+        const c = candidates[i];
+        if (v.shown.has(c.id) || v.pendingIds.has(c.id)) continue;
+        if (i < v.topLimit && c.created_at >= v.floor) continue;
+        if (c.created_at > v.frozenAt) continue;
+        v.shown.add(c.id);
+        v.order.push(c.id);
+        picked.push(c);
+      }
+      return picked;
     },
     // How many notes would appear if the person refreshed now (0 while the list is still loading).
     pending(key, candidates, { limit = 40, identity = null } = {}) {
       const v = views.get(key);
-      return v?.phase === "frozen" ? waiting(v, candidates, limit, identity) : 0;
+      return v?.phase === "frozen" ? waiting(v, candidates, Math.min(limit, v.topLimit), identity) : 0;
     },
   };
 }

@@ -1,55 +1,81 @@
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+const powCache = new WeakMap();
+const spamScoreCache = new WeakMap();
+function lastEventRef(tags) {
+  if (!Array.isArray(tags)) return null;
+  for (let i = tags.length - 1; i >= 0; i--) {
+    const t = tags[i];
+    if (t[0] === "e") return t[1] || null;
+  }
+  return null;
+}
 export function proofOfWork(event) {
-  if (!/^[a-f0-9]{64}$/.test(event.id || "")) return 0;
-  const nonce = event.tags?.find((t) => t[0] === "nonce");
-  if (!nonce || !/^\d+$/.test(nonce[1] || "") || !/^\d+$/.test(nonce[2] || ""))
-    return 0;
-  const target = Number(nonce[2]);
-  if (
-    !Number.isInteger(target) ||
-    target < 1 ||
-    target > 256 ||
-    !verifyEvent(event)
-  )
-    return 0;
-  let bits = 0;
-  for (const ch of event.id) {
-    const n = parseInt(ch, 16);
-    if (n === 0) bits += 4;
-    else {
-      bits += Math.clz32(n) - 28;
-      break;
+  if (event && typeof event === "object" && powCache.has(event))
+    return powCache.get(event);
+  let result = 0;
+  if (/^[a-f0-9]{64}$/.test(event?.id || "")) {
+    const nonce = event.tags?.find((t) => t[0] === "nonce");
+    if (
+      nonce &&
+      /^\d+$/.test(nonce[1] || "") &&
+      /^\d+$/.test(nonce[2] || "")
+    ) {
+      const target = Number(nonce[2]);
+      if (
+        Number.isInteger(target) &&
+        target >= 1 &&
+        target <= 256 &&
+        verifyEvent(event)
+      ) {
+        let bits = 0;
+        for (const ch of event.id) {
+          const n = parseInt(ch, 16);
+          if (n === 0) bits += 4;
+          else {
+            bits += Math.clz32(n) - 28;
+            break;
+          }
+        }
+        if (bits >= target) result = target;
+      }
     }
   }
-  return bits >= target ? target : 0;
+  if (event && typeof event === "object") powCache.set(event, result);
+  return result;
 }
 export function spamAssessment(
   event,
   { trusted = false, minimumPow = 0 } = {},
 ) {
-  if (trusted) return { hidden: false, score: 0, pow: proofOfWork(event) };
-  const text = event.content || "",
-    pow = proofOfWork(event);
-  let score = 0;
-  if ((text.match(/[\u200b-\u200f\u2060\ufeff]/g) || []).length >= 5)
-    score += 60;
-  if (
-    new Set(event.tags.filter((t) => t[0] === "p").map((t) => t[1])).size >= 12
-  )
-    score += 70;
-  if (
-    new Set(event.tags.filter((t) => t[0] === "t").map((t) => t[1])).size >= 12
-  )
-    score += 60;
-  if ((text.match(/https?:\/\//g) || []).length >= 8) score += 50;
-  if (/(.)\1{29,}/u.test(text)) score += 50;
-  if (
-    /(?:airdrop|double your|guaranteed profit|send.{0,30}(?:bitcoin|btc).{0,30}(?:receive|back))/i.test(
-      text,
+  const pow = proofOfWork(event);
+  if (trusted) return { hidden: false, score: 0, pow };
+  let score;
+  if (event && typeof event === "object" && spamScoreCache.has(event)) {
+    score = spamScoreCache.get(event);
+  } else {
+    const text = event.content || "";
+    score = 0;
+    if ((text.match(/[\u200b-\u200f\u2060\ufeff]/g) || []).length >= 5)
+      score += 60;
+    const pTags = new Set(),
+      tTags = new Set();
+    for (const tag of event.tags || []) {
+      if (tag[0] === "p") pTags.add(tag[1]);
+      else if (tag[0] === "t") tTags.add(tag[1]);
+    }
+    if (pTags.size >= 12) score += 70;
+    if (tTags.size >= 12) score += 60;
+    if ((text.match(/https?:\/\//g) || []).length >= 8) score += 50;
+    if (/(.)\1{29,}/u.test(text)) score += 50;
+    if (
+      /(?:airdrop|double your|guaranteed profit|send.{0,30}(?:bitcoin|btc).{0,30}(?:receive|back))/i.test(
+        text,
+      )
     )
-  )
-    score += 55;
-  score -= pow >= 16 ? 45 : pow >= 12 ? 25 : 0;
+      score += 55;
+    score -= pow >= 16 ? 45 : pow >= 12 ? 25 : 0;
+    if (event && typeof event === "object") spamScoreCache.set(event, score);
+  }
   return { hidden: score >= 60 || pow < minimumPow, score, pow };
 }
 export function engagement(events, id, trusted, owner) {
@@ -58,7 +84,7 @@ export function engagement(events, id, trusted, owner) {
     if (
       e.pubkey === owner ||
       (trusted && !trusted.has(e.pubkey)) ||
-      e.tags.filter((t) => t[0] === "e").at(-1)?.[1] !== id
+      lastEventRef(e.tags) !== id
     )
       continue;
     if (e.kind === 7 && e.content !== "-") sets.likes.add(e.pubkey);
@@ -73,6 +99,7 @@ export function rankFeed(
     mode = "global",
     identity = null,
     follows = new Set(),
+    includeIds = null,
     graph = { second: new Set(), trusted: new Set(), endorsements: new Map() },
     wot = true,
     minimumPow = 0,
@@ -82,39 +109,48 @@ export function rankFeed(
 ) {
   const seen = new Set(),
     perAuthor = new Map(),
-    content = new Set();
-  // Build once per ranking pass, rather than scan the complete interaction
-  // history for every candidate note.
-  const byTarget = new Map();
-  for (const event of events) {
-    if (![1, 6, 7].includes(event.kind)) continue;
-    const id = event.tags.filter((t) => t[0] === "e").at(-1)?.[1];
-    if (!id) continue;
-    if (!byTarget.has(id)) byTarget.set(id, []);
-    byTarget.get(id).push(event);
+    content = new Set(),
+    chronological = mode === "following" || mode === "wot";
+  // Chronological feeds ("following", "wot") never use engagement scores, so skip indexing all interactions.
+  const byTarget = chronological ? null : new Map();
+  if (byTarget) {
+    for (const event of events) {
+      if (event.kind !== 1 && event.kind !== 6 && event.kind !== 7) continue;
+      const id = lastEventRef(event.tags);
+      if (!id) continue;
+      let list = byTarget.get(id);
+      if (!list) {
+        list = [];
+        byTarget.set(id, list);
+      }
+      list.push(event);
+    }
   }
-  const scored = notes
-    .filter((e) => {
-      if (e.created_at > now + 300 || seen.has(e.id)) return false;
-      seen.add(e.id);
-      if (mode === "following" && !follows.has(e.pubkey)) return false;
-      if (mode === "wot" && !graph.second.has(e.pubkey)) return false;
-      if (identity && wot && !graph.trusted.has(e.pubkey)) return false;
-      if (
-        spamAssessment(e, {
-          trusted: e.pubkey === identity || follows.has(e.pubkey),
-          minimumPow,
-        }).hidden
-      )
-        return false;
-      if (mode === "trending" && now - e.created_at > 48 * 3600) return false;
-      return true;
-    })
+  const eligible = notes.filter((e) => {
+    if (e.created_at > now + 300 || seen.has(e.id)) return false;
+    seen.add(e.id);
+    if (mode === "following" && !follows.has(e.pubkey) && !includeIds?.has(e.id)) return false;
+    if (mode === "wot" && !graph.second.has(e.pubkey)) return false;
+    if (identity && wot && !graph.trusted.has(e.pubkey)) return false;
+    if (
+      spamAssessment(e, {
+        trusted: e.pubkey === identity || follows.has(e.pubkey),
+        minimumPow,
+      }).hidden
+    )
+      return false;
+    if (mode === "trending" && now - e.created_at > 48 * 3600) return false;
+    return true;
+  });
+  if (chronological)
+    return eligible.sort((a, b) => b.created_at - a.created_at);
+  const trustedSet = identity && wot ? graph.trusted : null;
+  const scored = eligible
     .map((e) => {
       const activity = engagement(
         byTarget.get(e.id) || [],
         e.id,
-        identity && wot ? graph.trusted : null,
+        trustedSet,
         e.pubkey,
       );
       const age = Math.max(0, (now - e.created_at) / 3600);
@@ -132,11 +168,7 @@ export function rankFeed(
       return { e, score, activity };
     })
     .filter((x) => mode !== "trending" || x.activity > 0)
-    .sort((a, b) =>
-      mode === "following" || mode === "wot"
-        ? b.e.created_at - a.e.created_at
-        : b.score - a.score || b.e.created_at - a.e.created_at,
-    );
+    .sort((a, b) => b.score - a.score || b.e.created_at - a.e.created_at);
   return scored
     .filter(({ e }) => {
       if (mode !== "trending") return true;

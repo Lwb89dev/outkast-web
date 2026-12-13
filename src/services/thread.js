@@ -22,14 +22,27 @@ export function threadLayout(events, focusId) {
   const map = new Map(events.map((e) => [e.id, e])),
     children = new Map();
   for (const e of map.values()) {
-    const parent = parentId(e);
-    if (!parent || parent === e.id) continue;
+    const direct = parentId(e);
+    if (!direct || direct === e.id) continue;
+    let parent = direct,
+      missingParent = null;
+    // If an intermediate parent wasn't returned by relays, keep the reply attached to its known root
+    // instead of dropping the whole sub-branch silently.
+    if (!map.has(direct)) {
+      const root = rootId(e);
+      if (root && root !== e.id && map.has(root)) {
+        parent = root;
+        missingParent = direct;
+      }
+    }
     if (!children.has(parent)) children.set(parent, []);
-    children.get(parent).push(e);
+    children.get(parent).push({ event: e, missingParent });
   }
   for (const list of children.values())
     list.sort(
-      (a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id),
+      (a, b) =>
+        a.event.created_at - b.event.created_at ||
+        a.event.id.localeCompare(b.event.id),
     );
   const ancestors = [],
     seen = new Set();
@@ -46,13 +59,14 @@ export function threadLayout(events, focusId) {
     parent: parentId(event),
     depth: 0,
     relation: event.id === focusId ? "selected" : "ancestor",
+    missingParent: null,
   }));
   const visit = (parent, depth) => {
     if (depth > 32 || rows.length >= 1000) return;
-    for (const event of children.get(parent) || []) {
+    for (const { event, missingParent } of children.get(parent) || []) {
       if (seen.has(event.id)) continue;
       seen.add(event.id);
-      rows.push({ event, parent, depth, relation: "reply" });
+      rows.push({ event, parent, depth, relation: "reply", missingParent });
       visit(event.id, depth + 1);
     }
   };
@@ -205,17 +219,26 @@ export function createThreadLoader({
         ),
       );
       const events = pages.flat();
-      if (token !== generation) return;
+      if (token !== generation) return { fetched: 0, added: 0, oldest: null };
+      let added = 0,
+        oldest = Infinity;
       for (const e of events) {
+        if (e.created_at < oldest) oldest = e.created_at;
         if (ids.size >= 1000 && !ids.has(e.id)) {
           limited = true;
           break;
         }
+        if (!ids.has(e.id)) added++;
         ids.add(e.id);
         receive(e);
       }
       schedule(token);
       onChange();
+      return {
+        fetched: events.length,
+        added,
+        oldest: Number.isFinite(oldest) ? oldest : null,
+      };
     },
   };
 }

@@ -160,3 +160,32 @@ test("without keepOrder a refresh still re-ranks everything (Trending)", () => {
   gate.refresh("t");
   assert.deepEqual(ids(gate.update("t", [note("c", 50), note("a", 100), note("b", 200)])), ["c", "a", "b"]);
 });
+
+test("infinite scroll pulls buffered older notes without swallowing live arrivals or inflating pending", () => {
+  const c = clock();
+  const nowSec = Math.floor(c.t / 1000);
+  const gate = createFeedGate({ now: c.now });
+  gate.refresh("home");
+  const initial = [
+    note("n5", nowSec - 10),
+    note("n4", nowSec - 20),
+    note("n3", nowSec - 30),
+    note("n2", nowSec - 40),
+    note("n1", nowSec - 50),
+  ];
+  // Freeze the first 2 notes; n3..n1 remain buffered below the fold.
+  assert.deepEqual(ids(gate.update("home", initial, { limit: 2 })), ["n5", "n4"]);
+  // A fresh arrival comes in after freezing; another older note also arrives.
+  const withArrival = [note("live", nowSec + 5), ...initial, note("n0", nowSec - 60)];
+  assert.equal(gate.update("home", withArrival, { limit: 2 }).pending, 1);
+  // Scrolling down pulls buffered older notes (n3, n2), never the live arrival.
+  const pulled = gate.more("home", withArrival, 2);
+  assert.deepEqual(pulled.map((n) => n.id), ["n3", "n2"]);
+  const after = gate.update("home", withArrival, { limit: 4 });
+  assert.deepEqual(ids(after), ["n5", "n4", "n3", "n2"]);
+  // Floor stayed at the initial screenful so n1/n0 do not count as "new"; only `live` is pending.
+  assert.equal(after.pending, 1);
+  // Even if `live` drifts below topLimit on a later re-rank, it stays pending (never flickers 1 -> 0 -> 1).
+  const drifted = [...initial, note("n0", nowSec - 60), note("live", nowSec + 5)];
+  assert.equal(gate.update("home", drifted, { limit: 2 }).pending, 1);
+});

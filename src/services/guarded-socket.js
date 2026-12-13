@@ -76,14 +76,19 @@ export function guardedWebSocket(
     drain() {
       this.timer = null;
       const start = performance.now();
-      while (this.queue.length && this.readyState === 1) {
-        const data = this.queue.shift();
-        this.bytes -= data.length * 2;
-        this.onmessage?.({ data });
-        if (performance.now() - start >= sliceMs) break;
+      try {
+        while (this.queue.length && this.readyState === 1) {
+          const data = this.queue.shift();
+          this.bytes -= data.length * 2;
+          try {
+            this.onmessage?.({ data });
+          } catch {}
+          if (performance.now() - start >= sliceMs) break;
+        }
+      } finally {
+        if (this.queue.length && this.readyState === 1)
+          this.timer = setTimeout(() => this.drain(), 0);
       }
-      if (this.queue.length && this.readyState === 1)
-        this.timer = setTimeout(() => this.drain(), 0);
     }
     clear() {
       clearTimeout(this.timer);

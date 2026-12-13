@@ -35,8 +35,11 @@ export function createEventStore({
     listeners = new Set();
   let pending = false,
     revision = 0,
+    deletionRevision = 0,
     chars = 0,
-    changed = [];
+    changed = [],
+    cachedValuesRevision = -1,
+    cachedValues = [];
   const sizes = new Map(),
     deletedIds = new Set(),
     deletedAddresses = new Map();
@@ -77,6 +80,9 @@ export function createEventStore({
     get revision() {
       return revision;
     },
+    get deletionRevision() {
+      return deletionRevision;
+    },
     get sizeChars() {
       return chars;
     },
@@ -92,6 +98,7 @@ export function createEventStore({
       revision++;
       changed.push(event);
       if (event.kind === 5) {
+        deletionRevision++;
         deletions.set(event.id, event);
         indexDeletion(event);
         if (deletions.size > maxDeletions) {
@@ -130,9 +137,14 @@ export function createEventStore({
       return !isDeleted(e) && (!a || latest.get(a)?.id === e.id);
     },
     values() {
-      return [...events.values()].filter(
-        (e) => e.kind !== 5 && this.visible(e),
-      );
+      if (cachedValuesRevision !== revision) {
+        const out = [];
+        for (const e of events.values())
+          if (e.kind !== 5 && this.visible(e)) out.push(e);
+        cachedValues = out;
+        cachedValuesRevision = revision;
+      }
+      return cachedValues;
     },
     subscribe(fn) {
       listeners.add(fn);

@@ -47,7 +47,7 @@ function assembleTrust(owner, follows, latest, minimum) {
   const second = new Set(
     [...endorsements]
       .filter(([, by]) => by.size >= minimum)
-      .sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0]))
+      .sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
       .slice(0, 5000)
       .map(([key]) => key),
   );
@@ -88,19 +88,25 @@ export function createWideCounter() {
       return true;
     },
     members(graph, owner, minimum = 1) {
-      return new Set(
-        [...counts]
-          .filter(
-            ([key, n]) =>
-              n >= minimum &&
-              key !== owner &&
-              !graph.direct.has(key) &&
-              !graph.second.has(key),
-          )
-          .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-          .slice(0, WIDE_MEMBERS)
-          .map(([key]) => key),
-      );
+      const eligible = [];
+      for (const [key, n] of counts) {
+        if (
+          n >= minimum &&
+          key !== owner &&
+          !graph.direct.has(key) &&
+          !graph.second.has(key)
+        )
+          eligible.push([key, n]);
+      }
+      if (eligible.length > WIDE_MEMBERS) {
+        eligible.sort(
+          (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+        );
+        eligible.length = WIDE_MEMBERS;
+      }
+      const out = new Set();
+      for (const [key] of eligible) out.add(key);
+      return out;
     },
   };
 }
@@ -150,7 +156,7 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
       third = wide.members(graph, owner, minimum);
       graph.third = third;
       onWide();
-    }, 1200);
+    }, 4000);
     wideTimer.unref?.();
   };
   const loadWide = (token) => {
@@ -218,7 +224,7 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
     refreshTimer = setTimeout(() => {
       refreshTimer = null;
       refresh();
-    }, 40);
+    }, 200);
     refreshTimer.unref?.();
   };
   return {
@@ -255,8 +261,14 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
         if (token !== epoch) return;
         loading = false;
         clearTimeout(timeout);
-        onChange();
-        // The first ring settles a moment after its last list (refresh is debounced): widen from the final graph.
+        if (refreshTimer) {
+          clearTimeout(refreshTimer);
+          refreshTimer = null;
+          refresh();
+        } else {
+          onChange();
+        }
+        // The first ring is settled: widen from the final graph.
         const later = setTimeout(() => loadWide(token), 120);
         later.unref?.();
       };

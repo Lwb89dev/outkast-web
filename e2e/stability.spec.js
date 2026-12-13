@@ -135,3 +135,52 @@ test("a different extension account is not silently taken over", async ({ page }
   await expect(page.locator("#account-status")).toHaveText("Non connesso");
   expect(await page.evaluate(() => localStorage.getItem("outkast-session-v1"))).toBeNull();
 });
+
+test("scrolling down loads older notes automatically with no load-more button", async ({ page }) => {
+  const fixture = await richClient(page, { port: "", clock: false });
+  await expect(page.locator("#feed .note[data-note-id]").first()).toBeVisible();
+  await expect(page.locator(".load-more")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /carica altre note/i })).toHaveCount(0);
+  // Seed 60 older notes on the mock relay (strictly older than the initial screenful).
+  const base = Math.floor(Date.now() / 1000) - 86400 * 30;
+  const history = Array.from({ length: 60 }, (_, i) =>
+    finalizeEvent(
+      { kind: 1, created_at: base - i * 60, tags: [], content: `STORICO-SCROLL-${i}` },
+      fixture.keys.sofia,
+    ),
+  );
+  await deliver(page, history);
+  await page.waitForTimeout(3200);
+  const initialCount = await page.locator("#feed .note[data-note-id]").count();
+  expect(initialCount).toBe(40);
+  await expect(page.locator(".load-more")).toHaveCount(0);
+  // Scroll to the bottom: older notes load automatically without clicking any button.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(() => page.locator("#feed .note[data-note-id]").count(), { timeout: 8000 }).toBeGreaterThan(40);
+  await expect(page.locator("#feed")).toContainText("STORICO-SCROLL-");
+  await expect(page.locator(".load-more")).toHaveCount(0);
+});
+
+test("signed-in Home opens on Seguiti in the expected tab order with a notes/replies toggle", async ({ page }) => {
+  const fixture = await richClient(page, { port: "", clock: false, authorReplies: true });
+  await expect(page.locator("#feed .note[data-note-id]").first()).toBeVisible();
+  const labels = await page.locator(".feed-tabs [data-feed-mode]").allInnerTexts();
+  expect(labels).toEqual(["Seguiti", "Per te", "Web of Trust", "Tendenze"]);
+  await expect(page.locator('[data-feed-mode="following"]')).toHaveAttribute("aria-pressed", "true");
+  // Deliver a reply from someone Nadia follows: hidden in "Solo note", shown in "Note e risposte".
+  const replyEvent = finalizeEvent(
+    {
+      kind: 1,
+      created_at: Math.floor(Date.now() / 1000) - 5,
+      tags: [["e", fixture.notes.long.id, "", "root"], ["p", fixture.pub.sofia]],
+      content: "RISPOSTA-SEGUITI-TOGGLE",
+    },
+    fixture.keys.marco,
+  );
+  await deliver(page, [replyEvent]);
+  await expect(page.locator('[data-following-replies="false"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#feed")).not.toContainText("RISPOSTA-SEGUITI-TOGGLE");
+  await page.locator('[data-following-replies="true"]').click();
+  await expect(page.locator('[data-following-replies="true"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#feed")).toContainText("RISPOSTA-SEGUITI-TOGGLE");
+});

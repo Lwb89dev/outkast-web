@@ -163,17 +163,24 @@ export function buildFixture({ stress = false } = {}) {
 
   add("nadia", 10050, NOW - 4000, "", [["relay", "wss://relay.damus.io"]]);
   // Private conversations (NIP-17 gift wraps) addressed to / copied for the signed-in persona.
-  const dm = (from, to, text, at) => {
-    // One rumor (p = the real recipient), wrapped for the recipient and, when we sent it, a copy for us.
-    const rumor = nip59.createRumor({ kind: 14, created_at: at, tags: [["p", pub[to]]], content: text }, keys[from]);
-    for (const target of new Set([pub[to], pub[from]]))
-      if (target === pub.nadia) events.push(nip59.createWrap(nip59.createSeal(rumor, keys[from], target), target));
-  };
-  dm("marco", "nadia", "Ciao Nadia! Hai letto il pezzo di Sofia sulle chiavi?", NOW - 190 * min);
-  dm("nadia", "marco", "Sì, bellissimo. La parte sui relay come postini è perfetta.", NOW - 186 * min);
-  dm("marco", "nadia", "Domani ti passo la bozza della newsletter, mi dai un parere?", NOW - 22 * min);
-  dm("giulia", "nadia", "Ti ho mandato le note della riunione. Dimmi se manca qualcosa 🙏", NOW - 9 * min);
-  dm("ottavia", "nadia", "Ospite per la puntata di giovedì? Ti scrivo i dettagli appena li ho.", NOW - 4 * 3600);
+  // Anchor nip59's randomized wrap timestamps to FIXED_NOW so the fixture stays valid on any calendar date.
+  const realNow = Date.now;
+  Date.now = () => FIXED_NOW;
+  try {
+    const dm = (from, to, text, at) => {
+      // One rumor (p = the real recipient), wrapped for the recipient and, when we sent it, a copy for us.
+      const rumor = nip59.createRumor({ kind: 14, created_at: at, tags: [["p", pub[to]]], content: text }, keys[from]);
+      for (const target of new Set([pub[to], pub[from]]))
+        if (target === pub.nadia) events.push(nip59.createWrap(nip59.createSeal(rumor, keys[from], target), target));
+    };
+    dm("marco", "nadia", "Ciao Nadia! Hai letto il pezzo di Sofia sulle chiavi?", NOW - 190 * min);
+    dm("nadia", "marco", "Sì, bellissimo. La parte sui relay come postini è perfetta.", NOW - 186 * min);
+    dm("marco", "nadia", "Domani ti passo la bozza della newsletter, mi dai un parere?", NOW - 22 * min);
+    dm("giulia", "nadia", "Ti ho mandato le note della riunione. Dimmi se manca qualcosa 🙏", NOW - 9 * min);
+    dm("ottavia", "nadia", "Ospite per la puntata di giovedì? Ti scrivo i dettagli appena li ho.", NOW - 4 * 3600);
+  } finally {
+    Date.now = realNow;
+  }
 
   // Articles
   add("sofia", 30023, NOW - 5 * 3600, "# Un altro modo di stare in rete\n\nUna conversazione alla volta. Questo è il primo capitolo di un lungo ragionamento sulla qualità dell'attenzione.\n\n## Perché i client contano\n\nLa differenza tra un protocollo e un luogo la fa l'interfaccia.", [["d", "stare-in-rete"], ["title", "Un altro modo di stare in rete"], ["image", m("cover-a.png")], ["summary", "Perché i client contano quanto il protocollo, e come si progetta un luogo e non un pannello."], ["published_at", String(NOW - 5 * 3600)]]);

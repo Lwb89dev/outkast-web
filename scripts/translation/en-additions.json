@@ -1,6 +1,11 @@
 {
   "\"frase esatta\" parola -esclusa (bitcoin OR nostr) from:nome to:nome @nome #hashtag since:2026-01-01 until:2026-12-31 filter:images -filter:replies filter:links filter:verified lang:it min_faves:5 min_retweets:2 min_replies:3 url:dominio source:client near:Roma geocode:41.90,12.49,10km": "\"exact phrase\" word -excluded (bitcoin OR nostr) from:name to:name @name #hashtag since:2026-01-01 until:2026-12-31 filter:images -filter:replies filter:links filter:verified lang:en min_faves:5 min_retweets:2 min_replies:3 url:domain source:client near:Rome geocode:41.90,12.49,10km",
   "AND, OR, NOT, parentesi e il prefisso meno combinano o escludono risultati. I conteggi usano le interazioni ricevute. Lingua, posizione e client richiedono metadati disponibili: nessuna posizione viene dedotta o inviata a un geocoder.": "AND, OR, NOT, parentheses and the minus prefix combine or exclude results. Counts use the interactions received. Language, location and client need available metadata: no location is inferred or sent to a geocoder.",
+  "Web of Trust": "Web of Trust",
+  "Solo note": "Notes only",
+  "Note e risposte": "Notes & replies",
+  "Tipo di note": "Note type",
+  "Per te combina freschezza, relazioni e interazioni da persone distinte. Seguiti e Web of Trust sono cronologici. Tendenze considera le ultime 48 ore, esclude duplicati e limita ogni autore a due note. I risultati riguardano solo gli eventi ricevuti dai relay selezionati.": "For you combines recency, relationships and interactions from distinct people. Following and Web of Trust are chronological. Trending looks at the last 48 hours, excludes duplicates and limits each author to two notes. Results reflect only the events received from the selected relays.",
   "Accetta": "Accept",
   "Account": "Account",
   "Aggiorna": "Refresh",

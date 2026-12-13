@@ -19,15 +19,28 @@ export function hashtagsOf(event) {
   return [...found];
 }
 
+function lastEventRef(tags) {
+  if (!Array.isArray(tags)) return null;
+  for (let i = tags.length - 1; i >= 0; i--) {
+    const t = tags[i];
+    if (t[0] === "e") return t[1] || null;
+  }
+  return null;
+}
+
 // note id -> people inside the web who reacted, replied or reposted (the author themself never counts)
 export function tractionIndex(events, isInWeb) {
   const index = new Map();
   for (const e of events) {
-    if (![1, 6, 7].includes(e.kind) || (e.kind === 7 && e.content === "-") || !isInWeb(e.pubkey)) continue;
-    const id = e.tags.filter((t) => t[0] === "e").at(-1)?.[1];
+    if ((e.kind !== 1 && e.kind !== 6 && e.kind !== 7) || (e.kind === 7 && e.content === "-") || !isInWeb(e.pubkey)) continue;
+    const id = lastEventRef(e.tags);
     if (!id) continue;
-    if (!index.has(id)) index.set(id, new Set());
-    index.get(id).add(e.pubkey);
+    let set = index.get(id);
+    if (!set) {
+      set = new Set();
+      index.set(id, set);
+    }
+    set.add(e.pubkey);
   }
   return index;
 }
@@ -72,8 +85,8 @@ export function trendingNotes({ entries, events, isInWeb, limit = 5 }) {
   const wanted = new Set(entries.map((e) => e.note.id));
   const parts = new Map();
   for (const e of events) {
-    if (![1, 6, 7].includes(e.kind) || (e.kind === 7 && e.content === "-") || !isInWeb(e.pubkey)) continue;
-    const id = e.tags.filter((t) => t[0] === "e").at(-1)?.[1];
+    if ((e.kind !== 1 && e.kind !== 6 && e.kind !== 7) || (e.kind === 7 && e.content === "-") || !isInWeb(e.pubkey)) continue;
+    const id = lastEventRef(e.tags);
     if (!id || !wanted.has(id)) continue;
     const row = parts.get(id) || { likes: new Set(), replies: new Set(), reposts: new Set() };
     row[e.kind === 7 ? "likes" : e.kind === 6 ? "reposts" : "replies"].add(e.pubkey);
@@ -105,6 +118,6 @@ export function recommendedPeople({ entries, follows, identity, endorsements = n
   }
   return [...rows]
     .map(([key, row]) => ({ key, posts: row.posts, heat: row.heat, friends: endorsements.get(key)?.size || 0 }))
-    .sort((a, b) => b.posts - a.posts || b.friends - a.friends || b.heat - a.heat || a.key.localeCompare(b.key))
+    .sort((a, b) => b.posts - a.posts || b.friends - a.friends || b.heat - a.heat || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
     .slice(0, limit);
 }

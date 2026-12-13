@@ -106,13 +106,21 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
       window.dispatchEvent(new CustomEvent("outkast-palette"));
     if (event.target.closest("[data-compose]")) openComposer();
     if (event.target.closest(".composer-close")) closeComposing();
-    // Native details keeps keyboard semantics; close menus after a choice/outside click.
+    // Native details keeps keyboard semantics; close menus after a choice, backdrop click or outside click.
     document.querySelectorAll(".note-more[open], .feed-config[open]").forEach((menu) => {
-      if (!menu.contains(event.target) || event.target.closest(".note-menu button"))
+      if (
+        !menu.contains(event.target) ||
+        event.target === menu ||
+        event.target.closest(".note-menu button")
+      )
         menu.open = false;
     });
     const button = event.target.closest("button");
-    if (button && !button.disabled && !button.closest(".sensitive-media"))
+    if (
+      button &&
+      !button.disabled &&
+      !button.closest(".sensitive-media, .new-notes")
+    )
       animate(button, [{ transform: "scale(.96)" }, { transform: "scale(1)" }], { duration: 140 });
   });
 
@@ -387,7 +395,13 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
       frame.style.setProperty("--ar", frame.dataset.ar);
     });
     syncAccount();
-    placeIndicator();
+    if (
+      root === document ||
+      root.matches?.(".feed-tabs, #header-tabs") ||
+      root.closest?.(".feed-tabs") ||
+      root.querySelector?.(".feed-tabs")
+    )
+      placeIndicator();
     document.querySelectorAll("dialog[open]").forEach((dialog) => {
       if (dialog.dataset.uiOpen) return;
       dialog.dataset.uiOpen = "true";
@@ -419,6 +433,13 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
     }, 60);
   });
 
+  const observe = () =>
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["open", "aria-pressed"],
+    });
   let queued = false;
   const roots = new Set();
   const observer = new MutationObserver((records) => {
@@ -434,22 +455,24 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
       queued = false;
       const batch = [...roots].filter((n) => n.isConnected);
       roots.clear();
-      for (const node of batch)
-        if (!batch.some((parent) => parent !== node && parent.contains(node)))
-          enhance(node);
+      observer.disconnect();
+      try {
+        for (const node of batch)
+          if (!batch.some((parent) => parent !== node && parent.contains(node)))
+            enhance(node);
+      } finally {
+        observe();
+      }
     });
   });
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["open", "aria-pressed"],
-  });
+  observe();
   syncLayout();
   return {
     page(view) {
+      delete document.body.dataset.composing;
       const parent =
         {
+          following: "global",
           wot: "global",
           trending: "global",
           article: "articles",
@@ -462,7 +485,7 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
         destinations.find((d) => d[0] === parent) || destinations[0];
       const title =
         {
-          wot: "Amici di amici",
+          wot: "Web of Trust",
           trending: "Tendenze",
           profile: "Profilo",
           thread: "Conversazione",

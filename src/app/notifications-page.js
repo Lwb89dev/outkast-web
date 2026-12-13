@@ -42,9 +42,12 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     const allowed = new Set(snapshot), pending = all.filter((e) => !allowed.has(e.id));
     // Arrivals wait behind a button: the list under the reader's eyes never reorders.
     const fresh = root.querySelector("#notification-new");
-    fresh.hidden = !pending.length;
-    const pendingLabel = `Mostra ${pending.length} nuove notifiche`;
-    if (fresh.textContent !== pendingLabel) fresh.textContent = pendingLabel;
+    const hide = !pending.length;
+    if (fresh.hidden !== hide) fresh.hidden = hide;
+    if (!hide) {
+      const pendingLabel = `Mostra ${pending.length} nuove notifiche`;
+      if (fresh.textContent !== pendingLabel) fresh.textContent = pendingLabel;
+    }
     const groups = new Map();
     for (const e of all.filter((e) => allowed.has(e.id))) {
       const target = getTarget(e);

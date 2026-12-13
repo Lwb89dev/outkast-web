@@ -6,6 +6,38 @@
 #feed {
   display: block;
 }
+.feed-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 6px 0 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--hover);
+}
+.feed-scope button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 550;
+}
+.feed-scope button:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.feed-scope button[aria-pressed="true"] {
+  background: var(--ember-wash-strong);
+  color: var(--ember-hi);
+  font-weight: 600;
+}
+:root[data-theme="light"] .feed-scope button[aria-pressed="true"] {
+  color: var(--ember-text);
+}
 .feed-label {
   display: none; /* the sticky header already says where you are */
 }
@@ -17,8 +49,8 @@
   display: flex;
 }
 .note {
-  --avatar: 44px;
-  --guide: 30px;
+  --avatar: 40px;
+  --guide: 27px;
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -98,8 +130,8 @@
   background: var(--ember-wash);
 }
 .avatar-large {
-  --avatar: 84px;
-  font-size: 1.6rem;
+  --avatar: 76px;
+  font-size: 1.5rem;
 }
 
 /* Note header */
@@ -326,7 +358,7 @@
 }
 .quote-thumb {
   display: block;
-  max-height: 220px;
+  max-height: 198px;
   overflow: hidden;
   border-radius: var(--r-sm);
   background: var(--hover);
@@ -334,7 +366,7 @@
 .quote-thumb img {
   display: block;
   width: 100%;
-  max-height: 220px;
+  max-height: 198px;
   object-fit: cover;
 }
 
@@ -342,13 +374,13 @@
 .media-frame {
   position: relative;
   display: block;
-  margin-top: 10px;
+  margin-top: 9px;
   overflow: hidden;
   border-radius: var(--r-lg);
   background: var(--hover);
   box-shadow: 0 0 0 1px var(--line);
   aspect-ratio: var(--ar, 4 / 3);
-  max-height: 540px;
+  max-height: 486px;
 }
 .media-frame:has(img[data-loaded]) {
   aspect-ratio: auto;
@@ -357,7 +389,7 @@
   display: block;
   width: 100%;
   height: 100%;
-  max-height: 540px;
+  max-height: 486px;
   margin: 0;
   object-fit: cover;
   cursor: zoom-in;
@@ -437,7 +469,7 @@
 video.note-media {
   display: block;
   width: 100%;
-  max-height: 540px;
+  max-height: 486px;
   margin-top: 10px;
   aspect-ratio: 16 / 9;
   border-radius: var(--r-lg);
@@ -523,18 +555,18 @@ audio.note-media {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 440px;
-  margin: 6px 0 -6px -9px;
+  max-width: 396px;
+  margin: 5px 0 -5px -8px;
 }
 .note-actions > button,
 .note-more > summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0 9px;
+  gap: 6px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--r-pill);
   background: transparent;
@@ -678,57 +710,61 @@ details[open] > .note-menu {
 
 /* --- Threads --------------------------------------------------------------------------------- */
 .thread-note {
-  padding-left: calc(4px + var(--d, 0) * var(--guide));
+  padding-left: 4px;
 }
-.thread-level-1 {
-  --d: 1;
-}
-.thread-level-2 {
-  --d: 2;
-}
-.thread-level-3,
-.thread-level-4 {
-  --d: 3;
-}
-.thread-note[data-thread-depth]:not([data-thread-depth="0"])::before {
-  /* tree guides: one faint spine per ancestor level + an elbow into this avatar */
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 4px;
-  width: calc(var(--d) * var(--guide));
+.thread-guides {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  margin-block: calc(-1 * var(--note-pad-y));
+  margin-right: calc(-1 * var(--note-gap) + 6px);
   pointer-events: none;
-  background:
-    linear-gradient(var(--line-strong), var(--line-strong)) calc(22px + 0 * var(--guide)) 0 / 2px 100% no-repeat,
-    linear-gradient(var(--line-strong), var(--line-strong)) calc(22px + 1 * var(--guide)) 0 / 2px 100% no-repeat,
-    linear-gradient(var(--line-strong), var(--line-strong)) calc(22px + 2 * var(--guide)) 0 / 2px 100% no-repeat;
-  -webkit-mask: linear-gradient(#000, #000);
-  mask: linear-gradient(#000, #000);
-  clip-path: inset(0 calc(var(--guide) - 2px) 0 0);
 }
-.thread-level-1::before {
-  background: linear-gradient(var(--line-strong), var(--line-strong)) 22px 0 / 2px 100% no-repeat !important;
+.thread-guide {
+  position: relative;
+  flex: none;
+  width: var(--guide);
 }
-.thread-level-2::before {
-  background:
-    linear-gradient(var(--line-strong), var(--line-strong)) 22px 0 / 2px 100% no-repeat,
-    linear-gradient(var(--line-strong), var(--line-strong)) calc(22px + var(--guide)) 0 / 2px 100% no-repeat !important;
-}
-.thread-note[data-thread-depth]:not([data-thread-depth="0"]) .note-rail::before {
-  /* elbow into the avatar */
+.thread-guide.is-line::before {
   content: "";
   position: absolute;
-  left: calc(-1 * var(--guide) + 22px);
-  top: -2px;
-  width: calc(var(--guide) - 22px + 2px);
-  height: calc(var(--note-pad-y) + 22px);
-  border-bottom: 2px solid var(--line-strong);
+  left: calc(50% - 1px);
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--line-strong);
+}
+.thread-guide.is-branch::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 1px);
+  top: 0;
+  height: calc(var(--note-pad-y) + var(--avatar) / 2 - 8px);
+  width: 2px;
+  background: var(--line-strong);
+}
+.thread-guide.is-branch.is-cont::before {
+  height: auto;
+  bottom: 0;
+}
+.thread-guide.is-branch::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 1px);
+  top: calc(var(--note-pad-y) + var(--avatar) / 2 - 10px);
+  width: calc(50% + 1px);
+  height: 11px;
   border-left: 2px solid var(--line-strong);
-  border-bottom-left-radius: 14px;
-  pointer-events: none;
+  border-bottom: 2px solid var(--line-strong);
+  border-bottom-left-radius: 10px;
+}
+.thread-note[data-thread-depth]:not([data-thread-depth="0"]) {
+  --avatar: 32px;
 }
 .thread-note[data-thread-depth]:not([data-thread-depth="0"]) .avatar {
-  --avatar: 36px;
+  --avatar: 32px;
 }
+.thread-note.has-visible-children > .note-rail::after,
 .thread-ancestor .note-rail::after,
 .thread-selected.has-replies .note-rail::after {
   content: "";
@@ -769,7 +805,7 @@ details[open] > .note-menu {
   line-height: 1.55;
 }
 .thread-selected {
-  --avatar: 52px;
+  --avatar: 46px;
 }
 .note-collapse {
   min-height: 28px;
@@ -832,11 +868,16 @@ details[open] > .note-menu {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
-.load-more {
+.feed-sentinel {
   display: flex;
-  margin: 18px auto 28px;
-  padding-inline: 22px;
-  border-radius: var(--r-pill);
+  align-items: center;
+  justify-content: center;
+  min-height: 1px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.feed-sentinel[data-state="loading"] {
+  padding: 18px 0 26px;
 }
 .empty {
   margin-block: 18px;
@@ -873,9 +914,9 @@ details[open] > .note-menu {
 .composer {
   position: relative;
   display: flex;
-  gap: 12px;
-  margin: 14px 0 6px;
-  padding: 14px 16px;
+  gap: 10px;
+  margin: 12px 0 4px;
+  padding: 12px 14px;
   border-radius: var(--r-lg);
   background: var(--glass-sheen), var(--e2);
   -webkit-backdrop-filter: blur(var(--glass-blur));
@@ -898,7 +939,7 @@ details[open] > .note-menu {
     0 0 60px -20px rgba(255, 99, 56, 0.4);
 }
 .composer .avatar {
-  --avatar: 40px;
+  --avatar: 36px;
   margin-top: 2px;
 }
 .compose-body {
@@ -941,16 +982,16 @@ details[open] > .note-menu {
   font-size: var(--fs-xs);
 }
 .compose-actions button {
-  min-height: 40px;
-  padding-inline: 20px;
+  min-height: 36px;
+  padding-inline: 18px;
   border-radius: var(--r-pill);
 }
 .composer-plus {
   display: none;
   place-self: center;
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1390,8 +1431,16 @@ details[open] > .note-menu {
 }
 @media (max-width: 899px) {
   .note {
-    --guide: 18px;
+    --guide: 16px;
     padding-inline: 0;
+  }
+  .thread-guides {
+    margin-right: calc(-1 * var(--note-gap) + 3px);
+  }
+  .thread-note .note-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 2px;
   }
   .thread-selected {
     margin-inline: -8px;
@@ -1611,6 +1660,14 @@ details[open] > .note-menu {
   color: var(--muted);
 }
 /* Phones: the picker is a sheet from the bottom edge. */
+@media (max-width: 520px) {
+  .note {
+    --guide: 12px;
+  }
+  .thread-guides {
+    margin-right: calc(-1 * var(--note-gap) + 2px);
+  }
+}
 @media (max-width: 899px) {
   .reaction-picker {
     inset: auto 0 0 0;
