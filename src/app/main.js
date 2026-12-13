@@ -681,6 +681,21 @@ async function openShareMenu(button, note) {
     if (anchor) shareMenu.open(anchor, note);
   } catch { message("Caricamento non riuscito."); }
 }
+let repostMenu = null;
+async function openRepostMenu(button, note) {
+  try {
+    if (!repostMenu) {
+      const { createRepostMenu } = await import("../ui/repost-menu.js");
+      repostMenu ||= createRepostMenu({
+        isReposted: (target) => !!stats.own(target.id, pubkey, 6).length,
+        onRepost: (target) => interact(6, target, JSON.stringify(target)),
+        onQuote: (target) => composer.quote(target),
+      });
+    }
+    const anchor = button.isConnected ? button : document.querySelector(`[data-repost="${note.id}"]`);
+    if (anchor) repostMenu.open(anchor, note);
+  } catch { message("Caricamento non riuscito."); }
+}
 const palette = createPalette({
   getProfiles: () => profiles,
   getNotes: () => notes,
@@ -1145,7 +1160,7 @@ function bindFeedActions(feed) {
       if (note) openShareMenu(button, note);
     } else if (button.dataset.repost) {
       const note = notes.get(button.dataset.repost);
-      if (note) interact(6, note, JSON.stringify(note));
+      if (note) openRepostMenu(button, note);
     } else if (button.dataset.follow) {
       toggleFollow(button.dataset.follow);
     } else if (button.dataset.mute) {
@@ -1554,8 +1569,8 @@ function updateStatsNow() {
       if (button.getAttribute("aria-pressed") === String(active)) continue;
       button.setAttribute("aria-pressed", String(active));
       button.title = active
-        ? kind === 7 ? "Cambia o annulla reazione" : "Annulla repost"
-        : kind === 7 ? "Scegli una reazione" : "Ripubblica";
+        ? kind === 7 ? "Cambia o annulla reazione" : "Annulla repost o cita"
+        : kind === 7 ? "Scegli una reazione" : "Ripubblica o cita";
       const label = button.querySelector(".button-label");
       if (label) label.textContent = button.title;
       if (active) interfaceUI.animate(button.querySelector("svg"), [{ transform: "scale(.7)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 260 });

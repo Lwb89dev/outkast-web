@@ -59,8 +59,8 @@ export function renderShell() {
 // callers once an action is confirmed (see updateStatsNow).
 export function noteActions(note, { saved }) {
   const button = (key, name, label, { active, count = true } = {}) =>
-    `<button type="button" class="act act-${key}" data-${key}="${note.id}" title="${label}" ${key === "bookmark" ? `aria-pressed="${!!active}"` : key === "like" ? `data-react="${note.id}" aria-haspopup="dialog" aria-expanded="false"` : key === "share" ? `aria-haspopup="menu" aria-expanded="false"` : ""}>${icon(name, 18)}${count ? `<span class="count" data-count-for="${key}"></span>` : ""}<span class="button-label sr-only">${label}</span></button>`;
-  return `<div class="note-actions" aria-label="Azioni della nota">${button("reply", "messages", "Rispondi")}${button("like", "like", "Scegli una reazione")}${button("zap", "zap", "Zap")}${button("repost", "repost", "Repost")}${button("bookmark", "bookmarks", saved ? "Salvata" : "Salva", { active: saved, count: false })}${button("share", "share", "Condividi", { count: false })}</div>`;
+    `<button type="button" class="act act-${key}" data-${key}="${note.id}" title="${label}" ${key === "bookmark" ? `aria-pressed="${!!active}"` : key === "like" ? `data-react="${note.id}" aria-haspopup="dialog" aria-expanded="false"` : key === "repost" || key === "share" ? `aria-haspopup="menu" aria-expanded="false"` : ""}>${icon(name, 18)}${count ? `<span class="count" data-count-for="${key}"></span>` : ""}<span class="button-label sr-only">${label}</span></button>`;
+  return `<div class="note-actions" aria-label="Azioni della nota">${button("reply", "messages", "Rispondi")}${button("like", "like", "Scegli una reazione")}${button("zap", "zap", "Zap")}${button("repost", "repost", "Ripubblica o cita")}${button("bookmark", "bookmarks", saved ? "Salvata" : "Salva", { active: saved, count: false })}${button("share", "share", "Condividi", { count: false })}</div>`;
 }
 
 // The contextual menu sits in the note header. Native <details>: keyboard and

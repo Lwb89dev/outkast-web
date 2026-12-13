@@ -559,7 +559,8 @@ audio.note-media {
   margin: 5px 0 -5px -8px;
   flex-wrap: wrap;
 }
-.share-menu {
+.share-menu,
+.repost-menu {
   position: fixed;
   z-index: 110;
   width: min(260px, calc(100vw - 24px));
@@ -569,7 +570,11 @@ audio.note-media {
   background: var(--e4);
   box-shadow: var(--shadow-3);
 }
-.share-menu button {
+.repost-menu {
+  width: min(220px, calc(100vw - 24px));
+}
+.share-menu button,
+.repost-menu button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -580,7 +585,9 @@ audio.note-media {
   background: transparent;
   text-align: left;
 }
-.share-menu button:hover { background: var(--hover); }
+.share-menu button:hover,
+.repost-menu button:hover { background: var(--hover); }
+.repost-menu button[data-repost-undo] { color: var(--success); }
 .share-dialog { width: min(460px, calc(100vw - 24px)); }
 .share-note {
   margin: 12px 0;
