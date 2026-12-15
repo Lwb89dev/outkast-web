@@ -24,12 +24,13 @@ export function createMessagesPage({ container, chats, getIdentity, getPeer, set
   // The page is built once per account and put back as it was on every later visit, so the conversations, their
   // avatars, the open chat and the scroll positions are not rebuilt (and the pictures not reloaded) each time.
   let shell = null;
+  let connectionError = "";
   const scrolls = { "#messages-conversations": 0, "#messages-list": 0 };
   const drafts = new Map();
   const key = (name) => `outkast-chat-${name}:${getIdentity() || "guest"}`;
   function loadState() {
     if (account === getIdentity()) return;
-    account = getIdentity(); drafts.clear(); renderedPeer = null; shell = null;
+    account = getIdentity(); drafts.clear(); renderedPeer = null; shell = null; connectionError = "";
     for (const [name, assign] of [["accepted", (value) => accepted = value], ["hidden", (value) => hidden = value]]) {
       try { assign(new Set(JSON.parse(localStorage.getItem(key(name)) || "[]").slice(-2000))); } catch { assign(new Set()); }
     }
@@ -44,10 +45,11 @@ export function createMessagesPage({ container, chats, getIdentity, getPeer, set
     chats.markRead(peer); requestProfile(peer); draw();
     container.querySelector("#messages-app").dataset.pane = "conversation";
   }
-  async function start() {
-    if (loading || chats.active || !getIdentity()) return;
+  async function start(retry = false) {
+    if (loading || (!retry && chats.active) || !getIdentity()) return;
     loading = true; status("Caricamento inbox cifrata…");
-    try { await chats.start(); status(""); } catch (error) { status(error.message); }
+    connectionError = "";
+    try { await chats.start(); status(""); } catch (error) { connectionError = error.message; status(connectionError); }
     finally { loading = false; refresh(); }
   }
   function status(text) {
@@ -64,6 +66,7 @@ export function createMessagesPage({ container, chats, getIdentity, getPeer, set
     const app = container.querySelector("#messages-app");
     if (!app) return;
     loadState();
+    if (!loading) status(connectionError || (chats.failed.size ? "Non è stato possibile decifrare alcuni messaggi. Riprova connessione." : ""));
     const peer = getPeer(), current = getIdentity();
     const conversations = chats.conversations().filter((c) => !isBlocked(c.peer) && !hidden.has(c.peer));
     app.querySelector("#inbox-read-all").disabled = !chats.conversations().some((c) => c.unread);
@@ -99,7 +102,7 @@ export function createMessagesPage({ container, chats, getIdentity, getPeer, set
   }
   function refresh() { if (frame === null && container.querySelector("#messages-app")) frame = requestAnimationFrame(draw); }
   return {
-    reset() { drafts.clear(); accepted.clear(); hidden.clear(); account = null; renderedPeer = null; shell = null; },
+    reset() { drafts.clear(); accepted.clear(); hidden.clear(); account = null; renderedPeer = null; shell = null; connectionError = ""; },
     refresh,
     render() {
       loadState();
@@ -140,7 +143,7 @@ export function createMessagesPage({ container, chats, getIdentity, getPeer, set
       const appToList = () => container.querySelector("#messages-app").dataset.pane = "list";
       container.querySelector("#inbox-older").onclick = async () => { try { await chats.more(); } catch(error) { message(error.message); } refresh(); };
       container.querySelector("#inbox-configure").onclick = async () => { try { await chats.configure(); } catch(error) { status(error.message); } refresh(); };
-      container.querySelector("#inbox-retry").onclick = start;
+      container.querySelector("#inbox-retry").onclick = () => start(true);
       draw(); void start();
     },
   };

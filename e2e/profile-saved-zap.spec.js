@@ -218,12 +218,16 @@ test("custom emoji: add one to your list, then react with it", async ({ page }) 
   expect(reaction.content).toBe(":pepe:");
   expect(reaction.tags).toContainEqual(["e", id]);
   expect(reaction.tags).toContainEqual(["emoji", "pepe", "https://media.example/square-a.png"]);
+  await expect(note.locator(".act-like .custom-emoji")).toHaveAttribute("alt", ":pepe:");
+  await expect(note.locator(".act-like .custom-emoji")).toHaveAttribute("src", "https://media.example/square-a.png");
+  await expect(note.locator(".act-like svg")).toHaveCount(0);
 
   // A plain emoji from the quick row is an ordinary NIP-25 reaction.
   await note.locator(".note-actions [data-react]").click();
   await page.locator('.reaction-quick [data-react-unicode="🔥"]').click();
   await expect.poll(async () => (await published(page, 7)).length).toBe(2);
   expect((await published(page, 7)).map((e) => e.content).sort()).toEqual([":pepe:", "🔥"].sort());
+  await expect(note.locator(".act-like .reaction-symbol")).toHaveText("🔥");
 });
 
 test("the single heart opens the reaction picker on a 320 px phone without overflowing", async ({ page }) => {

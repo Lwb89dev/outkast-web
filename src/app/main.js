@@ -34,6 +34,7 @@ import {
 } from "../services/social-graph.js";
 import { rankFeed } from "../services/feed-policy.js";
 import { createFollowerCounts } from "../services/follower-counts.js";
+import { indexedFollowers } from "../services/follower-index.js";
 import { createFeedGate } from "../services/feed-gate.js";
 import {
   boundedPool,
@@ -47,6 +48,7 @@ import { avatar, createProfileCards } from "../ui/profile-card.js";
 import { createFeedback } from "../ui/feedback.js";
 import { mineEventLocally } from "../services/mining.js";
 import { updateFeed } from "../ui/feed.js";
+import { updateNoteReaction } from "../ui/note-reaction.js";
 import { guardedWebSocket } from "../services/guarded-socket.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
 import { renderShell, noteActions, noteMenu, destinations } from "../ui/shell.js";
@@ -160,6 +162,9 @@ const rawPool = new SimplePool({
   websocketImplementation: guardedWebSocket(),
 });
 const pool = boundedPool(rawPool, relays, { getLocal: () => localRelays });
+// Inbox lists name their own relays, independently of the public feed selection.
+// Share the verified transport and AUTH policy, while keeping feed routing restricted.
+const messagingPool = boundedPool(rawPool, [], { configuredOnly: false });
 const store = createEventStore();
 const deletionWatcher = createDeletionWatcher({
   pool,
@@ -205,6 +210,13 @@ profiles = profileCache.profiles;
 // Quoted notes: resolved from what we already hold; missing ones are fetched in one small batch.
 const askedQuotes = new Set(), pendingQuotes = new Set();
 let quoteTimer;
+function requestReferencedNote(id) {
+  if (store.get(id) || askedQuotes.has(id) || askedQuotes.size > 600) return;
+  askedQuotes.add(id);
+  pendingQuotes.add(id);
+  clearTimeout(quoteTimer);
+  quoteTimer = setTimeout(flushQuotes, 250);
+}
 async function flushQuotes() {
   const ids = [...pendingQuotes].slice(0, 40);
   ids.forEach((id) => pendingQuotes.delete(id));
@@ -222,13 +234,7 @@ configureContent({
   requestProfile: (key) => profileCache.request(key),
   getEvent: (id) => store.get(id),
   isHidden: (e) => muted.has(e.pubkey) || blocked.has(e.pubkey),
-  requestEvent: (id) => {
-    if (askedQuotes.has(id) || askedQuotes.size > 600) return;
-    askedQuotes.add(id);
-    pendingQuotes.add(id);
-    clearTimeout(quoteTimer);
-    quoteTimer = setTimeout(flushQuotes, 250);
-  },
+  requestEvent: requestReferencedNote,
 });
 const resolvePerson = createPersonResolver({ getProfiles: () => profiles, discover: profileDiscovery,
   ingest: ({ pubkey, profile }) => profiles.set(pubkey, cleanProfile(profile)),
@@ -261,6 +267,7 @@ const profileGraph = createProfileGraph({
 const followerCounts = createFollowerCounts({
   pool,
   getRelays: () => relays,
+  getIndexedCount: indexedFollowers,
   onChange: (key) => {
     if (selected === "profile" && profileKey === key) updateProfileCounts();
   },
@@ -384,7 +391,7 @@ function validateZap(event) {
 }
 
 const chats = createMessaging({
-  pool,
+  pool: messagingPool,
   getRelays: () => relays,
   getIdentity: () => pubkey,
   getSigner: () => getSigner(),
@@ -1051,7 +1058,7 @@ function bindFeedActions(feed) {
     if (!button || button.contains(event.relatedTarget) || event.pointerType !== "mouse") return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => {
-      const note = notes.get(button.dataset.react);
+      const note = store.get(button.dataset.react);
       if (note && button.isConnected && button.matches(":hover")) openReactionPicker(button, note, { hover: true });
     }, 180);
   });
@@ -1115,7 +1122,7 @@ function bindFeedActions(feed) {
       if (button.tagName === "A") event.preventDefault();
       openThread(button.dataset.thread);
     } else if (button.dataset.copyNote) {
-      const note = notes.get(button.dataset.copyNote);
+      const note = store.get(button.dataset.copyNote);
       try {
         const id = nip19.neventEncode({ id: button.dataset.copyNote, author: note?.pubkey });
         await navigator.clipboard.writeText(id);
@@ -1151,22 +1158,22 @@ function bindFeedActions(feed) {
       if (button.tagName === "A") event.preventDefault();
       openProfile(button.dataset.profile);
     } else if (button.dataset.zap) {
-      const note = notes.get(button.dataset.zap);
+      const note = store.get(button.dataset.zap);
       if (note) zap(note.pubkey, note);
     } else if (button.dataset.quote) {
-      const note = notes.get(button.dataset.quote);
+      const note = store.get(button.dataset.quote);
       if (note) composer.quote(note);
     } else if (button.dataset.reply) {
-      const note = notes.get(button.dataset.reply);
+      const note = store.get(button.dataset.reply);
       if (note) composer.reply(note);
     } else if (button.dataset.react) {
-      const note = notes.get(button.dataset.react);
+      const note = store.get(button.dataset.react);
       if (note) openReactionPicker(button, note);
     } else if (button.dataset.share) {
-      const note = notes.get(button.dataset.share);
+      const note = store.get(button.dataset.share);
       if (note) openShareMenu(button, note);
     } else if (button.dataset.repost) {
-      const note = notes.get(button.dataset.repost);
+      const note = store.get(button.dataset.repost);
       if (note) openRepostMenu(button, note);
     } else if (button.dataset.follow) {
       toggleFollow(button.dataset.follow);
@@ -1368,13 +1375,26 @@ function drawNotesNow() {
     items = filtered.slice(0, visibleLimit);
   }
   lastRenderedItems = items;
+  const withReplyContext = selected === "following" && followingReplies;
+  const replyParents = new Map();
+  if (withReplyContext) for (const n of items) {
+    const id = parentId(n);
+    if (!id || id === n.id) continue;
+    const parent = store.get(id);
+    if (!parent) { requestReferencedNote(id); continue; }
+    if (parent.kind === 1 && !removed.has(id) && !store.isDeleted(parent) &&
+      !hiddenByPreferences(parent) && !muted.has(parent.pubkey) && !blocked.has(parent.pubkey))
+      replyParents.set(n.id, parent);
+  }
   const threadComposer =
     selected === "thread" ? document.querySelector("#thread-composer") : null;
-  const rows = items.length
-    ? items.map((n) => ({
+  const noteRow = (n, { conversation = "", replyParent = null } = {}) => ({
         id: n.id,
         revision: JSON.stringify([
           n.id,
+          conversation,
+          replyParent?.id,
+          profileRevision(profiles.get(replyParent?.pubkey)),
           profileRevision(profiles.get(n.pubkey)),
           follows.has(n.pubkey),
           bookmarks.has(n.id),
@@ -1402,11 +1422,13 @@ function drawNotesNow() {
           const deleted = store.isDeleted(n);
           const own = n.pubkey === pubkey;
           const parentName = (id) => {
-            const parent = notes.get(id);
+            const parent = store.get(id);
             return profileName(parent?.pubkey || n.pubkey, profiles.get(parent?.pubkey));
           };
           const context =
-            branch?.relation === "selected"
+            replyParent
+              ? `<div class="thread-context"><button type="button" data-thread="${replyParent.id}">${icon("reply", 13)}In risposta a <span data-user-content>${escape(parentName(replyParent.id))}</span></button></div>`
+              : branch?.relation === "selected"
               ? '<div class="thread-label">Nota selezionata</div>'
               : branch?.relation === "ancestor"
                 ? ""
@@ -1420,6 +1442,7 @@ function drawNotesNow() {
                         ? `<div class="thread-context"><button type="button" data-thread="${parentId(n)}">${icon("reply", 13)}Risposta</button></div>`
                         : "";
           const classes = ["note"];
+          if (conversation) classes.push("conversation-" + conversation);
           if (branch) {
             classes.push("thread-note", "thread-level-" + Math.min(branch.depth, THREAD_DEPTH_LIMIT));
             if (branch.relation === "selected") classes.push("thread-selected");
@@ -1456,7 +1479,19 @@ function drawNotesNow() {
             + collapse + deeper
             + `</div></article>`;
         },
-      }))
+      });
+  const rows = items.length
+    ? items.map((n) => {
+        const parent = replyParents.get(n.id);
+        if (!parent) return noteRow(n);
+        const before = noteRow(parent, { conversation: "parent" });
+        const after = noteRow(n, { conversation: "reply", replyParent: parent });
+        return {
+          id: "conversation:" + n.id,
+          revision: JSON.stringify([before.revision, after.revision]),
+          render: () => `<div class="timeline-conversation" data-note-id="conversation:${n.id}">${before.render()}${after.render()}</div>`,
+        };
+      })
     : selected === "profile"
       ? `<div class="empty feed-empty"><strong>${{ notes: "Nessuna nota trovata.", replies: "Nessuna risposta trovata.", reposts: "Nessun repost trovato.", media: "Nessun media trovato." }[profileTab] || "Nessun contenuto trovato."}</strong><p>I relay consultati non ne hanno restituiti.</p></div>`
     : `<div class="empty feed-empty"><strong>${pubkey && wotEnabled ? "Nessuna nota nella rete fidata." : selected === "trending" ? "Nessuna tendenza verificata al momento." : "Qui iniziano le conversazioni."}</strong><p>${pubkey && wotEnabled ? "Segui alcune persone per costruire la tua rete. Il filtro non viene disattivato automaticamente." : "Le note arriveranno dai relay selezionati."}</p><button type="button" data-go="discover">Esplora Nostr</button></div>`;
@@ -1516,7 +1551,7 @@ function drawNotesNow() {
               Date.now() / 1000 - n.created_at <= trendingHours * 3600,
           )
           .slice(0, 120)
-      : items;
+      : [...new Map([...items, ...replyParents.values()].map((n) => [n.id, n])).values()];
   stats.watch(monitored.map((n) => n.id));
   feedPolls.refresh(feed);
   updateStats();
@@ -1572,7 +1607,9 @@ function updateStatsNow() {
     ]) {
       const button = note.querySelector(`.act-${field}`);
       if (!button) continue;
-      const active = !!stats.own(id, pubkey, kind).length;
+      const own = stats.own(id, pubkey, kind);
+      const active = !!own.length;
+      if (kind === 7) updateNoteReaction(button, own[0]);
       if (button.getAttribute("aria-pressed") === String(active)) continue;
       button.setAttribute("aria-pressed", String(active));
       button.title = active
@@ -2325,7 +2362,7 @@ function renderExplore() {
   const p = profiles.get(profileKey) || {};
   content.innerHTML = `${
     isProfile
-      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help">Conteggio dai relay selezionati, salvato per un’ora. La copertura può essere parziale.</p></div>`
+      ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help" id="profile-count-coverage">Conteggio dai relay selezionati, salvato per un’ora. La copertura può essere parziale.</p></div>`
       : isThread || isBookmarks
         ? `<p class="search-help">${isBookmarks ? (pubkey ? "Qui trovi i tuoi salvati: quelli fatti con OUTKAST e quelli delle altre app Nostr." : "Qui trovi i salvati di questo browser. Connetti la tua identità per importare anche quelli delle altre app Nostr.") : "Risposte trovate sui relay configurati."}</p>`
         : `<form id="search-form" role="search"><label><span class="sr-only">Tipo</span><select id="search-kind">${Object.entries(
@@ -4230,9 +4267,15 @@ function updateProfileCounts() {
   const count = followerCounts.get(profileKey);
   const follower = document.querySelector("#follower-count"),
     following = document.querySelector("#following-count");
-  if (follower)
-    follower.textContent = count.count !== null ? count.count.toLocaleString(getLocale())
+  if (follower) {
+    follower.textContent = count.count !== null ? count.count.toLocaleString(getLocale()) + (count.capped ? "+" : "")
       : count.loading ? "…" : "—";
+    follower.title = count.source === "index" ? "Indice pubblico di Nostrich" : "Conteggio dai relay selezionati";
+  }
+  const coverage = document.querySelector("#profile-count-coverage");
+  if (coverage) coverage.textContent = translate(count.source === "index"
+    ? "Follower dall’indice pubblico di Nostrich, salvato per un’ora."
+    : "Conteggio dai relay selezionati, salvato per un’ora. La copertura può essere parziale.");
   if (following)
     following.textContent = view.followingKnown
       ? String(view.following.length)

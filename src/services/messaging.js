@@ -130,9 +130,11 @@ export function createMessaging({
     }
   }
   function enqueue(event, token, identity) {
+    // Each inbox relay can return a different page of 100 wraps while the signer
+    // is still decrypting the first one. Bound the backlog to the message cache.
     if (
       !current(token, identity) ||
-      queued.size >= 100 ||
+      queued.size >= 2000 ||
       queued.has(event.id) ||
       processed.has(event.id) ||
       failed.has(event.id)
@@ -263,6 +265,7 @@ export function createMessaging({
       else {
         generation++;
         subscription?.close();
+        subscription = null;
         pager?.reset();
         processing.clear();
         queued.clear();
@@ -287,6 +290,7 @@ export function createMessaging({
         { kinds: [1059], "#p": [identity], limit: 100 },
         { onevent: (e) => enqueue(e, token, identity) },
       );
+      await this.retryFailed();
       changed();
     },
     async more() {

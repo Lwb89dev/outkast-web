@@ -14,9 +14,10 @@ export default defineConfig({
     locale: "it-IT",
     serviceWorkers: "block",
     trace: "retain-on-failure",
+    launchOptions: { executablePath: process.env.OUTKAST_E2E_BROWSER || undefined },
   },
   webServer: {
-    command: `npm run build && npm run preview -- --port ${port} --strictPort`,
+    command: `npm run build && OUTKAST_COUNT_INDEX=off npm run preview -- --port ${port} --strictPort`,
     url: `http://localhost:${port}`,
     reuseExistingServer: false,
   },

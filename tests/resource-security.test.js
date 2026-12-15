@@ -189,12 +189,67 @@ test("long relay subscriptions rotate internal deduplication state with a bounde
   );
   for (let i = 0; i < 4000; i++)
     requests[0].handlers.onevent({ id: String(i) });
+  requests[0].handlers.oneose();
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(requests.length, 2);
+  requests[1].handlers.oneose();
   assert.equal(requests[0].closed, true);
   assert.equal(requests[1].handlers.alreadyHaveEvent("3999"), true);
   for (let i = 0; i < 11000; i++) raw.seenOn.set(String(i), new Set());
   assert.equal(raw.seenOn.size, 10000);
+  sub.close();
+});
+
+test("large relay history rotates once into a live stream instead of replaying forever while idle", async () => {
+  const requests = [], delivered = [];
+  const raw = {
+    subscribeMany(urls, filter, handlers) {
+      const request = { filter, wireFilter: { ...filter }, handlers, closed: false };
+      requests.push(request);
+      queueMicrotask(() => {
+        if (filter.limit !== 0) for (let i = 0; i < 5000 && !request.closed; i++)
+          if (!handlers.alreadyHaveEvent(String(i))) handlers.onevent({ id: String(i), created_at: i });
+        if (!request.closed) handlers.oneose();
+      });
+      return { close() { request.closed = true; } };
+    },
+  };
+  const pool = boundedPool(raw, ["wss://relay.example"]);
+  const sub = pool.subscribeMany(["wss://relay.example"], { kinds: [1059], limit: 1000 }, { onevent: (e) => delivered.push(e.id) });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(requests.length, 2);
+  assert.equal(delivered.length, 5000);
+  assert.equal(requests[0].closed, true);
+  assert.equal(requests[1].wireFilter.limit, 0);
+  assert.equal(requests[1].filter.limit, 1000, "socket reconnects can still recover offline messages");
+  requests[1].handlers.onevent({ id: "backdated-new-wrap", created_at: 1 });
+  assert.equal(delivered.at(-1), "backdated-new-wrap");
+  sub.close();
+});
+
+test("rotation waits for stored history and overlaps streams until the replacement is ready", async () => {
+  const requests = [], delivered = [];
+  const pool = boundedPool({ subscribeMany(urls, filter, handlers) {
+    const request = { filter, handlers, closed: false }; requests.push(request);
+    return { close() { request.closed = true; } };
+  } }, ["wss://relay.example"]);
+  const sub = pool.subscribeMany(["wss://relay.example"], { kinds: [1], limit: 1000 }, { onevent: (e) => delivered.push(e.id) });
+  for (let i = 0; i < 4000; i++) requests[0].handlers.onevent({ id: String(i) });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(requests.length, 1, "history is not interrupted");
+  requests[0].handlers.oneose();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].closed, false, "the old stream still covers the handoff");
+  requests[0].handlers.onevent({ id: "during-handoff" });
+  requests[1].handlers.onevent({ id: "during-handoff" });
+  assert.equal(delivered.filter((id) => id === "during-handoff").length, 1);
+  requests[1].handlers.oneose();
+  assert.equal(requests[0].closed, true);
+  requests[0].handlers.onevent({ id: "obsolete" });
+  assert.equal(delivered.includes("obsolete"), false);
+  pool.selectRelays(["wss://other.example"]);
+  assert.equal(requests.at(-1).filter.limit, 1000, "an explicit relay change still fetches history");
   sub.close();
 });
 

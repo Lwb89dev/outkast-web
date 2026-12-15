@@ -113,3 +113,47 @@ test("profile count uses COUNT and its persisted cache; follower lists are reque
   await page.locator("#profile-followers").click();
   await expect.poll(async () => (await requests()).some((r) => r.type === "REQ")).toBe(true);
 });
+
+test("an unsupported COUNT falls back to verified, deduplicated lists and persists a partial count", async ({ page }) => {
+  const f = await richClient(page, { port: "", extra: (f) =>
+    ["contra", "sofia", "sourcenode", "giulia", "ottavia"].map((name) => finalizeEvent({
+      kind: 3, created_at: FIXED_NOW / 1000 - 10, tags: [["p", f.pub.marco]], content: "",
+    }, f.keys[name])),
+  });
+  await page.evaluate((key) => {
+    const original = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (raw) {
+      const [type, id, filter] = JSON.parse(raw);
+      if (type === "COUNT" && filter["#p"]?.includes(key)) {
+        const count = new URL(this.url).hostname === "relay.damus.io" ? 1 : null;
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(["COUNT", id, { count }]) }));
+        return;
+      }
+      return original.call(this, raw);
+    };
+    window.__visualRequests = [];
+    location.hash = "#/profile/" + key;
+  }, f.pub.marco);
+  await expect(page.locator("#follower-count")).toHaveText("6+");
+  expect(await page.evaluate((key) => window.__visualRequests.some((r) => r.type === "REQ" && r.filters.some((f) => f.kinds?.includes(3) && f["#p"]?.includes(key))), f.pub.marco)).toBe(true);
+  await page.reload();
+  await expect(page.locator("#follower-count")).toHaveText("6+");
+});
+
+test("the public index supplies the same 1726 followers as Nostrich and survives a reload", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/profile-counts?pubkey=*", async (route) => {
+    requests++;
+    expect(route.request().headers().cookie).toBeUndefined();
+    await route.fulfill({ contentType: "application/json", body: '{"followers":1726}' });
+  });
+  const f = await richClient(page, { port: "" });
+  await page.evaluate((key) => location.hash = "#/profile/" + key, f.pub.marco);
+  await expect(page.locator("#follower-count")).toHaveText("1726");
+  await expect(page.locator("#follower-count")).toHaveAttribute("title", "Indice pubblico di Nostrich");
+  expect(requests).toBe(1);
+  expect(await page.evaluate((key) => window.__visualRequests.some((r) => r.type === "COUNT" && r.filters.some((f) => f["#p"]?.includes(key))), f.pub.marco)).toBe(false);
+  await page.reload();
+  await expect(page.locator("#follower-count")).toHaveText("1726");
+  expect(requests).toBe(1);
+});

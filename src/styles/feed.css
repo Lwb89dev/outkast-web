@@ -60,7 +60,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  box-shadow: inset 0 -1px 0 var(--line);
+  box-shadow: inset 0 -1px 0 var(--line-strong);
   transition: background-color var(--dur-fast) var(--ease);
 }
 .note[data-note-id] {
@@ -83,6 +83,28 @@
   position: relative;
   flex: none;
   width: var(--avatar);
+}
+.timeline-conversation {
+  box-shadow: inset 0 -1px 0 var(--line-strong);
+}
+.timeline-conversation > .note {
+  box-shadow: none;
+}
+.conversation-parent > .note-rail::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--avatar) + 6px);
+  bottom: 0;
+  left: calc(var(--avatar) / 2 - 1px);
+  width: 2px;
+  background: var(--line-strong);
+}
+.conversation-parent > .note-rail {
+  align-self: stretch;
+  margin-bottom: calc(-2 * var(--note-pad-y));
+}
+.conversation-reply {
+  padding-top: var(--note-pad-y);
 }
 
 /* Avatars: layered ring, initial as fallback, image lazily on top. */
@@ -633,6 +655,24 @@ audio.note-media {
 }
 .act .count:empty {
   display: none;
+}
+.reaction-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  min-height: 18px;
+}
+.reaction-icon .custom-emoji {
+  width: 24px;
+  height: 24px;
+}
+.reaction-symbol {
+  max-width: 4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 20px;
+  line-height: 1.2;
 }
 .act-like:hover,
 .act-zap:hover,

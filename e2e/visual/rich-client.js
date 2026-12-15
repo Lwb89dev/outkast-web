@@ -259,7 +259,7 @@ export async function richClient(page, { port, login = true, theme, clock = true
         }
         send(raw) {
           const [type, id, ...filters] = JSON.parse(raw);
-          if (type === "REQ" || type === "COUNT") window.__visualRequests.push({ type, filters });
+          if (type === "REQ" || type === "COUNT") window.__visualRequests.push({ type, filters, url: this.url });
           if (type === "COUNT") queueMicrotask(() => {
             const authors = new Set([...store.values()].filter((e) => filters.some((f) => matches(f, e))).map((e) => e.pubkey));
             this.onmessage?.({ data: JSON.stringify(["COUNT", id, { count: authors.size }]) });
@@ -267,7 +267,7 @@ export async function richClient(page, { port, login = true, theme, clock = true
           if (type === "CLOSE") this.subscriptions.delete(id);
           if (type === "REQ") {
             this.subscriptions.set(id, filters);
-            const limit = Math.max(...filters.map((f) => f.limit || 500));
+            const limit = Math.max(...filters.map((f) => f.limit ?? 500));
             queueMicrotask(() => {
               const hits = [...store.values()].filter((e) => filters.some((f) => matches(f, e))).sort((a, b) => b.created_at - a.created_at).slice(0, limit);
               for (const event of hits) this.onmessage?.({ data: JSON.stringify(["EVENT", id, event]) });

@@ -88,7 +88,7 @@ export function createNoteStats({ pool, getRelays, onChange, store }) {
     },
     own(id, author, kind) {
       index();
-      return (byTarget.get(id)?.events || [])
+      return [...(byTarget.get(id)?.events || [])].reverse()
         .filter(
           (e) =>
             e.pubkey === author &&

@@ -1,6 +1,6 @@
 # OUTKAST web — client foundations
 
-A static Nostr client. The browser talks to relays directly: Contabo only needs to serve the compiled files. There is no OUTKAST relay, no Google service, no telemetry, no custodial wallet and no rewards.
+A Nostr client with static application files. The browser talks to relays directly; a narrow same-origin proxy supplies public follower counts from Nostrich’s index. There is no OUTKAST relay, no Google service, no telemetry, no custodial wallet and no rewards.
 
 ## Development
 
@@ -13,6 +13,8 @@ npm test
 ```
 
 `npm run build` produces `dist/`. The tests rebuild the application first and use simulated relays and wallets: they never publish real events and never spend funds.
+
+The development and preview servers include the follower-count proxy. Production serving with `deploy/nginx.conf` must render `__DIST__`, `__PORT__` and `__CA_BUNDLE__` (the absolute path to the host’s trusted PEM CA bundle). The proxy accepts only GET requests with one 64-character hexadecimal `pubkey`, verifies upstream TLS, and forwards neither browser headers nor request bodies. Plain static hosting without this endpoint falls back to relay counts. Set `OUTKAST_COUNT_INDEX=off` on the dev/preview process to disable the upstream; Playwright uses this setting and supplies synthetic responses.
 
 ## Performance checks
 
@@ -34,7 +36,7 @@ The web client takes the logo and palette of the Android app into the **Undergro
 
 Navigation is a side rail on desktop and a dock on mobile (below 900 px) with Home, Discover, Notifications, Messages and a menu for the rest. On narrow screens Orbit opens as a sheet from the header and lists every section. Primary controls have touch targets of at least 44 px; notes have labelled actions and a menu for secondary options. The composer keeps attachments expandable and supports Ctrl/⌘ + Enter. For guests it starts compact; after sign-in the welcome gives way to the feed.
 
-Header transitions, dialog opening, button feedback and toasts use the Web Animations API and respect `prefers-reduced-motion`. Unchanged notes stay mounted during updates, preserving already loaded media, menus and the scroll anchor.
+Header transitions, dialog opening, button feedback and toasts use the Web Animations API and respect `prefers-reduced-motion`. Unchanged notes stay mounted during updates, preserving already loaded media, menus and the scroll anchor. Media detection scans links once before checking extensions, so long URL-like text cannot repeatedly block the main thread while rendering quotes or filtering the Media tab. Long-lived relay streams renew without replaying their full history, preventing repeated event storms after leaving the page open.
 
 For repeatable visual checks:
 
@@ -43,7 +45,7 @@ npx playwright install chromium --only-shell
 npm run test:ui
 ```
 
-The command builds and starts a temporary preview, uses simulated relays and signers, and checks navigation, keyboard use, accessibility with axe, and mobile/desktop widths. Screenshots are written to `artifacts/`.
+The command builds and starts a temporary preview, uses simulated relays and signers, and checks navigation, keyboard use, accessibility with axe, and mobile/desktop widths. To exercise an installed Chromium-based browser with an isolated temporary profile, set `OUTKAST_E2E_BROWSER=/path/to/browser` (for example `/usr/bin/brave`). Screenshots are written to `artifacts/`.
 
 ## Profiles, feeds and anti-spam
 
@@ -51,10 +53,10 @@ Profile pictures from public HTTPS hosts load by default and can be switched off
 
 The profile card opens on hover, focus or tap of the avatar. Its actions are follow, DM, local block and mute. With the keyboard, Arrow Down enters the actions and Esc closes the card. Blocking hides content and prevents DMs in this client; muting leaves DMs available. Lists are separate per identity, and a block is never published as a public list.
 
-The following list comes from the profile's latest signed kind 3 event. The follower counter sends only NIP-45 `COUNT` requests to the selected relays, taking the maximum response rather than adding overlapping counts. This follows [nostrich.org's counting strategy](https://github.com/nostrichOS/nostrich-client/blob/d696d78bccb9372836c8713aa5f96039467a7039/apps/web/lib/followers.ts): a count stays fresh for one hour and survives reloads in a bounded cache of 400 profiles, retained for up to 30 days. An expired value stays visible during refresh; a missing answer stays unknown, never zero. Changing the selected relay set invalidates the cached answer. Unlike Nostrich's fallback, OUTKAST never downloads contact lists just to count them. Opening the follower list explicitly loads and verifies the candidates' latest signed lists. Counts describe relay coverage, not a guaranteed network-wide total.
+The following list comes from the profile’s latest signed kind 3 event. Follower counts prefer the public index used by the deployed nostrich.org (`https://nostrich.org/api/counts`), through `/api/profile-counts`; only the public profile key is sent, without cookies or a referrer. If the index is unavailable, the selected relays are queried with NIP-45 `COUNT`. Relays that do not answer, or answer zero, get a bounded fallback of up to 1,000 verified contact lists each. Relay counts are never summed; fallback authors are deduplicated and partial results show “+”. The interface identifies the source. Counts stay fresh for one hour in a cache of 400 profiles retained for 30 days; unknown responses never become zero. Changing the relay set invalidates the cache. Opening the follower list separately verifies candidates’ latest signed lists.
 
 - **For you**: freshness, closeness in the network and interactions from distinct authors.
-- **Following**: chronological order of direct contacts.
+- **Following**: chronological order of direct contacts. “Notes and replies” shows each reply below its parent note, with a connecting avatar rail; missing parents are fetched in batches and content filters still apply.
 - **Friends of friends**: authors endorsed by the current lists of the contacts, in chronological order.
 - **Trending**: selectable 1/4/24-hour windows, distinct-person engagement and one note per author. The score follows Nostrich: zappers ×3, reposts ×2, quotes another ×1, replies ×2 and reactions ×1; a bounded sats bonus requires two distinct verified payers. Already-verified NIP-05 adds five. Self-engagement, deleted interactions, duplicates and sensitive notes are excluded. Candidates and interactions load even when the initial ranking is empty; Orbit uses the same score within its trusted network.
 
@@ -91,13 +93,13 @@ node scripts/apply-locale-overrides.mjs
 - NIP-50 search for notes, people, articles, polls and communities, with local filtering and pagination, plus an advanced search with operators. NIP-05 lookup and verification without redirects, opening of public Nostr references and browsing of a profile's follows. A Ctrl/⌘+K command palette searches locally and makes no network request while typing.
 - Conversations with root and ancestor recovery, ordered replies and an indication of missing earlier messages. Notifications with filters, read/unread state per identity, badges and history.
 - Local bookmarks and mutes, separate per identity, import and management of public and private NIP-51 lists. Saved items made in other Nostr apps (the standard list, bookmark sets and the old list) are imported when you connect, and again on request; items you removed here are not brought back. Unlocked private items stay in memory only. The editor preserves other tag types, also reads legacy NIP-04 lists and encrypts new changes with NIP-44.
-- One-to-one NIP-17/NIP-44/NIP-59 chats with a compatible extension or remote signer: separate conversations, unread counts for the session, a Mark all as read button covering inbox and requests and updating the navigation badge, paginated history, queued decryption, an error with an explicit retry that reuses the same gift wraps. Partial sends retry only the missing copy. Messages are decrypted in memory only.
+- One-to-one NIP-17/NIP-44/NIP-59 chats with a compatible extension or remote signer: separate conversations, unread counts for the session, a Mark all as read button covering inbox and requests and updating the navigation badge, paginated history, queued decryption, an error with an explicit retry that reuses the same gift wraps. Partial sends retry only the missing copy. Messages are decrypted in memory only. Inbox reads and encrypted deliveries use the exact NIP-17 inbox relays independently of the feed selection. Reconnect retries failed decryptions; an initial multi-relay burst is queued without the former 100-message cutoff.
 - NWC NIP-47: in-memory connection, NIP-44/NIP-04 negotiation and explicit payment of BOLT11 invoices. Responses are correlated with the request and the wallet.
 - Statistics received from relays for direct replies, reactions and reposts, updated by deletions; zap totals deduplicated by payment hash, including only verified receipts.
 - Personal NIP-65 relays: load/publish your own read/write list and choose the relays you use. There is no four-relay cap (a safety ceiling of 32 applies). The client applies a policy that limits reads, history and publishing to the selected relays and never opens contacts' outboxes automatically. A local `ws://` relay is accepted only for `localhost` or `127.0.0.1`, added manually with an explicit confirmation. NWC and the remote signer use separate connections that the user requests explicitly.
 - Reconnection of relay subscriptions, diagnostics of connections and publishing, explicit retry only on the relays that did not accept the event. Optional NIP-42 authentication, revocable per relay and identity, including relays discovered through the directory.
 - NIP-57 zaps from profiles and notes: creates an invoice bound to the signed request and the amount, shows it as a QR code to scan with a Lightning wallet (drawn locally as inline SVG, nothing is sent anywhere), and pays with NWC or copies it to the wallet. Paying without a linked NWC wallet is shown as an error, with a red button that opens the wallet setup.
-- Custom emoji reactions (NIP-30 over NIP-25): pick one from your emoji list (kind 10030, with the packs it points at) or add one by name and https address; the list is edited without touching anything else in it. One heart opens the picker on hover, click or keyboard activation, on desktop and phones. Share is the last action: copy an absolute note link or choose a person and explicitly forward an encrypted NIP-17 note reference.
+- Custom emoji reactions (NIP-30 over NIP-25): pick one from your emoji list (kind 10030, with the packs it points at) or add one by name and https address; the list is edited without touching anything else in it. The reaction button displays the chosen custom or Unicode emoji and opens the picker on hover, click or keyboard activation, on desktop and phones. Share is the last action: copy an absolute note link or choose a person and explicitly forward an encrypted NIP-17 note reference.
 - The complete Unicode 18 keyboard catalog (3,963 fully-qualified sequences), with search, skin-tone filters and paged categories. OUTKAST adds 132 original orange mascot expressions, available in the composer and reactions. Notes retain their NIP-30 emoji tags across draft reloads. The optional Publish set button signs a kind-30030 pack and adds its address to the existing kind-10030 list; opening or using a built-in face does not publish a pack. See [the assets, prompt and regeneration guide](docs/OUTKAST_EMOJI.md).
 - A PWA whose interface works offline, with a cache limited to static files. It needs HTTPS or localhost; the Nostr network still needs a connection.
 - Local saves and NIP-51 lists also for articles, polls and communities, keeping public and encrypted references distinct.

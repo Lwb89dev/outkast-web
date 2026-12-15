@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { generateSecretKey, finalizeEvent } from "nostr-tools";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { isolatedClient } from "./helpers/client.js";
+import { richClient, FIXED_NOW } from "./visual/rich-client.js";
 
 test("burst of notes: latency and feed updates", async ({ page }) => {
   test.setTimeout(120000);
@@ -75,4 +76,33 @@ test("burst of notes: latency and feed updates", async ({ page }) => {
   expect(metrics.mutations).toBeLessThan(1600);
   expect(metrics.maxTaskMs).toBeLessThan(1000);
   expect(errors).toEqual([]);
+});
+
+test("long URL-like text in quoted notes cannot lock the main thread", async ({ page }) => {
+  test.setTimeout(60000);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  await page.addInitScript(() => {
+    window.__quoteTasks = [];
+    new PerformanceObserver((list) => {
+      for (const task of list.getEntries()) window.__quoteTasks.push(task.duration);
+    }).observe({ type: "longtask" });
+  });
+  const quotes = [];
+  await richClient(page, { port: "", login: false, extra: (f) => {
+    const target = finalizeEvent({ kind: 1, created_at: FIXED_NOW / 1000 - 120,
+      tags: [], content: "https://x/".repeat(12000),
+    }, f.keys.sofia);
+    for (let i = 0; i < 3; i++) quotes.push(finalizeEvent({ kind: 1,
+      created_at: FIXED_NOW / 1000 - i - 1, tags: [["q", target.id]], content: "Una citazione con link incompleti " + i,
+    }, f.keys.contra));
+    return [target, ...quotes];
+  } });
+  for (const quote of quotes)
+    await expect(page.locator(`[data-note-id="${quote.id}"] .quote-card:not(.is-pending)`)).toBeVisible({ timeout: 30000 });
+  await page.locator('.sidebar [data-view="discover"]').click();
+  await expect(page.locator("#search-input")).toBeVisible();
+  const maxTaskMs = await page.evaluate(() => Math.max(0, ...window.__quoteTasks));
+  console.log("Quoted URL scan, CPU 4×:", Math.round(maxTaskMs), "ms maximum task");
+  expect(maxTaskMs).toBeLessThan(1500);
 });

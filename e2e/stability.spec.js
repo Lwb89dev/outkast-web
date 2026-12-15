@@ -2,10 +2,30 @@
 // Real clock on purpose (clock:false): the feed settles by elapsed time.
 import { test, expect } from "@playwright/test";
 import { finalizeEvent } from "nostr-tools";
-import { richClient } from "./visual/rich-client.js";
+import { richClient, FIXED_NOW } from "./visual/rich-client.js";
 import { goTo } from "./helpers/client.js";
 
 test.use({ viewport: { width: 1440, height: 700 } });
+
+test("an hour of idle refreshes keeps the page responsive without growing the feed DOM", async ({ page }) => {
+  test.setTimeout(60000);
+  await page.clock.install({ time: new Date(FIXED_NOW) });
+  await richClient(page, { port: "", clock: false });
+  await page.clock.runFor(4500);
+  const baseline = await page.locator("#feed *").count();
+  const start = await page.evaluate(() => window.__visualRequests.length);
+  for (let tick = 0; tick < 12; tick++) {
+    await page.clock.fastForward(5 * 60 * 1000);
+    await page.clock.runFor(500);
+  }
+  expect(await page.locator("#feed *").count()).toBeLessThanOrEqual(baseline + 100);
+  const requests = await page.evaluate(() => window.__visualRequests.length);
+  expect(requests - start).toBeLessThan(1500);
+  await page.locator('.sidebar [data-view="discover"]').click();
+  await expect(page.locator("#search-input")).toBeVisible();
+  await page.locator("#search-input").fill("ancora reattivo");
+  await expect(page.locator("#search-input")).toHaveValue("ancora reattivo");
+});
 
 const ids = (page) => page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => e.dataset.noteId));
 const tops = (page) => page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + scrollY)));

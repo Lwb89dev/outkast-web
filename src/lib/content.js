@@ -1,5 +1,6 @@
 import { privacyEnabled, avatarAllowed } from "../services/privacy.js";
 import { publicNetworkUrl } from "./safe-url.js";
+import { mediaUrls } from "./media-urls.js";
 import { profileName, avatarUrl } from "../services/profiles.js";
 import { sensitiveContent, isSensitive } from "./sensitive.js";
 import { getPreferences } from "../services/preferences.js";
@@ -69,7 +70,7 @@ function quoteThumb(quoted) {
   if (!privacyEnabled("media")) return "";
   const urls = [
     ...(quoted.tags || []).filter((t) => t[0] === "imeta").map((t) => (t.find((v) => v.startsWith("url ")) || "").slice(4)),
-    ...(String(quoted.content).match(/https?:\/\/[^\s<>]+\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>]*)?/gi) || []),
+    ...mediaUrls(quoted.content, { imagesOnly: true }),
   ];
   for (const url of urls) {
     const safe = publicNetworkUrl(url);

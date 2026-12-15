@@ -1,4 +1,5 @@
 import { parentId } from "../services/thread.js";
+import { mediaUrls } from "./media-urls.js";
 
 // What a person's profile can show, and how each piece of content is sorted into its tab.
 export const PROFILE_TABS = Object.freeze([
@@ -11,7 +12,6 @@ export const PROFILE_TABS = Object.freeze([
 export const PROFILE_TAB_IDS = PROFILE_TABS.map(([id]) => id);
 export const isProfileTab = (id) => PROFILE_TAB_IDS.includes(id);
 
-const MEDIA_URL = /https?:\/\/[^\s<>"']+\.(?:png|jpe?g|gif|webp|avif|mp4|webm|m4v|mov|mp3|ogg|wav)(?:[?#][^\s<>"']*)?/i;
 const MEDIA_TYPE = /^(?:image|video|audio)\//;
 const HEX = /^[a-f0-9]{64}$/;
 
@@ -23,7 +23,7 @@ export function hasMedia(event) {
     const mime = tag.find((value) => typeof value === "string" && value.startsWith("m "))?.slice(2);
     if (mime ? MEDIA_TYPE.test(mime) : tag.some((value) => typeof value === "string" && value.startsWith("url "))) return true;
   }
-  return MEDIA_URL.test(String(event.content || ""));
+  return !mediaUrls(event.content).next().done;
 }
 
 export const isReply = (event) => event?.kind === 1 && !!parentId(event);

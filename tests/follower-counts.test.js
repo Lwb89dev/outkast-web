@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { finalizeEvent, generateSecretKey } from "nostr-tools";
 import { createFollowerCounts, FOLLOWER_COUNT_FRESH_MS } from "../src/services/follower-counts.js";
 import { createProfileGraph } from "../src/services/social-graph.js";
 
@@ -30,7 +31,7 @@ test("COUNT takes the maximum, persists only numbers and deduplicates concurrent
   assert.deepEqual(f.calls[0].filters, [{ kinds: [3], "#p": [key] }]);
   const [[storedKey, row]] = JSON.parse([...f.saved.values()][0]);
   assert.equal(storedKey, key);
-  assert.deepEqual(Object.keys(row).sort(), ["at", "count", "relays"]);
+  assert.deepEqual(Object.keys(row).sort(), ["at", "capped", "count", "relays", "source"]);
 });
 
 test("an hour of freshness survives reloads; stale counts paint while revalidating", async () => {
@@ -110,4 +111,62 @@ test("profile header reads only its own following list; followers are fetched on
   graph.watch(key);
   assert.ok(filters.some((f) => f["#p"]?.includes(key)));
   graph.stop();
+});
+
+test("a small COUNT does not hide unsupported relays; fallback authors overlap and cache as a partial count", async () => {
+  const f = fixture(), a = generateSecretKey(), b = generateSecretKey(), c = generateSecretKey();
+  const contact = (secret, at = 100, follows = true) => finalizeEvent({ kind: 3, created_at: at,
+    tags: follows ? [["p", key]] : [], content: "" }, secret);
+  const first = contact(a), second = contact(b), removed = contact(c);
+  f.relays(["wss://a.example", "wss://b.example", "wss://c.example"]);
+  f.options.pool.ensureRelay = async (url) => ({ count: async () => url.includes("a.example") ? 1 : undefined });
+  const queries = [];
+  f.options.pool.querySync = async (urls, filter) => {
+    queries.push({ urls, filter });
+    return urls[0].includes("b.example") ? [first, second, removed] : [first, contact(c, 101, false), { ...contact(generateSecretKey()), sig: "0".repeat(128) }];
+  };
+  const counts = createFollowerCounts(f.options);
+  assert.equal(await counts.request(key), 2);
+  assert.equal(counts.get(key).capped, true);
+  assert.equal(queries.length, 2);
+  assert.deepEqual(queries[0].filter, { kinds: [3], "#p": [key], limit: 1000 });
+  const restored = createFollowerCounts(f.options);
+  assert.equal(restored.get(key).count, 2);
+  assert.equal(restored.get(key).capped, true);
+});
+
+test("a relay returning COUNT zero still gets a contact-list fallback", async () => {
+  const f = fixture();
+  f.relays(["wss://a.example"]);
+  f.options.pool.ensureRelay = async () => ({ count: async () => 0 });
+  f.options.pool.querySync = async () => [finalizeEvent({ kind: 3, created_at: 100, tags: [["p", key]], content: "" }, generateSecretKey())];
+  const counts = createFollowerCounts(f.options);
+  assert.equal(await counts.request(key), 1);
+});
+
+test("the public index supplies the follower figure before any relay counts, with scoped cache and zero support", async () => {
+  const f = fixture();
+  let requests = 0;
+  f.options.getIndexedCount = async (profile) => { assert.equal(profile, key); requests++; return 1726; };
+  const counts = createFollowerCounts(f.options);
+  assert.equal(await counts.request(key), 1726);
+  assert.equal(counts.get(key).source, "index");
+  assert.equal(counts.get(key).capped, false);
+  assert.equal(f.calls.length, 0);
+  await createFollowerCounts(f.options).request(key);
+  assert.equal(requests, 1);
+  f.advance(FOLLOWER_COUNT_FRESH_MS);
+  f.options.getIndexedCount = async () => 0;
+  const refreshed = createFollowerCounts(f.options);
+  assert.equal(await refreshed.request(key), 0);
+  assert.equal(refreshed.get(key).source, "index");
+});
+
+test("unavailable, malformed or throwing index responses fall back to the selected relays", async () => {
+  for (const getIndexedCount of [async () => undefined, async () => -1, async () => "1726", () => { throw new Error("offline"); }]) {
+    const f = fixture(), counts = createFollowerCounts({ ...f.options, getIndexedCount });
+    assert.equal(await counts.request(key), 150);
+    assert.equal(counts.get(key).source, "relay");
+    assert.equal(f.calls.length, 2);
+  }
 });

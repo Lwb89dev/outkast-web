@@ -72,4 +72,20 @@ For the server: after `npm run build`, run `NGINX_BIN=/path/to/nginx NGINX_MIME=
 
 New checks cover the single heart on hover, focus and a 320px phone; copy-link and encrypted chat forwarding with no send before confirmation; distinct-person trending, quotes, verified zaps, one author per chart and 1/4/24h windows; all 3,963 official Unicode sequences; all 132 SVG sources and transparent 256px PNGs; NIP-30 reaction/note tags, draft persistence, explicit kind-30030 publication, kind-10030 preservation and account-change guards. The earlier DM read-all, Blossom notification, pixel theme and persisted COUNT-cache checks remain green.
 
+## 15 December 2026: inbox routing, reactions, reply context and follower index
+
+216 Node tests pass. Thirty relevant Playwright cases passed across the targeted run and final ten-case rerun; the one corrected test expectation concerned Italian formatting of a four-digit number. Build and startup budgets pass. A broader UI run was interrupted before completion and is not included in this result.
+
+Regression coverage includes inbox relays absent from the feed selection, a burst exceeding 100 encrypted messages, retrying failed decryptions, keeping decrypted chat DOM/drafts between visits, custom/Unicode reaction pictures, fetching an unfollowed parent and its working reply/reaction actions, mobile conversation rails, indexed follower counts and cache persistence, unsupported/zero COUNT fallbacks, duplicate authors, invalid signatures and failed index responses. Proxy checks reject extra parameters and write requests and verify that incoming credentials are not forwarded.
+
+A read-only call through the actual Vite preview proxy returned 1,726 followers for the reported public profile. No events were published. The production Nginx template was statically checked; its live integration check was not run because Nginx is unavailable on this machine. Deployment still needs the rendered proxy route and a trusted CA bundle path as documented in README.
+
 The production build and performance budget pass (455,459 startup JS bytes; 154,243 gzip). The Unicode catalog and mascot index load on demand; mascot PNGs cache only when requested. Production Nginx routing and header inheritance are checked statically; `scripts/check-static-server.mjs` also checks cross-origin image headers when an Nginx binary is available.
+
+## Final debugging: idle sessions and Brave (15 December 2026)
+
+The full suite passed 102 cases in Chromium and 103 in the installed Brave, using isolated temporary browser profiles and synthetic relays/signers. The additional Brave case advances one hour of idle refreshes, checks bounded DOM/request activity and verifies that navigation and typing remain responsive. All 220 Node tests and the build/startup budgets pass.
+
+Two independent stalls were reproduced and fixed. Greedy media-link scanning over a valid 120,000-character event blocked a Chromium task for 11,900 ms with 4× CPU slowdown; the same regression fell to 119 ms after tokenizing URLs first (146 ms in the initial Brave run). Long-lived relay rotation could replay history larger than its 4,000-ID cache indefinitely: a 5,000-event fixture generated 100,000 callbacks in 80 ms. The fixed handoff delivers 5,000 callbacks and rotates once to a live-only request. Tests cover completing initial history, overlapping old/new streams without duplicates, accepting backdated gift wraps, restoring history limits for socket reconnects and fetching history after an explicit relay change.
+
+The production Nginx integration remains unexecuted because no Nginx binary is installed; its template, TLS verification and static serving restrictions are covered by the existing configuration checks.

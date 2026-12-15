@@ -148,6 +148,55 @@ test("message history separates conversations and tracks unread counts", async (
   client.stop();
   assert.equal(client.messages.size, 0);
 });
+test("an initial burst from multiple inbox relays does not discard messages beyond the first hundred", async () => {
+  let deliver;
+  const client = createMessaging({
+    pool: {
+      querySync: async () => [{ created_at: 1, tags: [["relay", "wss://inbox.example/"]] }],
+      subscribeMany(urls, filter, handlers) { deliver = handlers.onevent; return { close() {} }; },
+    },
+    getIdentity: () => bob, getRelays: () => [], getSigner: () => signer(b), onChange() {},
+  });
+  await client.start();
+  const burst = Array.from({ length: 120 }, (_, i) => nip59.wrapEvent({
+    kind: 14, created_at: 100 + i, tags: [["p", bob]], content: "burst " + i,
+  }, a, bob));
+  await Promise.all(burst.map(deliver));
+  assert.equal(client.messages.size, 120);
+  assert.equal(client.failed.size, 0);
+  client.stop();
+});
+
+test("reconnecting retries failed decryptions and leaves already decrypted messages alone", async () => {
+  let deliver, rejectDecrypt = true, decrypts = 0;
+  const normal = signer(b);
+  const client = createMessaging({
+    pool: {
+      querySync: async () => [{ created_at: 1, tags: [["relay", "wss://inbox.example/"]] }],
+      subscribeMany(urls, filter, handlers) { deliver = handlers.onevent; return { close() {} }; },
+    },
+    getIdentity: () => bob, getRelays: () => [], onChange() {},
+    getSigner: () => ({ nip44: { async decrypt(...args) {
+      decrypts++;
+      if (rejectDecrypt) throw new Error("Permission denied");
+      return normal.nip44.decrypt(...args);
+    } } }),
+  });
+  const event = nip59.wrapEvent({ kind: 14, created_at: 100, tags: [["p", bob]], content: "retry me" }, a, bob);
+  await client.start();
+  await deliver(event);
+  assert.equal(client.failed.size, 1);
+  assert.equal(client.messages.size, 0);
+  rejectDecrypt = false;
+  await client.start();
+  assert.equal(client.failed.size, 0);
+  assert.equal(client.messages.size, 1);
+  const completed = decrypts;
+  await client.start();
+  await deliver(event);
+  assert.equal(decrypts, completed);
+  client.stop();
+});
 async function receipt({
   amount = "21000",
   requestAmount = "21000",

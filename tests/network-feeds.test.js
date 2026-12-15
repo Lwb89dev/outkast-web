@@ -191,6 +191,23 @@ test("language selection covers every EU official language plus Chinese Japanese
   assert.equal(detectLanguage(["xx"]), "en");
 });
 
+test("inbox routing reaches the exact requested public relays while feed routing stays restricted", async () => {
+  const requests = [], published = [];
+  const raw = {
+    subscribeMany(urls) { requests.push(urls); return { close() {} }; },
+    publish(urls) { published.push(urls); return [Promise.resolve()]; },
+  };
+  const feed = boundedPool(raw, ["wss://feed.example"]);
+  const inbox = boundedPool(raw, [], { configuredOnly: false });
+  const sub = inbox.subscribeMany(["wss://inbox.example", "ws://192.168.1.1", "wss://127.0.0.1"], { kinds: [1059] });
+  assert.deepEqual(requests.at(-1), ["wss://inbox.example"]);
+  await Promise.any(inbox.publish(["wss://recipient.example"], {}));
+  assert.deepEqual(published.at(-1), ["wss://recipient.example"]);
+  await assert.rejects(Promise.any(feed.publish(["wss://recipient.example"], {})));
+  assert.equal(published.length, 1);
+  sub.close();
+});
+
 test("all locale catalogs cover the UI and preserve placeholders and protocol names", async () => {
   const { readFileSync } = await import("node:fs");
   const source = JSON.parse(readFileSync("public/locales/it.json"));

@@ -23,57 +23,92 @@ export const relaySelection = (values, { local = [] } = {}) => {
     ),
   ].slice(0, MAX_RELAYS);
 };
-export function boundedPool(raw, initial, { getLocal = () => [] } = {}) {
+export function boundedPool(raw, initial, { getLocal = () => [], configuredOnly = true } = {}) {
   if (raw.seenOn instanceof Map) raw.seenOn = new BoundedMap(10000);
   const pick = (values) => relaySelection(values, { local: getLocal() });
   let selected = pick(initial);
   const records = new Set();
   const choose = (urls) => {
     const requested = pick(urls);
+    if (!configuredOnly) return requested;
     const allowed = requested.filter((u) => selected.includes(u));
     return allowed.length ? allowed : [...selected];
   };
   function subscribe(urls, filter, options = {}) {
     if (records.size >= 192)
       throw new Error("Troppe richieste relay contemporanee.");
-    const record = { urls, filter, options, inner: null, closed: false };
+    const record = { urls, filter, inner: null, previous: null, closed: false };
     const seen = new BoundedSet(4000);
-    let count = 0,
+    let count = 0, ready = false, version = 0,
       rotation;
-    const handlers = {
-      ...options,
-      alreadyHaveEvent: (id) =>
-        seen.has(id) || !!options.alreadyHaveEvent?.(id),
-      onevent(event) {
-        seen.add(event.id);
-        options.onevent?.(event);
-        // nostr-tools keeps an internal Set for the lifetime of a subscription.
-        // Rotate a long-running stream so that Set cannot grow indefinitely.
-        if (++count >= 4000 && !rotation && !record.closed)
-          rotation = setTimeout(() => {
-            rotation = null;
-            record.inner?.close();
-            start();
-          }, 0);
-      },
+    const scheduleRotation = () => {
+      // Finish the initial history first. Replaying it at each rotation can
+      // overflow the recent-id window and keep restarting an idle page forever.
+      if (count < 4000 || !ready || rotation || record.closed) return;
+      rotation = setTimeout(() => {
+        rotation = null;
+        start(true);
+      }, 0);
     };
-    record.handlers = handlers;
-    const start = () => {
+    const start = (liveOnly = false) => {
       if (record.closed) return;
+      const token = ++version;
       count = 0;
-      record.inner = raw.subscribeMany(
+      ready = false;
+      record.previous = record.inner;
+      const nextFilter = liveOnly ? { ...record.filter, limit: 0 } : record.filter;
+      let inner;
+      const handlers = {
+        ...options,
+        alreadyHaveEvent: (id) => seen.has(id) || !!options.alreadyHaveEvent?.(id),
+        onevent(event) {
+          if (record.closed || (token !== version && record.previous !== inner) || seen.has(event.id)) return;
+          seen.add(event.id);
+          options.onevent?.(event);
+          if (token === version) { count++; scheduleRotation(); }
+        },
+        oneose() {
+          if (record.closed || token !== version) return;
+          ready = true;
+          // The live-only request is already on the wire. Retain the normal
+          // history limit in nostr-tools' filter for a later socket reconnect.
+          if (liveOnly) {
+            if (record.filter.limit === undefined) delete nextFilter.limit;
+            else nextFilter.limit = record.filter.limit;
+          }
+          // Keep the old stream until the replacement is listening, including
+          // backdated gift wraps whose timestamps cannot be used as a cursor.
+          record.previous?.close();
+          record.previous = null;
+          options.oneose?.();
+          scheduleRotation();
+        },
+      };
+      inner = raw.subscribeMany(
         choose(record.urls),
-        record.filter,
+        nextFilter,
         handlers,
       );
+      record.inner = inner;
+      if (record.closed) inner.close();
     };
+    const stopInner = () => {
+      version++;
+      clearTimeout(rotation);
+      rotation = null;
+      const previous = record.previous, inner = record.inner;
+      record.previous = record.inner = null;
+      previous?.close();
+      inner?.close();
+    };
+    record.start = start;
+    record.stopInner = stopInner;
     records.add(record);
     start();
     const subscription = {
       close() {
         record.closed = true;
-        clearTimeout(rotation);
-        record.inner?.close();
+        stopInner();
         records.delete(record);
       },
     };
@@ -94,11 +129,11 @@ export function boundedPool(raw, initial, { getLocal = () => [] } = {}) {
           if (!next.length) throw new Error("Scegli almeno un relay.");
           const old = selected;
           selected = next;
-          for (const r of records) r.inner?.close();
+          for (const r of records) r.stopInner();
           raw.close?.(old.filter((u) => !next.includes(u)));
           for (const r of records)
             if (!r.closed)
-              r.inner = raw.subscribeMany(choose(r.urls), r.filter, r.handlers);
+              r.start();
         };
       if (key === "subscribeMany") return subscribe;
       if (key === "subscribeMap")
@@ -151,7 +186,7 @@ export function boundedPool(raw, initial, { getLocal = () => [] } = {}) {
       if (key === "publish")
         return (urls, ...args) => {
           const allowed = pick(urls).filter((url) =>
-            selected.includes(url),
+            !configuredOnly || selected.includes(url),
           );
           return allowed.length
             ? raw.publish(allowed, ...args)

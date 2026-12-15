@@ -13,6 +13,7 @@ import { resolve, join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
+import { rootCertificates } from "node:tls";
 import { chromium } from "@playwright/test";
 const binary = process.env.NGINX_BIN || "nginx";
 const mime = process.env.NGINX_MIME || "/etc/nginx/mime.types";
@@ -21,9 +22,12 @@ const port = 4188;
 let server;
 try {
   await mkdir(join(prefix, "logs"));
+  const certificates = join(prefix, "ca-bundle.pem");
+  await writeFile(certificates, rootCertificates.join("\n"));
   const config = (await readFile("deploy/nginx.conf", "utf8"))
     .replaceAll("__DIST__", resolve("dist"))
-    .replaceAll("__PORT__", String(port));
+    .replaceAll("__PORT__", String(port))
+    .replaceAll("__CA_BUNDLE__", certificates);
   await writeFile(join(prefix, "nginx.conf"), config);
   await copyFile(mime, join(prefix, "mime.types"));
   const checked = spawnSync(
