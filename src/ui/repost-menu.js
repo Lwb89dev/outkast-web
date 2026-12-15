@@ -61,7 +61,7 @@ export function createRepostMenu({ isReposted, onRepost, onQuote }) {
       };
       menu.querySelector("[data-repost-quote]").onclick = () => {
         close({ focus: false });
-        onQuote(note);
+        onQuote(note, button);
       };
       document.body.append(menu);
       place();

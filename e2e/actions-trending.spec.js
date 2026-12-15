@@ -54,15 +54,23 @@ test("repost opens a repost/quote menu without publishing; choosing Repost toggl
   await expect(repost).toHaveAttribute("aria-pressed", "false");
 });
 
-test("quoting from the repost menu inserts the note reference and focuses the composer; menu fits on a 320px phone", async ({ page }) => {
+test("quoting opens a modal preview without placing a raw reference in the page composer", async ({ page }) => {
   await richClient(page, { port: "" });
   const note = page.locator("#feed .note").first();
   await note.locator("[data-repost]").click();
   await page.locator("[data-repost-quote]").click();
   await expect(page.locator(".repost-menu")).toHaveCount(0);
-  await expect(page.locator("#note")).toHaveValue(/nostr:nevent1/);
-  await expect(page.locator("#note")).toBeFocused();
+  const dialog = page.locator(".quote-dialog[open]");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".quote-card")).toContainText("Has anyone done a marketplace");
+  await expect(dialog.locator("#quote-note")).toHaveValue("");
+  await expect(dialog.locator("#quote-note")).toBeFocused();
+  await expect(page.locator("#note")).toHaveValue("");
+  await expect(dialog).not.toContainText("nostr:nevent");
   expect(await published(page)).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(note.locator("[data-repost]")).toBeFocused();
   await page.setViewportSize({ width: 320, height: 740 });
   await note.locator("[data-repost]").click();
   const box = await page.locator(".repost-menu").boundingBox();

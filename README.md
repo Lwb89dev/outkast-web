@@ -38,6 +38,8 @@ Navigation is a side rail on desktop and a dock on mobile (below 900 px) with Ho
 
 Header transitions, dialog opening, button feedback and toasts use the Web Animations API and respect `prefers-reduced-motion`. Unchanged notes stay mounted during updates, preserving already loaded media, menus and the scroll anchor. Media detection scans links once before checking extensions, so long URL-like text cannot repeatedly block the main thread while rendering quotes or filtering the Media tab. Long-lived relay streams renew without replaying their full history, preventing repeated event storms after leaving the page open.
 
+Choosing **Quote** from a note or the repost menu opens a modal composer with the quoted note’s preview. Its comment, attachments, emoji and schedule have a separate draft per account and quoted note; closing or publishing it preserves the page’s existing draft. The Nostr reference is added when building the event, outside the editable comment. Quoting from a thread produces a quote without reply markers.
+
 For repeatable visual checks:
 
 ```sh

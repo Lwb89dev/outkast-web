@@ -7,10 +7,10 @@ export const MAX_POLL_OPTIONS = 20;
 export const emptyPoll = () => ({ options: ["", ""], type: "singlechoice", ends: "" });
 
 export function emptyDraft() {
-  return { text: "", reply: null, attachments: [], emojis: [], sensitive: false, poll: null, scheduleAt: null };
+  return { text: "", reply: null, quote: null, attachments: [], emojis: [], sensitive: false, poll: null, scheduleAt: null };
 }
 export function isEmptyDraft(draft) {
-  return !draft.text && !draft.reply && !draft.attachments?.length && !draft.poll && !draft.scheduleAt && !draft.sensitive;
+  return !draft.text && !draft.reply && !draft.quote && !draft.attachments?.length && !draft.poll && !draft.scheduleAt && !draft.sensitive;
 }
 // A draft belongs to a person and to a place: the home composer keeps its own text, and each conversation keeps
 // the reply typed there, so starting a new note never carries a half-written comment along.
@@ -38,6 +38,8 @@ export function readDraft(storage, identity, context = null) {
       sensitive: d.sensitive === true,
       poll: cleanPoll(d.poll),
       scheduleAt: Number.isSafeInteger(d.scheduleAt) && d.scheduleAt > 0 ? d.scheduleAt : null,
+      quote: d.quote && /^[a-f0-9]{64}$/.test(d.quote.id) && /^[a-f0-9]{64}$/.test(d.quote.pubkey)
+        ? { id: d.quote.id, pubkey: d.quote.pubkey } : null,
       reply:
         d.reply &&
         /^[a-f0-9]{64}$/.test(d.reply.id) &&
@@ -55,7 +57,12 @@ export function readDraft(storage, identity, context = null) {
   }
 }
 export function buildNote(draft, pubkey, { relays = [] } = {}) {
-  const text = draft.text.trim();
+  let text = draft.text.trim();
+  if (draft.quote) {
+    if (draft.reply || draft.poll) throw new Error("Una citazione non può essere una risposta o un sondaggio.");
+    const reference = "nostr:" + nip19.neventEncode({ id: draft.quote.id, author: draft.quote.pubkey });
+    text += (text ? "\n\n" : "") + reference;
+  }
   if (!text) throw new Error("Scrivi qualcosa prima di pubblicare.");
   const tags = draft.sensitive ? [["content-warning", "NSFW o contenuto sensibile"]] : [];
   for (const emoji of parseEmojiTags((draft.emojis || []).map((e) => ["emoji", e.shortcode, e.url])))

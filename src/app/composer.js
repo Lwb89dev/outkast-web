@@ -1,4 +1,3 @@
-import * as nip19 from "nostr-tools/nip19";
 import {
   emptyDraft,
   readDraft,
@@ -41,6 +40,8 @@ export function createComposer({
   gifSearch = null,
   // "Long form" hands what is typed so far to the article editor; the composer itself keeps its draft.
   onLongForm = null,
+  container = document,
+  idPrefix = "",
   storage = localStorage,
 }) {
   let emojiMod = null,
@@ -69,7 +70,14 @@ export function createComposer({
     return loaded.get(key);
   };
   let draft = load();
-  const $ = (selector) => document.querySelector(selector);
+  const selectorFor = (selector) => selector.replace(/#([\w-]+)/g, (_, id) => "#" + idPrefix + id);
+  const $ = (selector) => container.querySelector(selectorFor(selector));
+  function namespace(root) {
+    if (!idPrefix) return;
+    for (const node of root.querySelectorAll("[id],[for],[aria-controls]"))
+      for (const attribute of ["id", "for", "aria-controls"])
+        if (node.hasAttribute(attribute)) node.setAttribute(attribute, idPrefix + node.getAttribute(attribute));
+  }
 
   function persist(target, key) {
     loaded.set(key, target);
@@ -91,7 +99,7 @@ export function createComposer({
     const status = $("#draft-status");
     if (status)
       status.textContent =
-        draft.text || draft.reply || draft.attachments.length || draft.poll
+        draft.text || draft.reply || draft.quote || draft.attachments.length || draft.poll
           ? persisted ? "Bozza salvata" : "Bozza in memoria"
           : "Bozza locale";
   }
@@ -226,19 +234,20 @@ export function createComposer({
     if (!pop.isConnected || pop.hidden || pop.dataset.tool !== "gif") return;
     if (!gifClient) gifClient = createGifSearch();
     pop.innerHTML = `<div class="gif-bar"><input type="search" id="gif-query" placeholder="Cerca una GIF" aria-label="Cerca una GIF" autocomplete="off" maxlength="200"></div><div class="gif-topics">${GIF_TOPICS.map((t) => `<button type="button" data-gif-topic="${esc(t)}">${esc(t)}</button>`).join("")}</div><div class="gif-grid" id="gif-grid" role="group" aria-label="Risultati GIF" aria-busy="true"></div><p class="gif-status" id="gif-status" role="status" aria-live="polite"></p><p class="gif-credit" id="gif-credit"></p>`;
-    const query = pop.querySelector("#gif-query");
+    namespace(pop);
+    const query = $("#gif-query");
     const run = async () => {
       gifController?.abort();
       gifController = new AbortController();
-      const grid = pop.querySelector("#gif-grid"),
-        status = pop.querySelector("#gif-status");
+      const grid = $("#gif-grid"),
+        status = $("#gif-status");
       grid.setAttribute("aria-busy", "true");
       status.textContent = "Ricerca in corso…";
       try {
         const { results, source } = await gifClient.search(query.value, { signal: gifController.signal });
         if (!grid.isConnected) return;
         const info = GIF_SOURCES[source];
-        pop.querySelector("#gif-credit").innerHTML = `GIF da <a href="${info.url}" target="_blank" rel="noopener noreferrer">${esc(info.label)}</a> · la ricerca contatta ${esc(new URL(info.url).hostname)}.`;
+        $("#gif-credit").innerHTML = `GIF da <a href="${info.url}" target="_blank" rel="noopener noreferrer">${esc(info.label)}</a> · la ricerca contatta ${esc(new URL(info.url).hostname)}.`;
         grid.innerHTML = results
           .map(
             (g, i) =>
@@ -289,7 +298,8 @@ export function createComposer({
             .join("")}</ul>`
         : ""
     }`;
-    const field = pop.querySelector("#schedule-at");
+    namespace(pop);
+    const field = $("#schedule-at");
     const apply = () => {
       const ms = fromLocalInput(field.value);
       if (!ms || ms < Date.now() + 60_000) return message("Scegli un orario almeno un minuto nel futuro.");
@@ -298,8 +308,8 @@ export function createComposer({
       refresh();
       closeTool({ focus: true });
     };
-    pop.querySelector("#schedule-set").onclick = apply;
-    pop.querySelector("#schedule-clear").onclick = () => {
+    $("#schedule-set").onclick = apply;
+    $("#schedule-clear").onclick = () => {
       draft.scheduleAt = null;
       save();
       refresh();
@@ -490,11 +500,20 @@ export function createComposer({
       focusInput();
     },
     quote(note) {
-      draft.text +=
-        (draft.text ? "\n\n" : "") + "nostr:" + nip19.neventEncode({ id: note.id, author: note.pubkey });
+      draft.quote = { id: note.id, pubkey: note.pubkey };
+      draft.reply = null;
+      draft.poll = null;
       save();
       refresh();
       focusInput();
+    },
+    dispose() {
+      epoch++;
+      uploadController?.abort();
+      gifController?.abort();
+      clearTimeout(gifTimer);
+      stopOutside();
+      closeTool();
     },
     /** What a note written here would be right now: validated, with nothing sent anywhere. */
     snapshot({ replyTo = null } = {}) {
@@ -575,14 +594,16 @@ export function createComposer({
       }
       const tools = document.createElement("div");
       tools.className = "composer-tools";
-      tools.id = "composer-tools";
+      tools.id = idPrefix + "composer-tools";
       const toolButton = (name, label, glyph) =>
         `<button type="button" data-tool="${name}" title="${label}" aria-label="${label}" ${name === "poll" ? 'aria-pressed="false"' : 'aria-expanded="false" aria-controls="composer-popover"'}>${glyph}</button>`;
       tools.innerHTML = `<div id="composer-attachments" class="composer-attachments" hidden></div><div id="composer-poll" class="composer-poll" hidden></div><div class="composer-toolbar" role="toolbar" aria-label="Strumenti della nota">${toolButton("media", "Aggiungi foto o video", icon("image", 20))}${toolButton("gif", "Aggiungi una GIF", icon("gif", 20))}${inThread ? "" : toolButton("poll", "Aggiungi un sondaggio", icon("polls", 20))}${toolButton("emoji", "Inserisci un’emoji", icon("emoji", 20))}<button type="button" data-tool="schedule" title="Programma la pubblicazione" aria-label="Programma la pubblicazione" aria-expanded="false" aria-controls="composer-popover">${icon("clock", 20)}<b id="schedule-count" class="tool-count" hidden></b></button>${inThread || !onLongForm ? "" : `<button type="button" data-tool="longform" title="Scrivi un articolo (long form)" aria-label="Scrivi un articolo (long form)">${icon("file", 20)}</button>`}<input type="file" id="media-file" accept="${MEDIA_ACCEPT}" multiple hidden></div><p id="schedule-chip" class="schedule-chip" hidden></p><div id="composer-popover" class="composer-popover" hidden></div><span id="upload-status" role="status" aria-live="polite"></span>`;
+      namespace(tools);
       input.after(tools);
       const sensitive = document.createElement("label");
       sensitive.className = "sensitive-setting";
       sensitive.innerHTML = '<input type="checkbox" id="note-sensitive"> Contenuto NSFW o sensibile';
+      namespace(sensitive);
       tools.after(sensitive);
       sensitive.querySelector("input").onchange = (e) => {
         draft.sensitive = e.target.checked;
@@ -627,15 +648,15 @@ export function createComposer({
         }
       });
       const outside = (event) => {
-        if (tool && !event.target.closest?.("#composer-tools")) closeTool();
+        if (tool && !$("#composer-tools")?.contains(event.target)) closeTool();
       };
       document.addEventListener("pointerdown", outside);
       stopOutside = () => {
         clearTimeout(collapseTimer);
         document.removeEventListener("pointerdown", outside);
       };
-      document.querySelector("#publish").onclick = onPublish;
-      document.querySelector("#publish").title = "Pubblica (Ctrl/⌘ + Invio)";
+      $("#publish").onclick = () => onPublish();
+      $("#publish").title = "Pubblica (Ctrl/⌘ + Invio)";
       refresh();
     },
   };

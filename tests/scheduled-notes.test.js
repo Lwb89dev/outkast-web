@@ -97,6 +97,24 @@ test("drafts keep a separate slot for each conversation and for the home compose
   assert.ok(isEmptyDraft(emptyDraft()));
 });
 
+test("quote drafts keep the reference outside the editable text and publish it without reply markers", () => {
+  const storage = memory(), target = { id: "e".repeat(64), pubkey: "f".repeat(64) };
+  const draft = { ...emptyDraft(), text: "Il mio commento", quote: target };
+  const context = "quote:" + target.id;
+  storage.setItem(draftStorageKey(OWNER, context), JSON.stringify(draft));
+  const restored = readDraft(storage, OWNER, context);
+  assert.equal(restored.text, "Il mio commento");
+  assert.deepEqual(restored.quote, target);
+  assert.equal(isEmptyDraft({ ...emptyDraft(), quote: target }), false);
+  assert.equal(readDraft(storage, OWNER).text, "");
+  const event = buildNote(restored, OWNER);
+  assert.match(event.content, /^Il mio commento\n\nnostr:nevent1/);
+  assert.deepEqual(event.tags.filter((t) => t[0] === "q").map((t) => [t[1], t[3]]), [[target.id, target.pubkey]]);
+  assert.equal(event.tags.some((t) => t[0] === "e"), false);
+  assert.match(buildNote({ ...emptyDraft(), quote: target }, OWNER).content, /^nostr:nevent1/);
+  assert.throws(() => buildNote({ ...draft, reply: target }, OWNER), /citazione/);
+});
+
 test("a draft with a poll builds a poll event and refuses to be a reply", () => {
   const future = new Date(Date.now() + 86_400_000);
   const pad = (v) => String(v).padStart(2, "0");

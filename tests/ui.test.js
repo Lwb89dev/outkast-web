@@ -60,9 +60,13 @@ test("client navigation, identity, search, replies and deletion with simulated r
     assert.match(text("#feed"), /hello test/);
     assert.match(text("#search-results"), /Test article/);
     await press("[data-quote]");
-    assert.match($("#note").value, /nostr:nevent/);
+    await waitFor(() => $("#quote-note"), { what: "the quote dialog" });
+    assert.equal($("#quote-note").value, "");
+    assert.match(text(".quote-dialog .quote-preview"), /hello test/);
+    assert.equal($("#note").value, "");
+    await press("[data-quote-close]");
     await press('[data-view="global"]');
-    assert.match($("#note").value, /nostr:nevent/);
+    assert.equal($("#note").value, "");
     $("#note").value = "persist this draft";
     $("#note").dispatchEvent(new w.Event("input"));
     await press('[data-view="discover"]');

@@ -411,6 +411,7 @@ const stats = createNoteStats({
   },
 });
 let publishing = false;
+let quoteDialog = null;
 const scheduledNotes = createScheduledNotes();
 const composer = createComposer({
   getIdentity: () => pubkey,
@@ -700,11 +701,33 @@ async function openRepostMenu(button, note) {
       repostMenu ||= createRepostMenu({
         isReposted: (target) => !!stats.own(target.id, pubkey, 6).length,
         onRepost: (target) => interact(6, target, JSON.stringify(target)),
-        onQuote: (target) => composer.quote(target),
+        onQuote: (target, anchor) => openQuoteDialog(target, anchor),
       });
     }
     const anchor = button.isConnected ? button : document.querySelector(`[data-repost="${note.id}"]`);
     if (anchor) repostMenu.open(anchor, note);
+  } catch { message("Caricamento non riuscito."); }
+}
+async function openQuoteDialog(note, trigger) {
+  if (publishing) return message("Aspetta la fine dell’operazione in corso.");
+  const identity = pubkey;
+  try {
+    const { openQuoteComposer } = await import("./quote-dialog.js");
+    if (pubkey !== identity || !trigger?.isConnected) return;
+    quoteDialog?.close();
+    let opened;
+    opened = openQuoteComposer({
+      note, trigger, getIdentity: () => pubkey, getProfile: (key) => profiles.get(key), getSigner,
+      getRelays: () => relays, getEmojiLibrary, message, onPublish: publishComposer,
+      onCancelPublish: () => miningController?.abort(),
+      scheduled: {
+        list: () => pubkey ? scheduledNotes.list(pubkey) : [],
+        remove: (id) => { if (pubkey) scheduledNotes.remove(pubkey, id); armSchedule(); },
+        publishNow: sendScheduledNow,
+      },
+      onClose: () => { if (quoteDialog === opened) quoteDialog = null; },
+    });
+    quoteDialog = opened;
   } catch { message("Caricamento non riuscito."); }
 }
 const palette = createPalette({
@@ -797,6 +820,7 @@ function escape(s) {
   );
 }
 function render() {
+  quoteDialog?.close();
   interfaceUI.page(selected);
   orbit.render();
   if (!["global", "following", "wot", "trending", "articles"].includes(selected))
@@ -1162,7 +1186,7 @@ function bindFeedActions(feed) {
       if (note) zap(note.pubkey, note);
     } else if (button.dataset.quote) {
       const note = store.get(button.dataset.quote);
-      if (note) composer.quote(note);
+      if (note) openQuoteDialog(note, button);
     } else if (button.dataset.reply) {
       const note = store.get(button.dataset.reply);
       if (note) composer.reply(note);
@@ -1623,17 +1647,21 @@ function updateStatsNow() {
 }
 // Mines (if the person asked for proof of work), signs, routes and files one note. Shared by "Pubblica" and by
 // scheduled notes that come due, so both take exactly the same path to the relays.
-async function sendNote(template, { signal, onProgress } = {}) {
+async function sendNote(template, { signal, onProgress, onSending = () => {} } = {}) {
   const identity = pubkey;
   const mined = outgoingPow
     ? await mineEventLocally(template, outgoingPow, { signal, onProgress })
     : template;
+  signal?.throwIfAborted();
   if (pubkey !== identity) throw new Error("Sessione cambiata.");
   const event = await getSigner().signEvent(mined);
+  signal?.throwIfAborted();
   if (pubkey !== identity || event.pubkey !== identity || !verifyEvent(event))
     throw new Error("Sessione cambiata.");
   const destinations = await directory.destinations(event);
+  signal?.throwIfAborted();
   if (pubkey !== identity) throw new Error("Sessione cambiata.");
+  onSending();
   await publishRouted(destinations, event);
   ownPublishedIds.add(event.id);
   receiveNote(event);
@@ -1641,10 +1669,10 @@ async function sendNote(template, { signal, onProgress } = {}) {
 }
 const whenText = (ms) =>
   new Date(ms).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-function scheduleSnapshot(snapshot) {
+function scheduleSnapshot(snapshot, source = composer) {
   const { kind, tags, content } = snapshot.event;
   scheduledNotes.add(pubkey, { due: snapshot.scheduleAt, event: { kind, tags, content } });
-  composer.clear(snapshot);
+  source.clear(snapshot);
   composer.refreshScheduled();
   armSchedule();
   message(
@@ -1721,22 +1749,25 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) runScheduled();
 });
 window.addEventListener("online", () => runScheduled());
-async function publish() {
+function publish() {
+  return publishComposer(composer);
+}
+async function publishComposer(source, { onError = message, onSending } = {}) {
   if (publishing) return;
-  if (!pubkey) return message("Connetti prima un’estensione Nostr.");
+  if (!pubkey) return onError("Connetti prima un’estensione Nostr.");
   let snapshot;
   try {
-    if (selected === "thread" && !store.get(threadId))
-      return message("La nota selezionata non è disponibile.");
-    snapshot = composer.snapshot({
-      replyTo: selected === "thread" ? store.get(threadId) : null,
+    if (source === composer && selected === "thread" && !store.get(threadId))
+      return onError("La nota selezionata non è disponibile.");
+    snapshot = source.snapshot({
+      replyTo: source === composer && selected === "thread" ? store.get(threadId) : null,
     });
-    if (snapshot.scheduleAt) return scheduleSnapshot(snapshot);
+    if (snapshot.scheduleAt) { scheduleSnapshot(snapshot, source); return true; }
   } catch (err) {
-    return message(err.message);
+    return onError(err.message);
   }
   publishing = true;
-  composer.setBusy(true);
+  source.setBusy(true);
   try {
     miningController = new AbortController();
     const cancelMining = document.querySelector("#cancel-mining");
@@ -1747,6 +1778,7 @@ async function publish() {
     }
     await sendNote(snapshot.event, {
       signal: miningController.signal,
+      onSending,
       onProgress: () => {
         const status = document.querySelector("#mining-status");
         if (status) status.textContent = "Proof of work in corso…";
@@ -1754,13 +1786,14 @@ async function publish() {
     });
     miningController = null;
     document.querySelector("#mining-indicator").hidden = true;
-    composer.clear(snapshot);
+    source.clear(snapshot);
     message(snapshot.event.kind === 1068 ? "Sondaggio pubblicato." : "Nota pubblicata su almeno un relay.");
     feedback.celebrate("publish", document.querySelector("#publish"));
+    return true;
   } catch (error) {
-    message(
+    onError(
       error.name === "AbortError"
-        ? "Mining annullato: la bozza è conservata."
+        ? outgoingPow ? "Mining annullato: la bozza è conservata." : "Pubblicazione annullata: la bozza è conservata."
         : error.message ||
             "Pubblicazione non riuscita: controlla estensione e relay.",
     );
@@ -1771,13 +1804,14 @@ async function publish() {
     document.querySelector("#cancel-mining")?.setAttribute("hidden", "");
     const miningStatus = document.querySelector("#mining-status");
     if (miningStatus) miningStatus.textContent = "";
-    composer.setBusy(false);
+    source.setBusy(false);
   }
 }
 let restoring = false, restoreRetry = 0, restoreTimer = 0, manualRestoreTried = false, switching = false;
 // Releases everything that belongs to the signed-in identity. Sign-out and switching account both go through it, so
 // the two cannot drift. It neither tells the signer nor forgets the account: the caller decides that.
 function endSession({ draw = true } = {}) {
+  quoteDialog?.close();
   contactSub?.close();
   notificationSub?.close();
   chats.stop();
