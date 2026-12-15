@@ -29,13 +29,13 @@ const response = () => ({ statusCode: 200, headers: {}, setHeader(name, value) {
 test("the fixed proxy strips incoming credentials and returns only the follower number", async () => {
   const calls = [];
   const handler = createProfileCountsProxy({ fetchImpl: async (...args) => {
-    calls.push(args); return new Response('{"followers":1726,"follows":639,"notes":2606}');
+    calls.push(args); return new Response('{"followers":1726,"follows":639,"notes":2606}', { headers: { "content-type": "application/json" } });
   } });
   const res = response();
   await handler({ method: "GET", url: `/api/profile-counts?pubkey=${key}`, headers: { cookie: "private", authorization: "private" } }, res, () => assert.fail());
   assert.equal(res.body, '{"followers":1726}');
   assert.equal(calls[0][0], `https://nostrich.org/api/counts?pubkey=${key}`);
-  assert.equal(calls[0][1].headers, undefined);
+  assert.deepEqual(calls[0][1].headers, { Accept: "application/json", "Accept-Encoding": "identity" });
   assert.equal(calls[0][1].credentials, "omit");
   assert.equal(calls[0][1].redirect, "error");
   assert.equal(res.headers["Cache-Control"], "no-store");

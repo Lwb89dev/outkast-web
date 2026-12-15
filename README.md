@@ -1,6 +1,6 @@
 # OUTKAST web — client foundations
 
-A Nostr client with static application files. The browser talks to relays directly; a narrow same-origin proxy supplies public follower counts from Nostrich’s index. There is no OUTKAST relay, no Google service, no telemetry, no custodial wallet and no rewards.
+A Nostr client with static application files. The browser talks to relays directly; an optional same-origin endpoint can supply public follower counts from Nostrich’s index after explicit opt-in. There is no OUTKAST relay, no Google service, no telemetry, no custodial wallet and no rewards.
 
 ## Development
 
@@ -14,7 +14,9 @@ npm test
 
 `npm run build` produces `dist/`. The tests rebuild the application first and use simulated relays and wallets: they never publish real events and never spend funds.
 
-The development and preview servers include the follower-count proxy. Production serving with `deploy/nginx.conf` must render `__DIST__`, `__PORT__` and `__CA_BUNDLE__` (the absolute path to the host’s trusted PEM CA bundle). The proxy accepts only GET requests with one 64-character hexadecimal `pubkey`, verifies upstream TLS, and forwards neither browser headers nor request bodies. Plain static hosting without this endpoint falls back to relay counts. Set `OUTKAST_COUNT_INDEX=off` on the dev/preview process to disable the upstream; Playwright uses this setting and supplies synthetic responses.
+The development and preview servers include the optional follower-count endpoint. Browsers never call it unless **Settings → Privacy → Conteggio follower tramite Nostrich** is enabled; it is off by default, including for existing installations. Set `OUTKAST_COUNT_INDEX=off` to disable the dev/preview endpoint as well. Playwright disables it and supplies synthetic responses.
+
+The default production template remains usable with ordinary Nginx and serves the API as JSON `503 {}`; all client features use the relays. Render `__DIST__` and `__PORT__` as before, or use `node scripts/render-static-config.mjs --dist dist --port 4188`. To enable the index, see [the optional Nginx deployment](docs/FOLLOWER_INDEX.md). It uses the HTTP njs module inside Nginx, without a permanent Node backend. Do not retain the old raw `proxy_pass` location: both production and development now validate and rebuild the response using the same policy.
 
 ## Performance checks
 
@@ -55,7 +57,7 @@ Profile pictures from public HTTPS hosts load by default and can be switched off
 
 The profile card opens on hover, focus or tap of the avatar. Its actions are follow, DM, local block and mute. With the keyboard, Arrow Down enters the actions and Esc closes the card. Blocking hides content and prevents DMs in this client; muting leaves DMs available. Lists are separate per identity, and a block is never published as a public list.
 
-The following list comes from the profile’s latest signed kind 3 event. Follower counts prefer the public index used by the deployed nostrich.org (`https://nostrich.org/api/counts`), through `/api/profile-counts`; only the public profile key is sent, without cookies or a referrer. If the index is unavailable, the selected relays are queried with NIP-45 `COUNT`. Relays that do not answer, or answer zero, get a bounded fallback of up to 1,000 verified contact lists each. Relay counts are never summed; fallback authors are deduplicated and partial results show “+”. The interface identifies the source. Counts stay fresh for one hour in a cache of 400 profiles retained for 30 days; unknown responses never become zero. Changing the relay set invalidates the cache. Opening the follower list separately verifies candidates’ latest signed lists.
+The following list comes from the profile’s latest signed kind 3 event. Follower counts use the selected relays with NIP-45 `COUNT` by default. Relays that do not answer, or answer zero, get a bounded fallback of up to 1,000 verified contact lists each. Relay counts are never summed; fallback authors are deduplicated and partial results show “+”. Enabling the optional Nostrich index in Settings → Privacy queries `https://nostrich.org/api/counts` through `/api/profile-counts`. Nostrich receives the queried profile’s public key and the OUTKAST server’s IP, without directly receiving the browser’s IP. No incoming headers, cookies, credentials, bodies or private Nostr data are forwarded. The index is an external dependency with different coverage from the relays; disabling it or a service failure automatically uses relay counts. The interface identifies the source. Counts stay fresh for one hour in a cache of 400 profiles retained for 30 days; unknown responses never become zero. Changing relays or index consent invalidates the visible cache. Opening the follower list separately verifies candidates’ latest signed lists. [Privacy, limits, deployment and rollback](docs/FOLLOWER_INDEX.md).
 
 - **For you**: freshness, closeness in the network and interactions from distinct authors.
 - **Following**: chronological order of direct contacts. “Notes and replies” shows each reply below its parent note, with a connecting avatar rail; missing parents are fetched in batches and content filters still apply.

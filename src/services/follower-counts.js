@@ -1,7 +1,7 @@
 import { BoundedMap } from "../lib/bounded-collections.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
 
-// Prefer the public index; use COUNT and verified contact lists as fallback.
+// The external index requires explicit opt-in; otherwise use only relay data.
 // Relay counts overlap: take their maximum and deduplicate fallback authors.
 export const FOLLOWER_COUNT_FRESH_MS = 60 * 60 * 1000;
 const MAX_AGE_MS = 30 * 24 * FOLLOWER_COUNT_FRESH_MS;
@@ -11,11 +11,17 @@ const KEY = /^[a-f0-9]{64}$/;
 let serial = 0;
 
 export function createFollowerCounts({ pool, getRelays, onChange = () => {},
-  storage, now = Date.now, timeoutMs = 4000, getIndexedCount,
+  storage, now = Date.now, timeoutMs = 4000, getIndexedCount, isIndexEnabled = () => false,
 }) {
   const cache = new BoundedMap(400), pending = new Map(), attempts = new BoundedMap(400);
   const relaySet = () => [...new Set(getRelays())].sort();
-  const signature = (urls) => JSON.stringify(urls);
+  let policy;
+  function context() {
+    const urls = relaySet(), indexed = isIndexEnabled() === true;
+    const scope = JSON.stringify([urls, indexed]);
+    if (scope !== policy) { policy = scope; attempts.clear(); }
+    return { urls, indexed, scope };
+  }
   const valid = (row) => row && Number.isSafeInteger(row.count) && row.count >= 0
     && Number.isFinite(row.at) && row.at <= now() && now() - row.at <= MAX_AGE_MS
     && typeof row.relays === "string";
@@ -30,7 +36,7 @@ export function createFollowerCounts({ pool, getRelays, onChange = () => {},
     try { storage?.setItem(CACHE_KEY, JSON.stringify([...cache].filter(([, row]) => valid(row)))); } catch {}
   }
   function get(key) {
-    const row = cache.get(key), relays = signature(relaySet());
+    const row = cache.get(key), relays = context().scope;
     const hit = valid(row) && row.relays === relays ? row : null;
     return { count: hit?.count ?? null, at: hit?.at ?? null,
       capped: hit?.capped ?? false,
@@ -68,17 +74,18 @@ export function createFollowerCounts({ pool, getRelays, onChange = () => {},
     get,
     request(key) {
       if (!KEY.test(key)) return Promise.resolve(null);
-      const urls = relaySet(), token = key + signature(urls), state = get(key);
+      const { urls, indexed: useIndex, scope } = context(), token = key + scope, state = get(key);
       if (pending.has(token)) return pending.get(token);
       if (!state.stale || !urls.length || pending.size >= 16
         || now() - (attempts.get(token) ?? -Infinity) < 60000) return Promise.resolve(state.count);
       attempts.set(token, now());
       const work = (async () => {
-        const indexed = await Promise.resolve().then(() => getIndexedCount?.(key)).catch(() => undefined);
+        const indexed = await Promise.resolve().then(() => useIndex && context().scope === scope ? getIndexedCount?.(key) : undefined).catch(() => undefined);
+        if (context().scope !== scope) return get(key).count;
         if (Number.isSafeInteger(indexed) && indexed >= 0) {
-          if (signature(relaySet()) === signature(urls)) {
+          if (context().scope === scope) {
             cache.delete(key);
-            cache.set(key, { count: indexed, capped: false, source: "index", at: now(), relays: signature(urls) });
+            cache.set(key, { count: indexed, capped: false, source: "index", at: now(), relays: scope });
             persist();
           }
           return get(key).count;
@@ -101,9 +108,9 @@ export function createFollowerCounts({ pool, getRelays, onChange = () => {},
         }
         const followers = [...latest.values()].filter((e) => e.tags.some((t) => t[0] === "p" && t[1] === key));
         if (followers.length) known.push(followers.length);
-        if (known.length && signature(relaySet()) === signature(urls)) {
+        if (known.length && context().scope === scope) {
           cache.delete(key);
-          cache.set(key, { count: Math.max(...known), capped: answers.some((n) => n === undefined) || followers.length > 0, source: "relay", at: now(), relays: signature(urls) });
+          cache.set(key, { count: Math.max(...known), capped: answers.some((n) => n === undefined) || followers.length > 0, source: "relay", at: now(), relays: scope });
           persist();
         }
         return get(key).count;

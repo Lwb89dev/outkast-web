@@ -69,7 +69,7 @@ Malformed profiles are reduced to bounded string fields, including in the search
 
 ## Static server and DDoS
 
-`deploy/nginx.conf` is a local template for the `dist` directory only, on `127.0.0.1`. No API, proxy, relay or file upload is exposed. It serves allowed paths, denies sources, dotfiles and maps, accepts GET/HEAD and applies CSP, anti-framing, no-referrer, nosniff and browser-feature restriction headers. No access log with IPs, URLs or parameters is written. Hashed assets can be kept; the shell, service worker, fonts and catalogs are revalidated.
+`deploy/nginx.conf` is a local template for the `dist` directory, on `127.0.0.1`. Its default follower-count route fails closed with JSON 503; the rest is static. The optional [validated njs index endpoint](docs/FOLLOWER_INDEX.md) uses shared validation, bounded caches, backoff and dedicated API budgets, without a permanent Node backend. The template serves allowed paths, denies sources, dotfiles and maps, accepts GET/HEAD and applies CSP, anti-framing, no-referrer, nosniff and browser-feature restriction headers. No access log with IPs, URLs or parameters is written. Hashed assets can be kept; the shell, service worker, fonts and catalogs are revalidated.
 
 Initial limits: 10 requests/s per IP with a burst of 120, 64 active requests/connections per IP and 256 per origin; headers, body, keepalive and timeouts are limited. They must be sized with real traffic and users behind NAT. Behind a TLS terminator only the trusted proxy addresses must be configured to derive the real IP: otherwise the proxy shares the budget of all users. Do not enable generic trust in `X-Forwarded-For`.
 

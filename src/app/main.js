@@ -268,6 +268,7 @@ const followerCounts = createFollowerCounts({
   pool,
   getRelays: () => relays,
   getIndexedCount: indexedFollowers,
+  isIndexEnabled: () => getPreferences().followerIndex,
   onChange: (key) => {
     if (selected === "profile" && profileKey === key) updateProfileCounts();
   },
@@ -3775,7 +3776,11 @@ store.subscribe((batch) => {
   });
 });
 window.addEventListener("outkast-nip05", () => { if (["discover", "trending"].includes(selected)) { drawNotes(); drawSearchResults(); } orbit.refresh(); });
-window.addEventListener("outkast-preferences", () => { drawNotes(); social.refresh?.(); updateBadges(); if (selected === "notifications") notificationsPage.refresh(); });
+window.addEventListener("outkast-preferences", () => {
+  drawNotes(); social.refresh?.(); updateBadges();
+  if (selected === "notifications") notificationsPage.refresh();
+  if (selected === "profile") { updateProfileCounts(); void followerCounts.request(profileKey); }
+});
 window.addEventListener("outkast-privacy", () => {
   drawNotes();
   cards.refresh();

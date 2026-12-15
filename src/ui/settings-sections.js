@@ -271,13 +271,15 @@ export function privacySection({ message, privacy, onClearProfiles }) {
       toggle("privacy-media", "Carica le immagini delle note", "Foto, video e audio allegati alle note, direttamente dai server che li ospitano. Disattivato, restano semplici link.", privacy.enabled("media")) +
         toggle("privacy-avatars", "Carica le immagini dei profili", "Foto profilo e copertine dai server degli autori.", privacy.enabled("avatars")) +
         toggle("privacy-zaps", "Verifica gli zap contattando i provider Lightning", "Gli zap non verificati non vengono conteggiati. Puoi verificare una nota dal suo menu.", privacy.enabled("zap-verification")) +
-        toggle("pref-nip05Verification", "Verifica automaticamente gli identificativi NIP-05", "Contatta il dominio dell’identificativo per mostrare il badge.", prefs.nip05Verification),
+        toggle("pref-nip05Verification", "Verifica automaticamente gli identificativi NIP-05", "Contatta il dominio dell’identificativo per mostrare il badge.", prefs.nip05Verification) +
+        toggle("pref-followerIndex", "Conteggio follower tramite Nostrich", "Facoltativo, disattivato per impostazione predefinita. Il server OUTKAST interroga l’indice pubblico di Nostrich: trasmette solo la chiave pubblica del profilo consultato. Nostrich vede l’IP del server OUTKAST, senza ricevere direttamente il tuo IP. Disattivato o non disponibile, il conteggio usa i relay selezionati.", prefs.followerIndex),
     ),
   );
   connections.querySelector("#privacy-media").addEventListener("change", (e) => privacy.set("media", e.target.checked));
   connections.querySelector("#privacy-avatars").addEventListener("change", (e) => privacy.set("avatars", e.target.checked));
   connections.querySelector("#privacy-zaps").addEventListener("change", (e) => privacy.set("zap-verification", e.target.checked));
   connections.querySelector("#pref-nip05Verification").addEventListener("change", (e) => save(message, "nip05Verification", e.target.checked));
+  connections.querySelector("#pref-followerIndex").addEventListener("change", (e) => save(message, "followerIndex", e.target.checked));
   const data = el(
     panel(
       "Dati su questo dispositivo",

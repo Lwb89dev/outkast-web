@@ -148,6 +148,7 @@ test("the public index supplies the follower figure before any relay counts, wit
   const f = fixture();
   let requests = 0;
   f.options.getIndexedCount = async (profile) => { assert.equal(profile, key); requests++; return 1726; };
+  f.options.isIndexEnabled = () => true;
   const counts = createFollowerCounts(f.options);
   assert.equal(await counts.request(key), 1726);
   assert.equal(counts.get(key).source, "index");
@@ -164,9 +165,48 @@ test("the public index supplies the follower figure before any relay counts, wit
 
 test("unavailable, malformed or throwing index responses fall back to the selected relays", async () => {
   for (const getIndexedCount of [async () => undefined, async () => -1, async () => "1726", () => { throw new Error("offline"); }]) {
-    const f = fixture(), counts = createFollowerCounts({ ...f.options, getIndexedCount });
+    const f = fixture(), counts = createFollowerCounts({ ...f.options, getIndexedCount, isIndexEnabled: () => true });
     assert.equal(await counts.request(key), 150);
     assert.equal(counts.get(key).source, "relay");
     assert.equal(f.calls.length, 2);
   }
+});
+
+test("the index is off by default and changing consent invalidates cached figures immediately", async () => {
+  const f = fixture();
+  let enabled = false, calls = 0;
+  const getIndexedCount = async () => { calls++; return 1726; };
+  assert.equal(await createFollowerCounts({ ...f.options, getIndexedCount }).request(key), 150);
+  assert.equal(calls, 0);
+  const options = { ...f.options, getIndexedCount, isIndexEnabled: () => enabled };
+  const counts = createFollowerCounts(options);
+  enabled = true;
+  assert.equal(counts.get(key).count, null);
+  assert.equal(await counts.request(key), 1726);
+  enabled = false;
+  assert.equal(counts.get(key).count, null);
+  assert.equal(createFollowerCounts(options).get(key).count, null);
+  assert.equal(await counts.request(key), 150);
+  enabled = true;
+  assert.equal(await counts.request(key), 1726);
+  assert.equal(calls, 2);
+});
+
+test("turning the index off ignores an in-flight response and coalesces relay requests", async () => {
+  const f = fixture();
+  let enabled = true, release, started;
+  const entered = new Promise((resolve) => { started = resolve; });
+  const counts = createFollowerCounts({ ...f.options, isIndexEnabled: () => enabled,
+    getIndexedCount: () => { started(); return new Promise((resolve) => { release = resolve; }); },
+  });
+  const old = counts.request(key);
+  await entered;
+  enabled = false;
+  const first = counts.request(key), second = counts.request(key);
+  assert.equal(first, second);
+  assert.equal(await first, 150);
+  release(1726);
+  await old;
+  assert.equal(counts.get(key).count, 150);
+  assert.equal(counts.get(key).source, "relay");
 });

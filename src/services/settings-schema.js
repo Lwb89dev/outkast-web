@@ -18,6 +18,7 @@ export const SETTINGS_SCHEMA = [
   { section:"preferences", key:"zapPresets", label:"Importi rapidi zap", type:"numbers", maximumItems:8 },
   { section:"preferences", key:"customFeeds", label:"Feed personalizzati", type:"feeds", maximumItems:20 },
   { section:"privacy", key:"nip05Verification", label:"Verifica automaticamente gli identificativi NIP-05", type:"boolean" },
+  { section:"privacy", key:"followerIndex", label:"Conteggio follower tramite Nostrich", type:"boolean" },
   { section:"console", key:"developerMode", label:"Diagnostica locale", type:"boolean" },
 ];
 export const SETTINGS_ACTIONS = [
