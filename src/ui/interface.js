@@ -64,7 +64,8 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
     afterOrbit(() => {
       document.querySelector(`.nav[data-view="${view}"]`)?.click();
       if (focus) content.focus({ preventScroll: true });
-      window.scrollTo?.({ top: 0, behavior: reduced() ? "instant" : "smooth" });
+      if (!pageSkipScroll.size)
+        window.scrollTo?.({ top: 0, behavior: reduced() ? "instant" : "smooth" });
     });
   }
   function openComposer() {

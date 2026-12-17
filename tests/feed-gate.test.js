@@ -101,6 +101,21 @@ test("each view and each account keeps its own state; reset starts over", () => 
   assert.equal(gate.isFrozen("home|alice"), false);
 });
 
+test("freeze locks a loading list immediately on scroll and isPinned protects displayed posts from eviction", () => {
+  const c = clock();
+  const gate = createFeedGate({ settleMs: 3500, now: c.now });
+  const initial = [note("n3", 300), note("n2", 200), note("n1", 100)];
+  assert.equal(gate.update("home", initial).phase, "loading");
+  assert.equal(gate.freeze("home"), true);
+  assert.equal(gate.isFrozen("home"), true);
+  assert.equal(gate.isPinned("n3"), true);
+  assert.equal(gate.isPinned("n999"), false);
+  // New arrivals after freeze while scrolling never displace or drop the visible posts.
+  const out = gate.update("home", [note("n4", 400), ...initial]);
+  assert.deepEqual(ids(out), ["n3", "n2", "n1"]);
+  assert.equal(out.pending, 1);
+});
+
 // "Per te" is ranked by score, so a note that just arrived can rank far down. Asking for the latest must still
 // put what arrived in front, newest first, and leave everything the person already has exactly where it was.
 test("keepOrder refresh puts the arrivals in front and keeps the rest of the list as it was", () => {

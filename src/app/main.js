@@ -11,7 +11,7 @@ import { getPreferences, loadPreferences, hiddenByPreferences } from "../service
 import { identityLabel, initIdentityBadges, verifiedIdentity, cachedVerifiedIdentity } from "../ui/identity.js";
 import { initSensitiveContent } from "../lib/sensitive.js";
 import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
-import { BoundedMap } from "../lib/bounded-collections.js";
+import { BoundedMap, BoundedSet } from "../lib/bounded-collections.js";
 import {
   privacyEnabled,
   setPrivacy,
@@ -53,7 +53,7 @@ import { guardedWebSocket } from "../services/guarded-socket.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
 import { renderShell, noteActions, noteMenu, destinations } from "../ui/shell.js";
 import { createFollowingMenu } from "../ui/following-menu.js";
-import { createInterface } from "../ui/interface.js";
+import { createInterface, pageSkipScroll } from "../ui/interface.js";
 import { icon, labelButton } from "../ui/icons.js";
 import { createPublisher } from "../services/publisher.js";
 import { createRelayAccess } from "../services/relay-access.js";
@@ -208,30 +208,51 @@ const profileCache = createProfiles({
   onChange: profileChanged,
 });
 profiles = profileCache.profiles;
-// Quoted notes: resolved from what we already hold; missing ones are fetched in one small batch.
-const askedQuotes = new Set(), pendingQuotes = new Set();
-let quoteTimer;
+// Quoted notes: resolved from what we already hold; missing ones stream in as soon as any relay answers.
+const askedQuotes = new BoundedSet(1000), pendingQuotes = new Set();
+const QUOTABLE_EVENT_KINDS = new Set([1, 20, 1068, 1111, 30023]);
+let quoteTimer = null;
 function requestReferencedNote(id) {
-  if (store.get(id) || askedQuotes.has(id) || askedQuotes.size > 600) return;
+  if (!id || store.get(id) || askedQuotes.has(id)) return;
   askedQuotes.add(id);
   pendingQuotes.add(id);
-  clearTimeout(quoteTimer);
-  quoteTimer = setTimeout(flushQuotes, 250);
+  if (!quoteTimer) quoteTimer = setTimeout(flushQuotes, 80);
 }
-async function flushQuotes() {
+function flushQuotes() {
+  quoteTimer = null;
   const ids = [...pendingQuotes].slice(0, 40);
   ids.forEach((id) => pendingQuotes.delete(id));
   if (!ids.length) return;
+  if (pendingQuotes.size) quoteTimer = setTimeout(flushQuotes, 150);
+  const remaining = new Set(ids);
+  let sub, done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    sub?.close();
+  };
+  const timer = setTimeout(finish, 6500);
+  timer.unref?.();
   try {
-    const events = await pool.querySync(relays, { ids, limit: ids.length });
-    let found = false;
-    for (const e of events) if ([1, 1111].includes(e.kind) && store.put(e)) { found = true; fetchProfile(e.pubkey); }
-    if (found) {
-      drawNotes();
-      if (selected === "notifications") notificationsPage.refresh();
-    }
-  } catch {}
-  if (pendingQuotes.size) quoteTimer = setTimeout(flushQuotes, 400);
+    sub = pool.subscribeMany(relays, { ids, limit: ids.length }, {
+      onevent(e) {
+        if (!QUOTABLE_EVENT_KINDS.has(e.kind)) return;
+        remaining.delete(e.id);
+        if (store.put(e)) {
+          fetchProfile(e.pubkey);
+          drawNotes();
+          if (selected === "notifications") notificationsPage.refresh();
+          if (["article", "community"].includes(selected)) social.refresh?.();
+        }
+        if (!remaining.size) finish();
+      },
+      oneose: finish,
+    });
+    if (done) sub?.close();
+  } catch {
+    finish();
+  }
 }
 configureContent({
   getProfile: (key) => profiles.get(key),
@@ -287,7 +308,10 @@ let feedLoadEpoch = 0,
   lastHasMoreLocal = false,
   feedObserver = null,
   observedSentinel = null,
-  scrollCheckFrame = null;
+  scrollCheckFrame = null,
+  lastLoadMoreAt = 0,
+  threadOrigin = null,
+  pendingScrollRestore = null;
 function resetFeedPagination() {
   visibleLimit = 40;
   feedLoadEpoch++;
@@ -975,6 +999,16 @@ function render() {
   };
   mountFeedControls();
   drawNotes();
+  if (pendingScrollRestore !== null) {
+    const y = pendingScrollRestore;
+    pendingScrollRestore = null;
+    drawNotesNow();
+    window.scrollTo?.({ top: y, behavior: "instant" });
+    requestAnimationFrame(() => {
+      window.scrollTo?.({ top: y, behavior: "instant" });
+      pageSkipScroll.clear();
+    });
+  }
 }
 let drawFrame = null, drawDelay = null;
 const drawnTimelines = new Set();
@@ -1273,6 +1307,7 @@ function updateFeedSentinel() {
 }
 function maybeLoadMore() {
   if (loadingMore || !canPaginateFeed()) return;
+  if (Date.now() - lastLoadMoreAt < 350) return;
   const sentinel = document.querySelector("#feed-sentinel");
   if (!sentinel || sentinel.hidden) return;
   const scrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 0;
@@ -1286,6 +1321,9 @@ function maybeLoadMore() {
 window.addEventListener(
   "scroll",
   () => {
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    if (y > 80 && GATED_VIEWS.has(selected) && lastRenderedItems.length && !feedGate.isFrozen(gateKey(selected)))
+      feedGate.freeze(gateKey(selected));
     if (scrollCheckFrame !== null || loadingMore || feedExhausted) return;
     scrollCheckFrame = requestAnimationFrame(() => {
       scrollCheckFrame = null;
@@ -1450,7 +1488,7 @@ function drawNotesNow() {
           tree.get(n.id)?.guides?.map((v) => (v ? 1 : 0)).join(""),
           tree.get(n.id)?.missingParent || "",
           collapsedBranches.has(n.id),
-          quotedIds(n).map((id) => (store.get(id) ? 1 : 0)).join(""),
+          quotedIds(n).map((id) => { const q = store.get(id); return q ? `${q.id}:${profileRevision(profiles.get(q.pubkey))}` : "0"; }).join(","),
         ]),
         render: () => {
           const p = profiles.get(n.pubkey) || {};
@@ -2118,12 +2156,25 @@ document.querySelectorAll(".nav").forEach(
         return;
       }
       const targetView = b.dataset.view === "global" ? homeFeedMode() : b.dataset.view;
-      const sameView = selected === targetView;
-      selected = targetView;
+      const returningFromThread =
+        selected === "thread" &&
+        threadOrigin &&
+        (b.dataset.view === "global" || targetView === threadOrigin.view);
+      const nextView = returningFromThread ? threadOrigin.view : targetView;
+      const sameView = selected === nextView;
+      selected = nextView;
       socialId = "";
       setRoute(selected);
-      resetFeedPagination();
-      if (personNavigated) refreshTimeline(selected);
+      if (returningFromThread) {
+        visibleLimit = Math.max(40, threadOrigin.visibleLimit || 40);
+        pendingScrollRestore = threadOrigin.scrollY;
+        pageSkipScroll.add(selected);
+        threadOrigin = null;
+      } else {
+        if (selected !== "thread") threadOrigin = null;
+        resetFeedPagination();
+        if (personNavigated) refreshTimeline(selected);
+      }
       if (profileSub) {
         profileSub.close();
         profileSub = null;
@@ -2142,7 +2193,7 @@ document.querySelectorAll(".nav").forEach(
         .forEach((n) => n.classList.toggle("active", n === b));
       render();
       // Tapping the page you are already on means "take me to the top" (a view change scrolls by itself).
-      if (personNavigated && sameView) scrollToTop();
+      if (personNavigated && sameView && !returningFromThread) scrollToTop();
     }),
 );
 render();
@@ -2309,7 +2360,7 @@ function loadFollows() {
           wotMinimum,
         );
         startFollowing();
-        if (follows.size && selected === "global" && !userPickedFeed) {
+        if (follows.size && selected === "global" && !userPickedFeed && (window.scrollY || 0) < 80) {
           selected = "following";
           resetFeedPagination();
           mountFeedControls();
@@ -2330,7 +2381,13 @@ function receiveNote(e, { draw = true } = {}) {
   if (selected === "thread") thread.remember(e);
   if (!notes.has(e.id)) {
     notes.set(e.id, e);
-    if (notes.size > 2000) notes.delete(notes.keys().next().value);
+    if (notes.size > 4000) {
+      for (const oldId of notes.keys()) {
+        if (oldId === e.id || feedGate.isPinned(oldId)) continue;
+        notes.delete(oldId);
+        if (notes.size <= 4000) break;
+      }
+    }
     fetchProfile(e.pubkey);
     orbit.record(e.created_at);
     if (draw) {
@@ -2371,7 +2428,13 @@ function profileChanged(key, profile) {
   )
     paintSettings();
   else if (selected === "messages") messagesPage.refresh();
-  else drawNotes();
+  else if (
+    !GATED_VIEWS.has(selected) ||
+    lastRenderedItems.some(
+      (n) => n.pubkey === key || quotedIds(n).some((id) => store.get(id)?.pubkey === key),
+    )
+  )
+    drawNotes();
 }
 async function startFollowing() {
   const token = ++followingGeneration;
@@ -2908,12 +2971,16 @@ function mountAccountSettings(host) {
 
 function openThread(id) {
   if (!/^[a-f0-9]{64}$/.test(id)) return;
-  if (selected !== "thread")
+  if (selected !== "thread") {
+    const scrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    if (GATED_VIEWS.has(selected))
+      threadOrigin = { view: selected, scrollY, visibleLimit, focusNote: id };
     history.replaceState(
-      { ...history.state, scrollY: window.scrollY, focusNote: id },
+      { ...history.state, scrollY, focusNote: id },
       "",
       location.href,
     );
+  }
   if (threadId !== id) collapsedBranches.clear();
   threadId = id;
   pendingThreadFocus = id;
@@ -3220,12 +3287,13 @@ async function loadMore(items) {
     }
     if (GATED_VIEWS.has(view)) {
       const key = gateKey(view);
+      if (!feedGate.isFrozen(key) && items.length) feedGate.freeze(key);
       const buffered = feedGate.more(key, timelineNotes(view), 40);
       if (buffered.length) {
         visibleLimit += buffered.length;
         addedVisible += buffered.length;
         drawNotesNow();
-        if (addedVisible >= 20) return;
+        return;
       }
       if (view === "following" && !follows.size) {
         feedExhausted = true;
@@ -3353,8 +3421,13 @@ async function loadMore(items) {
   } finally {
     if (epoch === feedLoadEpoch) {
       loadingMore = false;
+      lastLoadMoreAt = Date.now();
       updateFeedSentinel();
-      if (addedVisible > 0 && !feedExhausted)
+      if (
+        addedVisible > 0 &&
+        !feedExhausted &&
+        document.documentElement.scrollHeight <= window.innerHeight + 80
+      )
         requestAnimationFrame(maybeLoadMore);
     }
   }
@@ -3428,7 +3501,14 @@ function applyRoute() {
   else if (route.page === "profile") openProfile(route.id);
   else if (route.page === "thread") openEvent(route.id);
   else if (["wot", "trending"].includes(route.page)) {
+    const returningFromThread = selected === "thread" && threadOrigin?.view === route.page;
     selected = route.page;
+    if (returningFromThread) {
+      visibleLimit = Math.max(40, threadOrigin.visibleLimit || 40);
+      pendingScrollRestore = threadOrigin.scrollY;
+      pageSkipScroll.add(selected);
+      threadOrigin = null;
+    }
     render();
   } else document.querySelector(`[data-view="${route.page}"]`)?.click();
 }
@@ -4105,6 +4185,7 @@ function applyRelaySelection(values) {
   if (!next.length) return;
   if (next.join(",") === relays.join(",")) return;
   relays = next;
+  askedQuotes.clear();
   pool.selectRelays(relays);
   startGlobalFeed();
   if (pubkey) {
@@ -4116,6 +4197,7 @@ function applyRelaySelection(values) {
     startFollowing();
   }
   drawTrustStatus();
+  drawNotes();
 }
 async function loadOwnRelays() {
   const identity = pubkey;
@@ -4136,7 +4218,8 @@ async function loadOwnRelays() {
 function scheduleFeedRefresh() {
   clearTimeout(feedRefreshTimer);
   feedRefreshTimer = setTimeout(() => {
-    if (["global", "trending", "discover"].includes(selected)) { drawNotes(); drawSearchResults(); }
+    if (selected === "discover") { drawNotes(); drawSearchResults(); return; }
+    if (["global", "trending"].includes(selected) && !feedGate.isFrozen(gateKey(selected))) drawNotes();
   }, 180);
 }
 function composerAvatar() {

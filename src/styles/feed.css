@@ -421,51 +421,86 @@
   font-size: var(--fs-sm);
   text-align: center;
 }
-.note-gallery {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
+.gallery-shell {
+  position: relative;
+  display: block;
   margin-top: 10px;
-  overflow: hidden;
+}
+.note-gallery {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--line);
+}
+.note-gallery::-webkit-scrollbar {
+  display: none;
 }
 .note-gallery .media-frame,
 .note-gallery video.note-media {
+  flex: 0 0 min(78%, 360px);
+  scroll-snap-align: start;
   margin: 0;
-  border-radius: 0;
-  box-shadow: none;
-  aspect-ratio: 1 / 1;
-  max-height: none;
+  border-radius: var(--r-md);
+  box-shadow: 0 0 0 1px var(--line);
+  aspect-ratio: 4 / 3;
+  max-height: 360px;
+}
+.note-gallery[data-n="2"] .media-frame,
+.note-gallery[data-n="2"] video.note-media {
+  flex: 0 0 calc(50% - 3px);
 }
 .note-gallery video.note-media {
   width: 100%;
-  height: 100%;
+  height: auto;
   object-fit: cover;
 }
 .note-gallery .media-frame:has(img[data-loaded]) {
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 4 / 3;
 }
 .note-gallery .media-frame img.note-media,
 .note-gallery .media-frame:has(img[data-loaded]) img.note-media {
   height: 100%;
   object-fit: cover;
 }
-.note-gallery[data-n="2"] {
-  grid-template-columns: 1fr 1fr;
+.gallery-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--scrim);
+  color: #fff;
+  box-shadow: var(--shadow-2);
 }
-.note-gallery[data-n="3"] {
-  grid-template-columns: 1.2fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  aspect-ratio: 16 / 10;
+.gallery-nav:hover {
+  background: rgba(0, 0, 0, 0.85);
+  border-color: var(--edge-lit);
 }
-.note-gallery[data-n="3"] .media-frame,
-.note-gallery[data-n="3"] video.note-media {
-  aspect-ratio: auto !important;
+.gallery-prev {
+  left: 8px;
 }
-.note-gallery[data-n="3"] .media-frame:first-child,
-.note-gallery[data-n="3"] video.note-media:first-child {
-  grid-row: span 2;
+.gallery-next {
+  right: 8px;
+}
+@media (pointer: coarse) {
+  .gallery-nav {
+    display: none;
+  }
 }
 video.note-media {
   display: block;
@@ -993,8 +1028,6 @@ details[open] > .note-menu {
   padding: 12px 14px;
   border-radius: var(--r-lg);
   background: var(--glass-sheen), var(--e2);
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  backdrop-filter: blur(var(--glass-blur));
   border: 1px solid var(--line);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   transition:
@@ -1034,6 +1067,10 @@ details[open] > .note-menu {
   resize: none;
   field-sizing: content;
   max-height: 46dvh;
+  transition: none;
+}
+.composer textarea:hover {
+  border-color: transparent;
 }
 .composer textarea:focus {
   box-shadow: none;
@@ -1742,6 +1779,12 @@ details[open] > .note-menu {
 .emoji-more { width: 100%; font-size: var(--fs-sm); }
 .emoji-pack-publish { border-top: 1px solid var(--line); padding-top: 6px; }
 .emoji-pack-publish button { width: 100%; font-size: var(--fs-sm); }
+.reaction-picker.reaction-picker-compact {
+  display: inline-flex;
+  padding: 5px 6px;
+  overflow: visible;
+  border-radius: var(--r-pill);
+}
 .reaction-quick {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
@@ -1767,6 +1810,27 @@ details[open] > .note-menu {
 .reaction-quick button {
   min-width: 0;
   padding-inline: 0;
+}
+.reaction-quick.reaction-quick-compact {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.reaction-quick.reaction-quick-compact button {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+.reaction-quick.reaction-quick-compact .reaction-expand {
+  color: var(--text-2);
+}
+.reaction-quick.reaction-quick-compact .reaction-expand:hover {
+  color: var(--text);
 }
 .reaction-quick button:hover,
 .reaction-group button:hover,

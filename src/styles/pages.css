@@ -693,13 +693,24 @@ details.advanced-search[open] > summary {
   overflow-wrap: anywhere;
 }
 .notification-item .note-content > .media-frame,
+.notification-item .note-content > .gallery-shell,
 .notification-item .note-content > .note-gallery,
 .notification-item .note-content > video.note-media,
 .notification-item .sensitive-content > .media-frame,
+.notification-item .sensitive-content > .gallery-shell,
 .notification-item .sensitive-content > .note-gallery,
 .notification-item .sensitive-content > video.note-media {
   max-width: 420px;
   margin-top: 8px;
+}
+.notification-item .note-gallery .media-frame,
+.notification-item .note-gallery video.note-media {
+  flex: 0 0 min(78%, 260px);
+  max-height: 220px;
+}
+.notification-item .note-gallery[data-n="2"] .media-frame,
+.notification-item .note-gallery[data-n="2"] video.note-media {
+  flex: 0 0 calc(50% - 3px);
 }
 .notification-actions {
   display: flex;

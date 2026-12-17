@@ -77,6 +77,20 @@ export function createFeedGate({ settleMs = 3500, quietMs = 700, now = () => Dat
       views.set(key, next);
     },
     isFrozen: (key) => views.get(key)?.phase === "frozen",
+    // Lock a non-empty loading list immediately (e.g. as soon as the person starts scrolling).
+    freeze(key) {
+      const v = views.get(key);
+      if (!v || v.phase !== "loading" || !v.order.length) return false;
+      v.phase = "frozen";
+      delete v.carry;
+      v.frozenAt = Math.floor(now() / 1000);
+      v.topLimit = v.order.length;
+      return true;
+    },
+    isPinned(id) {
+      for (const v of views.values()) if (v.shown.has(id)) return true;
+      return false;
+    },
     // Relays reported the stored history: once arrivals also go quiet, the first screenful is complete.
     endOfStoredEvents() {
       storedAt = now();

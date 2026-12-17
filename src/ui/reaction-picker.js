@@ -7,6 +7,7 @@ import { outkastPack } from "./outkast-emoji.js";
 import { icon } from "./icons.js";
 
 const QUICK = ["❤️", "👍", "🔥", "😂", "🙏", "🎉", "🤙", "😮"];
+const HOVER_QUICK = ["❤️", "👍", "🔥", "😂", "🙏", "🤙"];
 
 // The popover behind a note's emoji button: quick reactions, the person's own custom emoji (NIP-30), a form to
 // add one, and the full emoji set. Picking calls onPick(note, { content, tags, label }); nothing is sent from here.
@@ -96,24 +97,14 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
     browser.refresh();
   }
 
-  async function open(button, target, { focus = true } = {}) {
-    if (!target) return;
-    if (!getIdentity()) return message("Connetti la tua identità.");
-    const same = panel && trigger === button;
-    if (same) {
-      if (focus) { hoverOpen = false; panel.querySelector("button")?.focus({ preventScroll: true }); }
-      return;
-    }
-    close({ focus: false });
-    trigger = button;
-    trigger.setAttribute("aria-expanded", "true");
-    hoverOpen = !focus;
-    note = target;
-    custom = library.cached();
-    panel = document.createElement("div");
-    panel.className = "reaction-picker";
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Scegli una reazione");
+  let expanded = false;
+
+  async function expand({ focus = true } = {}) {
+    if (!panel || expanded) return;
+    expanded = true;
+    hoverOpen = false;
+    panel.classList.remove("reaction-picker-compact");
+    panel.style.width = "";
     panel.innerHTML = `<div class="reaction-quick" role="group" aria-label="Reazioni rapide">${QUICK.map((e) => `<button type="button" data-react-unicode="${e}" aria-label="${e}">${e}</button>`).join("")}</div>
 <div class="reaction-controls"></div>
 <div class="reaction-results"></div>
@@ -121,13 +112,81 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
 <div class="reaction-custom" role="group" aria-label="Emoji personalizzate"></div>
 <details class="reaction-add"><summary>Aggiungi un’emoji personalizzata</summary>
 <form class="reaction-form" novalidate><label>Nome<input name="shortcode" maxlength="32" autocomplete="off" placeholder="pepe_felice" required></label><label>Indirizzo dell’immagine (https)<input name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://…/emoji.png" required></label><button type="submit" class="primary">Aggiungi</button><p class="reaction-status" role="status"></p></form></details>`;
-    document.body.append(panel);
     drawCustom();
     drawAll();
     place();
     if (focus) panel.querySelector("button")?.focus({ preventScroll: true });
     panel.querySelector(".reaction-add").addEventListener("toggle", place);
+    panel.querySelector(".reaction-form").addEventListener("submit", onFormSubmit);
+    // Refresh from the relays: emoji added from another app, and the packs linked from the list.
+    try {
+      const identity = getIdentity();
+      const all = await library.load();
+      if (panel && expanded && getIdentity() === identity) {
+        custom = all;
+        drawCustom();
+        place();
+      }
+    } catch {}
+  }
+
+  async function onFormSubmit(event) {
+    event.preventDefault();
+    const form = event.currentTarget,
+      status = form.querySelector(".reaction-status"),
+      submit = form.querySelector("button[type=submit]");
+    const shortcode = form.elements.shortcode.value.trim().replace(/^:|:$/g, ""),
+      url = form.elements.url.value.trim();
+    form.classList.remove("has-error");
+    if (!isNewShortcode(shortcode)) {
+      form.classList.add("has-error");
+      status.textContent = "Il nome può avere solo lettere, numeri e _ (massimo 32 caratteri).";
+      return form.elements.shortcode.focus();
+    }
+    submit.disabled = true;
+    status.textContent = "Salvataggio nella tua lista di emoji…";
+    try {
+      custom = await library.add({ shortcode, url });
+      form.reset();
+      status.textContent = "Emoji aggiunta: ora la trovi tra le tue emoji.";
+      drawCustom();
+      place();
+    } catch (err) {
+      form.classList.add("has-error");
+      status.textContent = err.message || "Non sono riuscito ad aggiungere l’emoji.";
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
+  async function open(button, target, { focus = true } = {}) {
+    if (!target) return;
+    if (!getIdentity()) return message("Connetti la tua identità.");
+    const same = panel && trigger === button;
+    if (same) {
+      if (focus) {
+        if (!expanded) await expand({ focus: true });
+        else { hoverOpen = false; panel.querySelector("button")?.focus({ preventScroll: true }); }
+      }
+      return;
+    }
+    close({ focus: false });
+    trigger = button;
+    trigger.setAttribute("aria-expanded", "true");
+    hoverOpen = !focus;
+    expanded = false;
+    note = target;
+    custom = library.cached();
+    panel = document.createElement("div");
+    panel.className = hoverOpen ? "reaction-picker reaction-picker-compact" : "reaction-picker";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Scegli una reazione");
     panel.addEventListener("click", (event) => {
+      if (event.target.closest("[data-react-expand]")) {
+        event.stopPropagation();
+        void expand({ focus: true });
+        return;
+      }
       const unicode = event.target.closest("[data-react-unicode]");
       if (unicode) {
         rememberEmoji(unicode.dataset.reactUnicode);
@@ -159,55 +218,34 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
         drawCustom();
       }
     });
-    panel.querySelector(".reaction-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const form = event.currentTarget,
-        status = form.querySelector(".reaction-status"),
-        submit = form.querySelector("button[type=submit]");
-      const shortcode = form.elements.shortcode.value.trim().replace(/^:|:$/g, ""),
-        url = form.elements.url.value.trim();
-      form.classList.remove("has-error");
-      if (!isNewShortcode(shortcode)) {
-        form.classList.add("has-error");
-        status.textContent = "Il nome può avere solo lettere, numeri e _ (massimo 32 caratteri).";
-        return form.elements.shortcode.focus();
-      }
-      submit.disabled = true;
-      status.textContent = "Salvataggio nella tua lista di emoji…";
-      try {
-        custom = await library.add({ shortcode, url });
-        form.reset();
-        status.textContent = "Emoji aggiunta: ora la trovi tra le tue emoji.";
-        drawCustom();
-        place();
-      } catch (err) {
-        form.classList.add("has-error");
-        status.textContent = err.message || "Non sono riuscito ad aggiungere l’emoji.";
-      } finally {
-        submit.disabled = false;
-      }
-    });
-    // Refresh from the relays: emoji added from another app, and the packs linked from the list.
-    try {
-      const identity = getIdentity();
-      const all = await library.load();
-      if (panel && getIdentity() === identity) {
-        custom = all;
-        drawCustom();
-        place();
-      }
-    } catch {}
+    document.body.append(panel);
+    if (hoverOpen) {
+      panel.innerHTML = `<div class="reaction-quick reaction-quick-compact" role="group" aria-label="Reazioni rapide">${HOVER_QUICK.map((e) => `<button type="button" data-react-unicode="${e}" aria-label="${e}">${e}</button>`).join("")}<button type="button" class="reaction-expand" data-react-expand aria-label="Tutte le emoji" title="Tutte le emoji">${icon("more", 18)}</button></div>`;
+      place();
+      return;
+    }
+    await expand({ focus });
   }
 
   // On a desktop the panel opens next to its button; on a phone the stylesheet makes it a bottom sheet.
   function place() {
     if (!panel || !trigger) return;
     if (!globalThis.matchMedia?.("(min-width: 900px)").matches) {
-      panel.style.left = panel.style.top = "";
+      panel.style.left = panel.style.top = panel.style.width = "";
       return;
     }
-    const rect = trigger.getBoundingClientRect(),
-      width = Math.min(360, innerWidth - 24),
+    const rect = trigger.getBoundingClientRect();
+    if (!expanded) {
+      panel.style.width = "";
+      const width = panel.offsetWidth;
+      const height = panel.offsetHeight;
+      let top = rect.top - height - 8;
+      if (top < 12) top = rect.bottom + 8;
+      panel.style.left = Math.max(12, Math.min(innerWidth - width - 12, rect.left - 16)) + "px";
+      panel.style.top = Math.max(12, top) + "px";
+      return;
+    }
+    const width = Math.min(360, innerWidth - 24),
       height = panel.offsetHeight;
     let top = rect.bottom + 8;
     if (top + height > innerHeight - 12) top = Math.max(12, rect.top - height - 8);

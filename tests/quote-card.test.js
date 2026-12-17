@@ -85,3 +85,20 @@ test("quote cards escape what they show", async () => {
   assert.doesNotMatch(html, /<img src=x/);
   assert.match(html, /&lt;img src=x/);
 });
+
+test("inline nevent references in notes render a pending quote card while fetching instead of a bare link", async () => {
+  const requested = [];
+  const { renderText } = await loadContent({ requested });
+  const event = { tags: [], content: "Guarda NOSTR:" + nip19.neventEncode({ id: ID }).toUpperCase() };
+  const pending = renderText(event.content, { event });
+  assert.match(pending, /class="quote-card is-pending"/);
+  assert.doesNotMatch(pending, /class="nostr-reference"/);
+  assert.deepEqual(requested, [ID]);
+
+  const pic = { id: ID, pubkey: AUTHOR, kind: 20, created_at: quoted.created_at, tags: [["title", "Foto"], ["imeta", "url https://example.org/pic.jpg", "m image/jpeg"]], content: "Tramonto" };
+  const { renderText: renderLoaded } = await loadContent({ events: { [ID]: pic } });
+  const loaded = renderLoaded(event.content, { event });
+  assert.match(loaded, /class="quote-card"/);
+  assert.match(loaded, /Foto — Tramonto/);
+  assert.match(loaded, /https:\/\/example\.org\/pic\.jpg/);
+});

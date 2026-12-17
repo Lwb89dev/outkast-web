@@ -9,6 +9,8 @@ import { safeWebUrl } from "./safe-url.js";
 import * as nip19 from "nostr-tools/nip19";
 import { routeHash } from "./routes.js";
 import { parseEmojiTags, builtinEmojiPath } from "../services/custom-emoji.js";
+const CHEVRON_LEFT = '<svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>';
+const CHEVRON_RIGHT = '<svg class="icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>';
 export function escapeHtml(s) {
   return String(s).replace(
     /[&<>"']/g,
@@ -29,15 +31,18 @@ export function configureContent(options) {
   contentHidden = options.isHidden || contentHidden;
 }
 // References that resolve to a note this client has already received render as a quote card.
+const QUOTABLE_KINDS = new Set([1, 20, 1068, 1111, 30023]);
+const NOSTR_ENTITY_RE = /(?:nostr:)?(?:nevent|note|npub|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]+/gi;
+const NOSTR_QUOTE_RE = /(?:nostr:)?(?:nevent|note)1[023456789acdefghjklmnpqrstuvwxyz]+/gi;
 export function quotedIds(event) {
-  const ids = new Set((event?.tags || []).filter((t) => t[0] === "q" && /^[a-f0-9]{64}$/.test(t[1] || "")).map((t) => t[1]));
-  for (const match of String(event?.content || "").matchAll(/(?:nostr:)?(nevent1|note1)[023456789acdefghjklmnpqrstuvwxyz]+/g)) {
+  const ids = new Set((event?.tags || []).filter((t) => t[0] === "q" && /^[a-f0-9]{64}$/i.test(t[1] || "")).map((t) => t[1].toLowerCase()));
+  for (const match of String(event?.content || "").matchAll(NOSTR_QUOTE_RE)) {
     try {
-      const decoded = nip19.decode(match[0].replace(/^nostr:/, ""));
+      const decoded = nip19.decode(match[0].replace(/^nostr:/i, "").toLowerCase());
       ids.add(decoded.type === "note" ? decoded.data : decoded.data.id);
     } catch {}
   }
-  return [...ids].slice(0, 2);
+  return [...ids].slice(0, 4);
 }
 const clampRatio = (w, h) => Math.min(21 / 9, Math.max(3 / 4, w / h));
 function ratioOf(dim) {
@@ -96,7 +101,7 @@ function quoteThumb(quoted) {
 function quoteCard(id, { placeholder = false } = {}) {
   const quoted = contentEvent(id);
   const href = routeHash("thread", id);
-  if (!quoted || quoted.kind !== 1) {
+  if (!quoted || !QUOTABLE_KINDS.has(quoted.kind)) {
     return placeholder
       ? `<a class="quote-card is-pending" href="${href}" aria-label="Nota citata"><span class="quote-head"><strong>Nota citata</strong></span><span class="quote-text">Apri la nota per leggerla.</span></a>`
       : "";
@@ -109,7 +114,9 @@ function quoteCard(id, { placeholder = false } = {}) {
   else if (isSensitive(quoted) && getPreferences().nsfw !== "show")
     body = '<span class="quote-text is-note">Contenuto sensibile · aprila per vederlo.</span>';
   else {
-    const excerpt = excerptOf(quoted.content);
+    const title = quoted.kind === 30023 || quoted.kind === 20 ? (quoted.tags || []).find((t) => t[0] === "title")?.[1] || "" : "";
+    const summary = quoted.kind === 30023 ? (quoted.tags || []).find((t) => t[0] === "summary")?.[1] || "" : "";
+    const excerpt = excerptOf([title, summary || quoted.content].filter(Boolean).join(" — "));
     body = (excerpt ? `<span class="quote-text" data-user-content>${escapeHtml(excerpt)}</span>` : "") + quoteThumb(quoted);
   }
   return `<a class="quote-card" href="${href}" aria-label="Nota citata di ${name}"><span class="quote-head">${avatarMark}<strong data-user-content data-profile-name="${quoted.pubkey}">${name}</strong>${timeMarkup(quoted.created_at)}<span class="quote-tag">Nota citata</span></span>${body}</a>`;
@@ -130,17 +137,18 @@ export function renderText(text, { event = null } = {}) {
   const mediaSeen = new Set(), visuals = [], audios = [], cards = [], shownQuotes = new Set();
   const markup = text
     .split(
-      /(https?:\/\/[^\s<>]+|(?:nostr:)?(?:nevent|note|npub|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]+)/g,
+      /(https?:\/\/[^\s<>]+|(?:nostr:)?(?:nevent|note|npub|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]+)/gi,
     )
     .map((part, i) => {
       if (i % 2 === 0) return plain(part);
-      if (!/^https?:/.test(part)) {
+      if (!/^https?:/i.test(part)) {
         try {
-          const decoded = nip19.decode(part.replace(/^nostr:/, ""));
+          const encoded = part.replace(/^nostr:/i, "").toLowerCase();
+          const decoded = nip19.decode(encoded);
           if (decoded.type === "naddr") {
             if (![30023, 34550].includes(decoded.data.kind))
               return escapeHtml(part);
-            return `<a class="nostr-reference" href="${routeHash(decoded.data.kind === 30023 ? "article" : "community", part.slice(6))}">${decoded.data.kind === 30023 ? "Articolo" : "Community"} · ${escapeHtml(part.slice(6, 22))}…</a>`;
+            return `<a class="nostr-reference" href="${routeHash(decoded.data.kind === 30023 ? "article" : "community", encoded)}">${decoded.data.kind === 30023 ? "Articolo" : "Community"} · ${escapeHtml(encoded.slice(0, 16))}…</a>`;
           }
           const isProfile =
             decoded.type === "npub" || decoded.type === "nprofile";
@@ -151,11 +159,11 @@ export function renderText(text, { event = null } = {}) {
                 ? decoded.data.pubkey
                 : decoded.data.id;
           if (isProfile) requestProfile(id);
-          else if (cards.length < 2) {
+          else if (cards.length < 4) {
             shownQuotes.add(id);
-            const card = quoteCard(id);
+            const card = quoteCard(id, { placeholder: !!event });
+            if (!contentEvent(id)) requestEvent(id);
             if (card) { if (!cards.includes(card)) cards.push(card); return ""; }
-            requestEvent(id);
           }
           return `<a class="nostr-reference" href="${routeHash(isProfile ? "profile" : "thread", id)}" ${isProfile ? `data-profile-name="${id}" data-user-content` : ""}>${isProfile ? escapeHtml(profileName(id, contentProfiles(id))) : "Nota citata"}</a>`;
         } catch {
@@ -183,11 +191,14 @@ export function renderText(text, { event = null } = {}) {
       return `<a href="${safe}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(raw)}</a>${escapeHtml(suffix)}`;
     })
     .join("");
-  const attachments = (visuals.length > 1 ? `<span class="note-gallery" data-n="${visuals.length}">${visuals.join("")}</span>` : visuals.join("")) + audios.join("");
+  const gallery = visuals.length > 1
+    ? `<span class="gallery-shell"><span class="note-gallery" data-n="${visuals.length}">${visuals.join("")}</span><button type="button" class="gallery-nav gallery-prev" data-gallery-dir="-1" aria-label="Immagine precedente" hidden>${CHEVRON_LEFT}</button><button type="button" class="gallery-nav gallery-next" data-gallery-dir="1" aria-label="Immagine successiva" hidden>${CHEVRON_RIGHT}</button></span>`
+    : visuals.join("");
+  const attachments = gallery + audios.join("");
   // A client that quotes only with a `q` tag (no reference in the text) still gets its quotation frame.
   if (event)
     for (const id of quotedIds(event)) {
-      if (cards.length >= 2 || shownQuotes.has(id)) continue;
+      if (cards.length >= 4 || shownQuotes.has(id)) continue;
       shownQuotes.add(id);
       const card = quoteCard(id, { placeholder: true });
       if (!contentEvent(id)) requestEvent(id);

@@ -5,8 +5,49 @@ import { translate } from "../i18n/index.js";
 import { publicNetworkUrl } from "../lib/safe-url.js";
 
 let trigger = null;
+function syncGallery(shell) {
+  const track = shell?.querySelector?.(".note-gallery");
+  const prev = shell?.querySelector?.(".gallery-prev");
+  const next = shell?.querySelector?.(".gallery-next");
+  if (!track || !prev || !next) return;
+  const max = Math.max(0, track.scrollWidth - track.clientWidth);
+  prev.hidden = max <= 4 || track.scrollLeft <= 2;
+  next.hidden = max <= 4 || track.scrollLeft >= max - 2;
+}
+function bindGalleries(root) {
+  if (!root?.querySelectorAll) return;
+  const shells = root.matches?.(".gallery-shell") ? [root] : [...root.querySelectorAll(".gallery-shell")];
+  for (const shell of shells) {
+    if (shell.dataset.galleryBound) { syncGallery(shell); continue; }
+    shell.dataset.galleryBound = "true";
+    const track = shell.querySelector(".note-gallery");
+    track?.addEventListener("scroll", () => syncGallery(shell), { passive: true });
+    syncGallery(shell);
+    globalThis.requestAnimationFrame?.(() => syncGallery(shell));
+  }
+}
 export function initLightbox() {
+  bindGalleries(document);
+  if (globalThis.MutationObserver && document.body) {
+    new MutationObserver((records) => {
+      for (const r of records) for (const node of r.addedNodes) if (node.nodeType === 1) bindGalleries(node);
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+  window.addEventListener("resize", () => document.querySelectorAll(".gallery-shell").forEach(syncGallery), { passive: true });
   document.addEventListener("click", (event) => {
+    const nav = event.target.closest(".gallery-nav[data-gallery-dir]");
+    if (nav && event.button <= 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      const shell = nav.closest(".gallery-shell");
+      const track = shell?.querySelector(".note-gallery");
+      if (track) {
+        const dir = Number(nav.dataset.galleryDir) || 1;
+        const step = Math.max(180, Math.round(track.clientWidth * 0.8));
+        track.scrollBy({ left: dir * step, behavior: "smooth" });
+      }
+      return;
+    }
     // A profile picture: one image, named after the person.
     const picture = event.target.closest("[data-open-picture]");
     if (picture && event.button <= 0) {

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
-import { finalizeEvent } from "nostr-tools";
+import { finalizeEvent, nip19 } from "nostr-tools";
 import { richClient, FIXED_NOW, mediaFor } from "./visual/rich-client.js";
 
 const now = Math.floor(FIXED_NOW / 1000);
@@ -137,4 +137,179 @@ test("Seguiti tab opens dropdown from another tab and dismisses cleanly with Esc
   await page.keyboard.press("Escape");
   await expect(page.locator(".following-menu")).toHaveCount(0);
   await expect(page.locator("#feed-scope")).toHaveCount(0);
+});
+
+test("inline quoted notes fetch and render as framed quote cards instead of bare links, and composer hover keeps sidebar isolated", async ({ page }) => {
+  let quoted, quoting;
+  await richClient(page, {
+    port: "",
+    extra: (f) => {
+      quoted = finalizeEvent({
+        kind: 1,
+        created_at: now - 500,
+        tags: [],
+        content: "Contenuto originale del post citato",
+      }, f.keys.mallory);
+      quoting = finalizeEvent({
+        kind: 1,
+        created_at: now - 10,
+        tags: [],
+        content: "Ottima osservazione nostr:" + nip19.neventEncode({ id: quoted.id }),
+      }, f.keys.marco);
+      return [quoted, quoting];
+    },
+  });
+
+  const row = page.locator(`#feed .note[data-note-id="${quoting.id}"]`);
+  await expect(row).toBeVisible();
+  await expect(row.locator(".quote-card")).toBeVisible();
+  await expect(row.locator(".quote-card")).toContainText("Contenuto originale del post citato");
+  await expect(row.locator("a.nostr-reference")).toHaveCount(0);
+
+  // Composer has no redundant backdrop-filter and sidebar keeps its own compositing layer.
+  await page.locator("#note").hover();
+  const styles = await page.evaluate(() => ({
+    composerBackdrop: getComputedStyle(document.querySelector(".composer")).backdropFilter,
+    sidebarIsolation: getComputedStyle(document.querySelector(".sidebar")).isolation,
+    textareaTransition: getComputedStyle(document.querySelector(".composer textarea")).transitionDuration,
+  }));
+  expect(styles.composerBackdrop).toBe("none");
+  expect(styles.sidebarIsolation).toBe("isolate");
+  expect(styles.textareaTransition).toBe("0s");
+});
+
+test("returning to Home from a note via the Home button keeps the feed unrefreshed and restores scroll position", async ({ page }) => {
+  const f = await richClient(page, {
+    port: "",
+    clock: false,
+    extra: (fx) =>
+      Array.from({ length: 18 }, (_, i) =>
+        finalizeEvent({
+          kind: 1,
+          created_at: Math.floor(Date.now() / 1000) - 600 - i * 30,
+          tags: [],
+          content: `Nota di scorrimento numero ${i + 1} per testare la posizione della home`,
+        }, fx.keys.marco),
+      ),
+  });
+  await expect(page.locator("#feed .note[data-note-id]").nth(10)).toBeVisible();
+  await page.waitForTimeout(3200);
+  await page.evaluate(() => window.scrollTo(0, 650));
+  const beforeScroll = await page.evaluate(() => Math.round(window.scrollY));
+  expect(beforeScroll).toBeGreaterThanOrEqual(400);
+
+  // Open a note near the scrolled viewport.
+  await page.locator("#feed .note[data-note-id]").nth(6).locator("p[data-user-content]").click();
+  await expect(page).toHaveURL(/#\/thread\//);
+
+  // Deliver a fresh note while reading the thread: clicking Home must NOT refresh it in.
+  const fresh = finalizeEvent({
+    kind: 1,
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [],
+    content: "ARRIVATA-MENTRE-NEL-THREAD",
+  }, f.keys.marco);
+  await page.evaluate((events) => window.__visualDeliver(events), [fresh]);
+
+  await page.locator('.sidebar .nav[data-view="global"]').click();
+  await expect(page.locator("#feed")).not.toContainText("ARRIVATA-MENTRE-NEL-THREAD");
+  await expect(page.locator("#feed-new")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Math.abs(window.scrollY - 650))).toBeLessThan(80);
+});
+
+test("multi-image galleries scroll horizontally in a single row like Twitter/X", async ({ page }) => {
+  let multi;
+  await richClient(page, {
+    port: "",
+    extra: (f) => {
+      multi = finalizeEvent({
+        kind: 1,
+        created_at: now - 5,
+        tags: [],
+        content: "Quattro scatti https://media.example/h1.png https://media.example/h2.png https://media.example/h3.png https://media.example/h4.png",
+      }, f.keys.marco);
+      return [multi];
+    },
+    routes: async (route, url) => {
+      if (url.hostname !== "media.example" || !/\/h[1-4]\.png$/.test(url.pathname)) return false;
+      await route.fulfill({ contentType: "image/png", body: mediaFor("wide.png") });
+      return true;
+    },
+  });
+
+  const row = page.locator(`#feed .note[data-note-id="${multi.id}"]`);
+  const track = row.locator(".note-gallery");
+  await expect(track).toBeVisible();
+  await expect(track.locator(".media-frame")).toHaveCount(4);
+
+  const layout = await track.evaluate((el) => {
+    const boxes = [...el.querySelectorAll(".media-frame")].map((f) => {
+      const r = f.getBoundingClientRect();
+      return { top: Math.round(r.top), left: Math.round(r.left) };
+    });
+    return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, boxes };
+  });
+  expect(layout.scrollWidth).toBeGreaterThan(layout.clientWidth);
+  // Every image sits on the same horizontal row, strictly to the right of the previous one.
+  for (let i = 1; i < layout.boxes.length; i++) {
+    expect(Math.abs(layout.boxes[i].top - layout.boxes[0].top)).toBeLessThanOrEqual(2);
+    expect(layout.boxes[i].left).toBeGreaterThan(layout.boxes[i - 1].left);
+  }
+
+  // Clicking the next arrow scrolls horizontally without navigating away from the feed.
+  const next = row.locator(".gallery-next");
+  await expect(next).toBeVisible();
+  await next.click();
+  await expect.poll(() => track.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  await expect(page).not.toHaveURL(/#\/thread\//);
+});
+
+test("scrolling Home immediately locks the list so incoming notes never reload or drop posts mid-scroll", async ({ page }) => {
+  const f = await richClient(page, {
+    port: "",
+    clock: false,
+    extra: (fx) =>
+      Array.from({ length: 16 }, (_, i) =>
+        finalizeEvent({
+          kind: 1,
+          created_at: Math.floor(Date.now() / 1000) - 500 - i * 20,
+          tags: [],
+          content: `Post stabile #${i + 1} durante lo scrolling della home`,
+        }, fx.keys.marco),
+      ),
+  });
+  await expect(page.locator("#feed .note[data-note-id]").nth(8)).toBeVisible();
+  // Scroll immediately without waiting for the 3.5s settle timer.
+  await page.evaluate(() => window.scrollTo(0, 420));
+  const beforeIds = await page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => e.dataset.noteId));
+  // Deliver a burst of fresh notes while scrolled: none may displace or reload the feed.
+  const burst = Array.from({ length: 5 }, (_, i) =>
+    finalizeEvent({
+      kind: 1,
+      created_at: Math.floor(Date.now() / 1000) - i,
+      tags: [],
+      content: `BURST-LIVE-${i}`,
+    }, f.keys.marco),
+  );
+  await page.evaluate((events) => window.__visualDeliver(events), burst);
+  await page.waitForTimeout(800);
+  const afterIds = await page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => e.dataset.noteId));
+  expect(afterIds.slice(0, beforeIds.length)).toEqual(beforeIds);
+  await expect(page.locator("#feed")).not.toContainText("BURST-LIVE-0");
+  await expect(page.locator("#feed-new")).toBeVisible();
+});
+
+test("hovering the reaction button opens a compact emoji strip with a 3-dots button to expand the full picker", async ({ page }) => {
+  await richClient(page, { port: "" });
+  const note = page.locator("#feed .note").first();
+  await note.locator("[data-react]").hover();
+  const picker = page.locator(".reaction-picker");
+  await expect(picker).toBeVisible();
+  await expect(picker).toHaveClass(/reaction-picker-compact/);
+  await expect(picker.locator("[data-react-unicode]")).toHaveCount(6);
+  await expect(picker.locator(".reaction-controls")).toHaveCount(0);
+  await picker.locator("[data-react-expand]").click();
+  await expect(picker).not.toHaveClass(/reaction-picker-compact/);
+  await expect(picker.locator(".reaction-controls")).toBeVisible();
+  await expect(picker.locator(".reaction-results")).toBeVisible();
 });
