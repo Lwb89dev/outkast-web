@@ -876,14 +876,22 @@ details[open] > .note-menu {
 
 /* --- Threads --------------------------------------------------------------------------------- */
 .thread-note {
-  padding-left: 4px;
+  --thread-line: color-mix(in srgb, var(--text) 18%, var(--bg));
+  --thread-pad-top: 10px;
+  --thread-pad-bottom: 10px;
+  padding: var(--thread-pad-top) 6px var(--thread-pad-bottom) 4px;
+  box-shadow: none;
+}
+.thread-note > .note-rail {
+  align-self: stretch;
 }
 .thread-guides {
   display: flex;
   flex: none;
   align-self: stretch;
-  margin-block: calc(-1 * var(--note-pad-y));
-  margin-right: calc(-1 * var(--note-gap) + 6px);
+  margin-top: calc(-1 * var(--thread-pad-top));
+  margin-bottom: calc(-1 * var(--thread-pad-bottom));
+  margin-right: calc(-1 * var(--note-gap));
   pointer-events: none;
 }
 .thread-guide {
@@ -898,65 +906,102 @@ details[open] > .note-menu {
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--line-strong);
-}
-.thread-guide.is-branch::before {
-  content: "";
-  position: absolute;
-  left: calc(50% - 1px);
-  top: 0;
-  height: calc(var(--note-pad-y) + var(--avatar) / 2 - 8px);
-  width: 2px;
-  background: var(--line-strong);
-}
-.thread-guide.is-branch.is-cont::before {
-  height: auto;
-  bottom: 0;
+  background: var(--thread-line);
 }
 .thread-guide.is-branch::after {
   content: "";
   position: absolute;
   left: calc(50% - 1px);
-  top: calc(var(--note-pad-y) + var(--avatar) / 2 - 10px);
-  width: calc(50% + 1px);
-  height: 11px;
-  border-left: 2px solid var(--line-strong);
-  border-bottom: 2px solid var(--line-strong);
+  top: 0;
+  width: calc(50% - 3px);
+  height: calc(var(--thread-pad-top) + var(--avatar) / 2 + 1px);
+  border-left: 2px solid var(--thread-line);
+  border-bottom: 2px solid var(--thread-line);
   border-bottom-left-radius: 10px;
 }
+.thread-guide.is-branch.is-cont::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 1px);
+  top: calc(var(--thread-pad-top) + var(--avatar) / 2 - 9px);
+  bottom: 0;
+  width: 2px;
+  background: var(--thread-line);
+}
+/* Replies: guide width equals reply avatar width so every vertical spine aligns 1:1 with its parent's avatar center. */
 .thread-note[data-thread-depth]:not([data-thread-depth="0"]) {
   --avatar: 32px;
+  --guide: 32px;
 }
 .thread-note[data-thread-depth]:not([data-thread-depth="0"]) .avatar {
   --avatar: 32px;
 }
-.thread-note.has-visible-children > .note-rail::after,
-.thread-ancestor .note-rail::after,
-.thread-selected.has-replies .note-rail::after {
+/* Top-level reply branches (depth 1): flush left, separated from each other by a crisp top divider. */
+.thread-note[data-thread-depth="1"] {
+  --thread-pad-top: 14px;
+  --thread-pad-bottom: 12px;
+  margin-top: 4px;
+  box-shadow: inset 0 1px 0 var(--line-strong);
+}
+.thread-note[data-thread-depth="1"].has-visible-children {
+  --thread-pad-bottom: 6px;
+}
+/* Nested replies (depth >= 2): grouped inside their branch without horizontal rules cutting through vertical lines. */
+.thread-note[data-thread-depth]:not([data-thread-depth="0"]):not([data-thread-depth="1"]) {
+  --thread-pad-top: 6px;
+  --thread-pad-bottom: 8px;
+}
+.thread-note[data-thread-depth]:not([data-thread-depth="0"]) .note-actions {
+  margin: 2px 0 -4px -8px;
+}
+.thread-note.has-visible-children > .note-rail::after {
   content: "";
   position: absolute;
   left: calc(50% - 1px);
   top: calc(var(--avatar) + 4px);
-  bottom: calc(-1 * var(--note-pad-y) - 1px);
+  bottom: calc(-1 * var(--thread-pad-bottom));
   width: 2px;
-  background: var(--line-strong);
+  background: var(--thread-line);
+  transition: background-color var(--dur-fast) var(--ease);
 }
-.thread-ancestor + .thread-note .note-rail::before,
-.thread-ancestor + .thread-selected .note-rail::before {
+.thread-note.has-visible-children:hover > .note-rail::after {
+  background: color-mix(in srgb, var(--ember) 55%, var(--thread-line));
+}
+/* Ancestor chain above the selected note: continuous avatar-to-avatar spine leading into the focal card. */
+.thread-ancestor {
+  --avatar: 40px;
+  --thread-pad-top: 8px;
+  --thread-pad-bottom: 10px;
+  opacity: 0.88;
+}
+.thread-ancestor:hover {
+  opacity: 1;
+}
+.thread-ancestor > .note-rail::after {
   content: "";
   position: absolute;
   left: calc(50% - 1px);
-  top: calc(-1 * var(--note-pad-y) - 1px);
-  height: calc(var(--note-pad-y) - 4px);
+  top: calc(var(--avatar) + 4px);
+  bottom: calc(-1 * var(--thread-pad-bottom));
   width: 2px;
-  background: var(--line-strong);
+  background: var(--thread-line);
 }
-.thread-ancestor {
-  opacity: 0.92;
+.thread-ancestor:has(+ .thread-selected) > .note-rail::after {
+  bottom: calc(-1 * var(--thread-pad-bottom) - 5px);
+}
+.thread-ancestor + .thread-ancestor > .note-rail::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 1px);
+  top: calc(-1 * var(--thread-pad-top));
+  height: calc(var(--thread-pad-top) - 4px);
+  width: 2px;
+  background: var(--thread-line);
 }
 .thread-selected {
-  margin: 6px -10px;
-  padding: calc(var(--note-pad-y) + 4px) 14px;
+  --avatar: 40px;
+  margin: 4px -10px 8px;
+  padding: calc(var(--note-pad-y) + 2px) 14px;
   border-radius: var(--r-lg);
   background: var(--glass-sheen), var(--e2);
   box-shadow:
@@ -966,16 +1011,24 @@ details[open] > .note-menu {
 .thread-selected[data-note-id]:hover {
   background: var(--glass-sheen), var(--e2);
 }
-.thread-selected p {
-  font-size: 1.25rem;
-  line-height: 1.55;
+.thread-selected .thread-label {
+  min-height: 0;
+  margin: 0 0 3px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
-.thread-selected {
-  --avatar: 46px;
+.thread-selected p {
+  font-size: 1.15rem;
+  line-height: 1.54;
 }
 .note-collapse {
-  min-height: 28px;
-  margin: 6px 0 -2px -6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  margin: 4px 0 0 -6px;
   padding: 0 8px;
   border: 0;
   border-radius: var(--r-pill);
@@ -988,6 +1041,17 @@ details[open] > .note-menu {
   background: var(--hover);
   color: var(--ember-hi);
 }
+.note-collapse[aria-expanded="false"] {
+  margin: 6px 0 2px 0;
+  padding: 0 10px;
+  background: var(--ember-wash);
+  color: var(--ember-text);
+  font-weight: 600;
+}
+.note-collapse[aria-expanded="false"]:hover {
+  background: var(--ember-wash-strong);
+  color: var(--ember-hi);
+}
 .note-collapse .icon {
   transition: transform var(--dur-fast) var(--ease);
 }
@@ -998,15 +1062,19 @@ details[open] > .note-menu {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 8px;
-  min-height: 32px;
+  margin-top: 6px;
+  min-height: 30px;
   padding: 0 12px;
   border-radius: var(--r-pill);
   background: var(--ember-wash);
   border-color: transparent;
   color: var(--ember-text);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
   font-weight: 600;
+}
+.note-deeper:hover {
+  background: var(--ember-wash-strong);
+  color: var(--ember-hi);
 }
 .thread-back {
   margin-right: auto;
@@ -1021,7 +1089,22 @@ details[open] > .note-menu {
 }
 #thread-composer {
   min-width: 0;
-  margin: 4px 0 8px;
+  margin: 10px 0 6px;
+}
+#thread-composer.is-inline-reply {
+  --reply-indent: 16px;
+  margin: 4px 0 10px var(--reply-indent);
+  padding-left: 12px;
+  border-left: 2px solid var(--ember);
+}
+#thread-composer.is-inline-reply[data-reply-depth="2"] {
+  --reply-indent: 40px;
+}
+#thread-composer.is-inline-reply[data-reply-depth="3"] {
+  --reply-indent: 64px;
+}
+#thread-composer.is-inline-reply[data-reply-depth="4"] {
+  --reply-indent: 80px;
 }
 #thread-composer > .composer,
 #thread-composer > .guest-composer {
@@ -1665,11 +1748,14 @@ details[open] > .note-menu {
 }
 @media (max-width: 899px) {
   .note {
-    --guide: 16px;
     padding-inline: 0;
   }
-  .thread-guides {
-    margin-right: calc(-1 * var(--note-gap) + 3px);
+  .thread-note[data-thread-depth]:not([data-thread-depth="0"]) {
+    --avatar: 30px;
+    --guide: 30px;
+  }
+  .thread-note[data-thread-depth]:not([data-thread-depth="0"]) .avatar {
+    --avatar: 30px;
   }
   .thread-note .note-actions {
     flex-wrap: wrap;
@@ -1678,10 +1764,10 @@ details[open] > .note-menu {
   }
   .thread-selected {
     margin-inline: -8px;
-    padding-inline: 10px;
+    padding-inline: 8px;
   }
   .thread-selected p {
-    font-size: 1.1875rem;
+    font-size: 1.08rem;
   }
   .note-more[open]::before {
     content: "";
@@ -1943,13 +2029,33 @@ details[open] > .note-menu {
 .reaction-group small {
   color: var(--muted);
 }
-/* Phones: the picker is a sheet from the bottom edge. */
+/* Phones: tighter reply guide columns so deep branches stay readable on 320px viewports. */
 @media (max-width: 520px) {
-  .note {
-    --guide: 12px;
+  .thread-note[data-thread-depth]:not([data-thread-depth="0"]) {
+    --avatar: 26px;
+    --guide: 26px;
+    --note-gap: 0.6rem;
   }
-  .thread-guides {
-    margin-right: calc(-1 * var(--note-gap) + 2px);
+  .thread-note[data-thread-depth]:not([data-thread-depth="0"]) .avatar {
+    --avatar: 26px;
+    font-size: 0.78rem;
+  }
+  .thread-guide.is-branch::after {
+    border-bottom-left-radius: 8px;
+  }
+  .thread-guide.is-branch.is-cont::before {
+    top: calc(var(--thread-pad-top) + var(--avatar) / 2 - 7px);
+  }
+  #thread-composer.is-inline-reply {
+    --reply-indent: 8px;
+    padding-left: 8px;
+  }
+  #thread-composer.is-inline-reply[data-reply-depth="2"] {
+    --reply-indent: 20px;
+  }
+  #thread-composer.is-inline-reply[data-reply-depth="3"],
+  #thread-composer.is-inline-reply[data-reply-depth="4"] {
+    --reply-indent: 32px;
   }
 }
 @media (max-width: 899px) {

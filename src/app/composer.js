@@ -40,6 +40,7 @@ export function createComposer({
   gifSearch = null,
   // "Long form" hands what is typed so far to the article editor; the composer itself keeps its draft.
   onLongForm = null,
+  onReplyChange = () => {},
   container = document,
   idPrefix = "",
   storage = localStorage,
@@ -427,6 +428,7 @@ export function createComposer({
         draft.reply = null;
         save();
         refresh();
+        onReplyChange(null);
       };
     }
     const sensitive = $("#note-sensitive");
@@ -492,11 +494,13 @@ export function createComposer({
       emojiBrowser?.clearStatus();
       refresh();
     },
+    replyTarget: () => draft.reply?.id || null,
     reply(note) {
       draft.reply = { id: note.id, pubkey: note.pubkey, tags: note.tags };
       draft.poll = null;
       save();
       refresh();
+      onReplyChange(note.id);
       focusInput();
     },
     quote(note) {
@@ -543,6 +547,7 @@ export function createComposer({
         save();
         closeTool();
         refresh();
+        onReplyChange(null);
       } else persist(emptyDraft(), key);
     },
     setBusy(value) {
@@ -665,5 +670,6 @@ export function createComposer({
     const guestComposer = input?.closest(".guest-composer");
     if (guestComposer) guestComposer.open = true;
     input?.focus();
+    input?.scrollIntoView?.({ block: "nearest" });
   }
 }

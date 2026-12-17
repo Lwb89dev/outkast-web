@@ -107,6 +107,11 @@ test("drafts stay scoped to an identity and notes retain reply, quote and hashta
   assert.ok(event.tags.some((t) => t[0] === "e" && t[3] === "root"));
   assert.ok(event.tags.some((t) => t[0] === "q" && t[1] === parent.id));
   assert.ok(event.tags.some((t) => t[0] === "t" && t[1] === "nostr"));
+  const rootNoteId = "11".repeat(32);
+  const legacyComment = { id: "22".repeat(32), pubkey: other, tags: [["e", rootNoteId]] };
+  const replyToLegacy = buildNote({ ...draft, text: "risposta al commento", reply: legacyComment }, identity);
+  assert.ok(replyToLegacy.tags.some((t) => t[0] === "e" && t[1] === rootNoteId && t[3] === "root"));
+  assert.ok(replyToLegacy.tags.some((t) => t[0] === "e" && t[1] === legacyComment.id && t[3] === "reply"));
 });
 test("NIP-65 routes publications to author outbox and tagged recipient inbox", async () => {
   const eventA = {

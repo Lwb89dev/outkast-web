@@ -55,6 +55,35 @@ test("click and keyboard open a complete reply tree, including legacy branches",
     .toBe(true);
   await expect(page.locator("#feed")).toContainText("Una risposta dal thread");
   await expect(page.locator(".thread-note")).toHaveCount(6);
+  // Replying to a comment moves the composer under that comment and publishes a child of the comment, not the OP.
+  const commentId = threadNotes[1];
+  await page.locator(`[data-note-id="${commentId}"] [data-reply]`).click();
+  await expect(page.locator("#thread-composer")).toHaveClass(/is-inline-reply/);
+  await expect(page.locator("#reply-label")).toBeVisible();
+  const positionedBelowComment = await page.evaluate((cid) => {
+    const comment = document.querySelector(`[data-note-id="${cid}"]`);
+    return comment?.nextElementSibling?.id === "thread-composer";
+  }, commentId);
+  expect(positionedBelowComment).toBe(true);
+  await page.locator("#thread-composer #note").fill("Risposta diretta al commento");
+  await page.locator("#thread-composer #note").press("Control+Enter");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        ({ opId, cid }) =>
+          window.__testPublished.some(
+            (e) =>
+              e.content === "Risposta diretta al commento" &&
+              e.tags.some((t) => t[0] === "e" && t[1] === opId && t[3] === "root") &&
+              e.tags.some((t) => t[0] === "e" && t[1] === cid && t[3] === "reply"),
+          ),
+        { opId: id, cid: commentId },
+      ),
+    )
+    .toBe(true);
+  const childReply = page.locator(".thread-note", { hasText: "Risposta diretta al commento" });
+  await expect(childReply).toHaveAttribute("data-thread-depth", "2");
+  await expect(page.locator("#thread-composer")).not.toHaveClass(/is-inline-reply/);
   await page.setViewportSize({ width: 320, height: 740 });
   expect(
     await page.evaluate(

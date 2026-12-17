@@ -134,3 +134,9 @@
   stroke-linecap: square;
   stroke-linejoin: miter;
 }
+:root[data-theme^="pixel-"] .thread-note {
+  --thread-line: var(--line-strong);
+}
+:root[data-theme^="pixel-"] .thread-guide.is-branch::after {
+  border-bottom-left-radius: 0;
+}

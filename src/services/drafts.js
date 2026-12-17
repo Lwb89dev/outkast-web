@@ -69,8 +69,9 @@ export function buildNote(draft, pubkey, { relays = [] } = {}) {
     if (text.includes(`:${emoji.shortcode}:`)) tags.push(["emoji", emoji.shortcode, emoji.url]);
   if (draft.reply) {
     const note = draft.reply,
-      root = note.tags?.find((t) => t[0] === "e" && t[3] === "root");
-    if (root) {
+      eRefs = (note.tags || []).filter((t) => t[0] === "e" && /^[a-f0-9]{64}$/.test(t[1])),
+      root = eRefs.find((t) => t[3] === "root") || eRefs.find((t) => !t[3]) || eRefs.find((t) => t[3] === "reply");
+    if (root && root[1] !== note.id) {
       tags.push(
         ["e", root[1], root[2] || "", "root"],
         ["e", note.id, "", "reply"],

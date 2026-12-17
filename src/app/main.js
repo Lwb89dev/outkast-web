@@ -509,6 +509,9 @@ const composer = createComposer({
     if (!pubkey) return message("Connetti la tua identità.");
     openSocial("articles", "", { compose: text });
   },
+  onReplyChange: () => {
+    if (selected === "thread") drawNotesNow();
+  },
   scheduled: {
     list: () => (pubkey ? scheduledNotes.list(pubkey) : []),
     remove: (id) => {
@@ -1299,7 +1302,7 @@ function bindFeedActions(feed) {
       const note = store.get(button.dataset.quote);
       if (note) openQuoteDialog(note, button);
     } else if (button.dataset.reply) {
-      const note = store.get(button.dataset.reply);
+      const note = store.get(button.dataset.reply) || notes.get(button.dataset.reply);
       if (note) composer.reply(note);
     } else if (button.dataset.reactMenu) {
       const note = store.get(button.dataset.reactMenu);
@@ -1448,8 +1451,9 @@ function visibleThreadRows(layout) {
     row.hasVisibleChildren =
       i + 1 < rows.length && rows[i + 1].depth === row.depth + 1;
     const guides = [];
-    for (let d = 1; d < row.depth; d++) guides.push(activeDepths.has(d));
+    for (let d = 2; d < row.depth; d++) guides.push(activeDepths.has(d));
     row.guides = guides;
+    row.jumpsParent = row.depth >= 2 && Boolean(row.parent) && rows[i - 1]?.event.id !== row.parent;
     for (const d of [...activeDepths]) if (d > row.depth) activeDepths.delete(d);
     activeDepths.add(row.depth);
   }
@@ -1558,6 +1562,7 @@ function drawNotesNow() {
           tree.get(n.id)?.isLast,
           tree.get(n.id)?.hasVisibleChildren,
           tree.get(n.id)?.guides?.map((v) => (v ? 1 : 0)).join(""),
+          tree.get(n.id)?.jumpsParent,
           tree.get(n.id)?.missingParent || "",
           collapsedBranches.has(n.id),
           quotedIds(n).map((id) => { const q = store.get(id); return q ? `${q.id}:${profileRevision(profiles.get(q.pubkey))}` : "0"; }).join(","),
@@ -1580,7 +1585,7 @@ function drawNotesNow() {
                 ? ""
                 : branch?.missingParent
                   ? `<div class="thread-context"><button type="button" data-thread="${branch.missingParent}">${icon("reply", 13)}Risposta</button></div>`
-                  : branch?.relation === "reply" && branch.depth >= 2 && branch.parent && notes.has(branch.parent)
+                  : branch?.jumpsParent && notes.has(branch.parent)
                     ? `<div class="thread-context"><button type="button" data-thread="${branch.parent}">${icon("reply", 13)}In risposta a <span data-user-content>${escape(parentName(branch.parent))}</span></button></div>`
                     : selected !== "thread" && branch?.parent
                       ? `<div class="thread-context"><button type="button" data-thread="${branch.parent}">${icon("reply", 13)}In risposta a <span data-user-content>${escape(parentName(branch.parent))}</span></button></div>`
@@ -1597,7 +1602,7 @@ function drawNotesNow() {
             if (branch.hasVisibleChildren) classes.push("has-visible-children");
           }
           const guidesMarkup =
-            branch?.relation === "reply" && branch.depth >= 1
+            branch?.relation === "reply" && branch.depth >= 2
               ? `<div class="thread-guides" aria-hidden="true">${branch.guides
                   .map((on) => `<span class="thread-guide${on ? " is-line" : ""}"></span>`)
                   .join("")}<span class="thread-guide is-branch${branch.isLast ? "" : " is-cont"}"></span></div>`
@@ -1608,10 +1613,10 @@ function drawNotesNow() {
               ? '<p class="note-deleted" data-user-content>Nota eliminata dall’autore</p>'
               : `<p data-user-content>${renderText(n.content, { event: n })}</p>`;
           const hiddenCount = branch?.descendants || branch?.replies || 0;
-          const collapse = branch?.relation === "reply" && branch.replies
+          const collapse = branch?.relation === "reply" && branch.replies && branch.depth < THREAD_DEPTH_LIMIT
             ? `<button type="button" class="note-collapse" data-collapse="${n.id}" aria-expanded="${!collapsedBranches.has(n.id)}">${icon("chevronDown", 14)}<span>${collapsedBranches.has(n.id) ? hiddenCount + " risposte nascoste" : "Comprimi risposte"}</span></button>`
             : "";
-          const deeper = branch?.depth === THREAD_DEPTH_LIMIT && branch.replies && !collapsedBranches.has(n.id)
+          const deeper = branch?.depth === THREAD_DEPTH_LIMIT && branch.replies
             ? `<button type="button" class="note-deeper" data-thread="${n.id}">Continua la conversazione ${icon("chevronRight", 14)}</button>`
             : "";
           return `<article class="${classes.join(" ")}" data-note-id="${n.id}" ${branch ? `data-thread-depth="${branch.depth}"` : ""} tabindex="0" aria-label="Apri conversazione">`
@@ -1642,7 +1647,14 @@ function drawNotesNow() {
       ? `<div class="empty feed-empty"><strong>${{ notes: "Nessuna nota trovata.", replies: "Nessuna risposta trovata.", reposts: "Nessun repost trovato.", media: "Nessun media trovato." }[profileTab] || "Nessun contenuto trovato."}</strong><p>I relay consultati non ne hanno restituiti.</p></div>`
     : `<div class="empty feed-empty"><strong>${pubkey && wotEnabled ? "Nessuna nota nella rete fidata." : selected === "trending" ? "Nessuna tendenza verificata al momento." : "Qui iniziano le conversazioni."}</strong><p>${pubkey && wotEnabled ? "Segui alcune persone per costruire la tua rete. Il filtro non viene disattivato automaticamente." : "Le note arriveranno dai relay selezionati."}</p><button type="button" data-go="discover">Esplora Nostr</button></div>`;
   if (Array.isArray(rows) && threadComposer) {
-    const index = rows.findIndex((row) => row.id === threadId);
+    const replyId = composer.replyTarget();
+    const targetId = replyId && rows.some((r) => r.id === replyId) ? replyId : threadId;
+    const inline = targetId !== threadId;
+    threadComposer.classList.toggle("is-inline-reply", inline);
+    if (inline && tree.get(targetId))
+      threadComposer.dataset.replyDepth = String(Math.min(tree.get(targetId).depth, THREAD_DEPTH_LIMIT));
+    else delete threadComposer.dataset.replyDepth;
+    const index = rows.findIndex((row) => row.id === targetId);
     if (index >= 0)
       rows.splice(index + 1, 0, {
         id: "thread-composer",
@@ -1879,10 +1891,11 @@ async function publishComposer(source, { onError = message, onSending } = {}) {
   if (!pubkey) return onError("Connetti prima un’estensione Nostr.");
   let snapshot;
   try {
-    if (source === composer && selected === "thread" && !store.get(threadId))
+    const rootNote = selected === "thread" ? store.get(threadId) || notes.get(threadId) : null;
+    if (source === composer && selected === "thread" && !rootNote)
       return onError("La nota selezionata non è disponibile.");
     snapshot = source.snapshot({
-      replyTo: source === composer && selected === "thread" ? store.get(threadId) : null,
+      replyTo: source === composer && selected === "thread" ? rootNote : null,
     });
     if (snapshot.scheduleAt) { scheduleSnapshot(snapshot, source); return true; }
   } catch (err) {
@@ -1908,6 +1921,8 @@ async function publishComposer(source, { onError = message, onSending } = {}) {
     });
     miningController = null;
     document.querySelector("#mining-indicator").hidden = true;
+    const publishedParent = parentId(snapshot.event);
+    if (selected === "thread" && publishedParent) collapsedBranches.delete(publishedParent);
     source.clear(snapshot);
     message(snapshot.event.kind === 1068 ? "Sondaggio pubblicato." : "Nota pubblicata su almeno un relay.");
     feedback.celebrate("publish", document.querySelector("#publish"));
@@ -2542,8 +2557,10 @@ function renderExplore() {
   content.innerHTML = `${
     isProfile
       ? `<div class="panel profile-panel">${profileDetails(profileKey, p, `${profileKey === pubkey ? `<div class="profile-actions"><button type="button" class="primary" id="profile-edit">Modifica profilo</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>` : `<div class="profile-actions"><button type="button" id="profile-follow" class="${follows.has(profileKey) ? "outline" : "primary"}" aria-pressed="${follows.has(profileKey)}">${follows.has(profileKey) ? "Smetti di seguire" : "Segui"}</button><button type="button" data-profile-person="dm">Messaggio</button><button type="button" id="profile-zap">Invia zap</button><details class="note-more profile-more"><summary aria-label="Altre azioni del profilo" title="Altre azioni">${icon("more", 20)}</summary><div class="note-menu"><button type="button" data-profile-person="mute">${icon("mute")}<span class="button-label">${muted.has(profileKey) ? "Riattiva" : "Silenzia"}</span></button><button type="button" data-profile-person="block">${icon("delete")}<span class="button-label">${blocked.has(profileKey) ? "Sblocca" : "Blocca"}</span></button><button type="button" id="copy-profile-key">${icon("copy")}<span class="button-label">Copia identità pubblica</span></button>${typeof p.nip05 === "string" && p.nip05 ? `<button type="button" id="verify-nip05">${icon("check")}<span class="button-label">Verifica identificativo</span></button>` : ""}</div></details></div>`}`)}<div class="profile-counters"><button id="profile-followers">Follower <strong id="follower-count">…</strong></button><button id="profile-follows">Seguiti <strong id="following-count">…</strong></button></div><p class="search-help" id="profile-count-coverage">Conteggio dai relay selezionati, salvato per un’ora. La copertura può essere parziale.</p></div>`
-      : isThread || isBookmarks
-        ? `<p class="search-help">${isBookmarks ? (pubkey ? "Qui trovi i tuoi salvati: quelli fatti con OUTKAST e quelli delle altre app Nostr." : "Qui trovi i salvati di questo browser. Connetti la tua identità per importare anche quelli delle altre app Nostr.") : "Risposte trovate sui relay configurati."}</p>`
+      : isThread
+        ? ""
+        : isBookmarks
+          ? `<p class="search-help">${pubkey ? "Qui trovi i tuoi salvati: quelli fatti con OUTKAST e quelli delle altre app Nostr." : "Qui trovi i salvati di questo browser. Connetti la tua identità per importare anche quelli delle altre app Nostr."}</p>`
         : `<form id="search-form" role="search"><label><span class="sr-only">Tipo</span><select id="search-kind">${Object.entries(
             {
               all: "Tutti",
@@ -2565,16 +2582,12 @@ function renderExplore() {
   bindFeedActions(document.querySelector("#feed"));
   composer.bind({ context: isThread ? "thread:" + threadId : null });
   if (isThread) {
-    const hint = document.createElement("p");
-    hint.className = "search-help";
-    hint.textContent =
-      "Le nuove note inviate qui rispondono alla nota selezionata. Le risposte sono visibili sui relay consultati.";
     document.querySelector("#note").placeholder = "Scrivi una risposta";
     const box = document.createElement("section");
     box.id = "thread-composer";
     box.dataset.noteId = "thread-composer";
     content.querySelector(".composer").before(box);
-    box.append(hint, content.querySelector(".composer"));
+    box.append(content.querySelector(".composer"));
   }
   if (isBookmarks) {
     const controls = document.createElement("div");
