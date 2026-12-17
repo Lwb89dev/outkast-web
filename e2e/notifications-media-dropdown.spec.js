@@ -313,3 +313,48 @@ test("hovering the reaction button opens a compact emoji strip with a 3-dots but
   await expect(picker.locator(".reaction-controls")).toBeVisible();
   await expect(picker.locator(".reaction-results")).toBeVisible();
 });
+
+test("clicking the heart toggles the heart reaction directly without opening the picker; sidebar stays fully expanded", async ({ page }) => {
+  await richClient(page, { port: "" });
+  const note = page.locator("#feed .note").first();
+  const heart = note.locator("[data-react]");
+  await heart.click();
+  await expect(page.locator(".reaction-picker")).toHaveCount(0);
+  await expect(heart).toHaveAttribute("aria-pressed", "true");
+  const reactions = await page.evaluate(() => [...new Map(window.__visualPublished.filter((e) => e.kind === 7).map((e) => [e.id, e])).values()]);
+  expect(reactions).toHaveLength(1);
+  expect(reactions[0].content).toBe("+");
+  await heart.click();
+  await expect(heart).toHaveAttribute("aria-pressed", "false");
+
+  // Left sidebar has no "Altro" collapse toggle and shows all 12 destinations directly.
+  await expect(page.locator(".sidebar .rail-more")).toHaveCount(0);
+  await expect(page.locator(".sidebar .rail-nav .nav")).toHaveCount(12);
+  await expect(page.locator('.sidebar .nav[data-view="settings"]')).toBeVisible();
+});
+
+test("YouTube links and paired thumbnail URLs render a single video preview card with thumbnail", async ({ page }) => {
+  let ytNote;
+  await richClient(page, {
+    port: "",
+    extra: (f) => {
+      ytNote = finalizeEvent({
+        kind: 1,
+        created_at: now - 3,
+        tags: [],
+        content: "Video nuovo https://youtu.be/dQw4w9WgXcQ https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+      }, f.keys.marco);
+      return [ytNote];
+    },
+    routes: async (route, url) => {
+      if (url.hostname !== "i.ytimg.com") return false;
+      await route.fulfill({ contentType: "image/png", body: mediaFor("wide.png") });
+      return true;
+    },
+  });
+  const row = page.locator(`#feed .note[data-note-id="${ytNote.id}"]`);
+  const card = row.locator("a.video-card");
+  await expect(card).toBeVisible();
+  await expect(card.locator("img.note-media")).toHaveAttribute("src", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+  await expect(row.locator("p a:not(.video-card)")).toHaveCount(0);
+});

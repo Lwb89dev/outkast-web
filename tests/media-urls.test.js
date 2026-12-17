@@ -42,4 +42,27 @@ test("trailing punctuation, format params, Blossom hashes, mov/m4v and duplicate
   });
   assert.match(imetaJpg, /class="media-frame"/);
   assert.doesNotMatch(imetaJpg, /<a\s+href=/);
+
+  // YouTube link + paired thumbnail link renders one video preview card with thumbnail, never two raw links.
+  const yt = renderText("Guarda https://www.youtube.com/watch?v=dQw4w9WgXcQ https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+  assert.match(yt, /class="video-card"/);
+  assert.match(yt, /data-avatar-src="https:\/\/i\.ytimg\.com\/vi\/dQw4w9WgXcQ\/hqdefault\.jpg"/);
+  assert.equal((yt.match(/<a /g) || []).length, 1, "only the video card link exists, no raw text or thumbnail link");
+  assert.doesNotMatch(yt, />https:\/\/www\.youtube\.com/);
+  assert.doesNotMatch(yt, />https:\/\/i\.ytimg\.com/);
+
+  // Direct video + imeta poster thumbnail suppresses any duplicate bare thumbnail URL in text.
+  const mp4WithPoster = renderText("Clip https://cdn.example/clip.mp4 https://cdn.example/thumb.jpg", {
+    event: { tags: [["imeta", "url https://cdn.example/clip.mp4", "m video/mp4", "image https://cdn.example/thumb.jpg"]] },
+  });
+  assert.match(mp4WithPoster, /<video class="note-media"[^>]*poster="https:\/\/cdn\.example\/thumb\.jpg"/);
+  assert.doesNotMatch(mp4WithPoster, /<img/);
+  assert.doesNotMatch(mp4WithPoster, /<a\s+href=/);
+
+  // HLS .m3u8 with imeta poster renders a video preview card instead of raw links.
+  const hls = renderText("Live https://cdn.example/stream.m3u8", {
+    event: { tags: [["imeta", "url https://cdn.example/stream.m3u8", "m application/vnd.apple.mpegurl", "image https://cdn.example/live.jpg"]] },
+  });
+  assert.match(hls, /class="video-card"/);
+  assert.match(hls, /data-avatar-src="https:\/\/cdn\.example\/live\.jpg"/);
 });

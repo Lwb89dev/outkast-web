@@ -21,7 +21,6 @@ test("one heart opens on hover without taking focus or sending a reaction; choos
   await expect.poll(async () => (await published(page)).filter((e) => e.kind === 7).length).toBe(1);
   await expect(note.locator("[data-react]")).toHaveAttribute("aria-pressed", "true");
   await note.locator("[data-react]").click();
-  await page.locator('[data-react-unicode="🔥"]').click();
   await expect(note.locator("[data-react]")).toHaveAttribute("aria-pressed", "false");
 });
 

@@ -19,6 +19,7 @@ const EXT_TYPES = Object.freeze({
   mov: "video/quicktime",
   m4v: "video/x-m4v",
   ogv: "video/ogg",
+  m3u8: "application/vnd.apple.mpegurl",
   mp3: "audio/mpeg",
   ogg: "audio/ogg",
   wav: "audio/wav",
@@ -27,7 +28,34 @@ const EXT_TYPES = Object.freeze({
 
 const SUPPORTED_IMAGE = /^image\/(png|jpeg|gif|webp|avif|apng|bmp)$/;
 const SUPPORTED_VIDEO = /^video\/(mp4|webm|quicktime|x-m4v|ogg)$/;
+const SUPPORTED_HLS = /^application\/(vnd\.apple\.mpegurl|x-mpegurl)$/;
 const SUPPORTED_AUDIO = /^audio\/(mpeg|mp4|x-m4a|ogg|webm|wav|aac)$/;
+const YT_ID = /^[A-Za-z0-9_-]{11}$/;
+
+export function youtubeVideoId(url) {
+  if (!url) return null;
+  const host = url.hostname.toLowerCase().replace(/^www\./, "");
+  if (host === "youtu.be") {
+    const id = url.pathname.split("/").filter(Boolean)[0] || "";
+    return YT_ID.test(id) ? id : null;
+  }
+  if (host === "youtube.com" || host === "m.youtube.com" || host === "music.youtube.com" || host === "youtube-nocookie.com") {
+    const v = url.searchParams.get("v");
+    if (YT_ID.test(v || "")) return v;
+    const parts = url.pathname.split("/").filter(Boolean);
+    if (["shorts", "live", "embed", "v"].includes(parts[0]) && YT_ID.test(parts[1] || "")) return parts[1];
+  }
+  return null;
+}
+
+export function youtubeThumbnailId(url) {
+  if (!url) return null;
+  const host = url.hostname.toLowerCase();
+  if (!/(^|\.)(ytimg\.com|img\.youtube\.com)$/.test(host)) return null;
+  const parts = url.pathname.split("/").filter(Boolean);
+  if ((parts[0] === "vi" || parts[0] === "vi_webp") && YT_ID.test(parts[1] || "")) return parts[1];
+  return null;
+}
 
 export function stripUrlTrailing(token) {
   let raw = String(token || "");
@@ -51,7 +79,7 @@ export function normalizeMediaType(type) {
   let clean = type.split(";")[0].trim().toLowerCase();
   if (clean === "image/jpg") clean = "image/jpeg";
   if (clean === "audio/mp3") clean = "audio/mpeg";
-  if (SUPPORTED_IMAGE.test(clean) || SUPPORTED_VIDEO.test(clean) || SUPPORTED_AUDIO.test(clean)) return clean;
+  if (SUPPORTED_IMAGE.test(clean) || SUPPORTED_VIDEO.test(clean) || SUPPORTED_HLS.test(clean) || SUPPORTED_AUDIO.test(clean)) return clean;
   return null;
 }
 

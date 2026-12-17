@@ -102,3 +102,27 @@ test("inline nevent references in notes render a pending quote card while fetchi
   assert.match(loaded, /Foto — Tramonto/);
   assert.match(loaded, /https:\/\/example\.org\/pic\.jpg/);
 });
+
+test("nevent and q tag relay/author hints are forwarded to requestEvent and kind 21/9802/6 quotes render as cards", async () => {
+  const calls = [];
+  const mod = await import("../src/lib/content.js");
+  mod.configureContent({
+    getProfile: () => ({ name: "Alex" }),
+    requestProfile() {},
+    getEvent: () => null,
+    requestEvent: (id, hints) => calls.push({ id, hints }),
+    isHidden: () => false,
+  });
+  const nevent = nip19.neventEncode({ id: ID, relays: ["wss://relay.ditto.pub"], author: AUTHOR });
+  mod.renderText("Check nostr:" + nevent, { event: { tags: [["q", ID, "wss://relay.example"]], content: "Check nostr:" + nevent } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, ID);
+  assert.deepEqual(calls[0].hints.relays, ["wss://relay.ditto.pub", "wss://relay.example"]);
+  assert.equal(calls[0].hints.author, AUTHOR);
+
+  const highlight = { id: ID, pubkey: AUTHOR, kind: 9802, created_at: quoted.created_at, tags: [], content: "Frase evidenziata" };
+  const { renderText: renderHighlight } = await loadContent({ events: { [ID]: highlight } });
+  const html = renderHighlight("nostr:" + nevent, { event: { tags: [], content: "" } });
+  assert.match(html, /class="quote-card"/);
+  assert.match(html, /Frase evidenziata/);
+});

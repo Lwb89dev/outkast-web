@@ -25,7 +25,8 @@ test("the composer searches the complete Unicode catalog and filters skin tones"
 test("OUTKAST faces render locally and publish NIP-30 reaction tags without publishing a pack automatically", async ({ page }) => {
   await richClient(page, { port: "" });
   const note = page.locator("#feed .note").first();
-  await note.locator("[data-react]").click();
+  await note.locator("[data-react]").hover();
+  await page.locator("[data-react-expand]").click();
   const picker = page.locator(".reaction-picker");
   await picker.locator('[data-emoji-kind="outkast"]').click();
   await expect(picker.locator(".outkast-grid button")).toHaveCount(36);
@@ -62,14 +63,16 @@ test("reopening the composer emoji menu and the reaction picker reuses the OUTKA
   await tool.click();
 
   const note = page.locator("#feed .note").first(), picker = page.locator(".reaction-picker");
-  await note.locator("[data-react]").click();
+  await note.locator("[data-react]").hover();
+  await page.locator("[data-react-expand]").click();
   await picker.locator('[data-emoji-kind="outkast"]').click();
   await expect.poll(() => loaded(picker)).toBe(true);
   await picker.locator(".outkast-grid img").first().evaluate((img) => { window.__keptReactionFace = img; });
   const before = faceRequests.length;
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await note.locator("[data-react]").click();
+  await note.locator(".note-more summary").click();
+  await note.locator("[data-react-menu]").click();
   await expect(picker.locator(".outkast-grid button")).toHaveCount(36);
   expect(await picker.locator(".outkast-grid img").first().evaluate((img) => img === window.__keptReactionFace)).toBe(true);
   expect(faceRequests.length).toBe(before);
@@ -109,7 +112,9 @@ test("publishing the pack explicitly creates kind 30030 and links it in kind 100
 test("the complete picker and mascot pages fit a 320px phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await richClient(page, { port: "" });
-  await page.locator("#feed .note [data-react]").first().click();
+  const firstNote = page.locator("#feed .note").first();
+  await firstNote.locator(".note-more summary").click();
+  await firstNote.locator("[data-react-menu]").click();
   const picker = page.locator(".reaction-picker");
   await picker.locator('[data-emoji-kind="outkast"]').click();
   await picker.locator(".emoji-more").click();

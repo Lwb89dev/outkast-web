@@ -52,7 +52,6 @@ import { updateNoteReaction } from "../ui/note-reaction.js";
 import { guardedWebSocket } from "../services/guarded-socket.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
 import { renderShell, noteActions, noteMenu, destinations } from "../ui/shell.js";
-import { createFollowingMenu } from "../ui/following-menu.js";
 import { createInterface, pageSkipScroll } from "../ui/interface.js";
 import { icon, labelButton } from "../ui/icons.js";
 import { createPublisher } from "../services/publisher.js";
@@ -208,12 +207,25 @@ const profileCache = createProfiles({
   onChange: profileChanged,
 });
 profiles = profileCache.profiles;
-// Quoted notes: resolved from what we already hold; missing ones stream in as soon as any relay answers.
-const askedQuotes = new BoundedSet(1000), pendingQuotes = new Set();
-const QUOTABLE_EVENT_KINDS = new Set([1, 20, 1068, 1111, 30023]);
+// Quoted notes: resolved from what we already hold; missing ones stream in from configured relays first,
+// then fall back to validated public wss:// hints (nevent / q tag) and default public relays when needed.
+const askedQuotes = new BoundedSet(1000), pendingQuotes = new Set(), quoteHints = new BoundedMap(1000);
+const NON_QUOTABLE_EVENT_KINDS = new Set([0, 3, 5, 7, 9735]);
 let quoteTimer = null;
-function requestReferencedNote(id) {
-  if (!id || store.get(id) || askedQuotes.has(id)) return;
+function rememberQuoteHints(id, hints) {
+  if (!hints) return;
+  const entry = quoteHints.get(id) || { relays: new Set(), author: "" };
+  for (const url of hints.relays || []) {
+    const safe = secureRelay(url);
+    if (safe) entry.relays.add(safe);
+  }
+  if (/^[a-f0-9]{64}$/i.test(hints.author || "")) entry.author = hints.author.toLowerCase();
+  quoteHints.set(id, entry);
+}
+function requestReferencedNote(id, hints = null) {
+  if (!id || store.get(id)) return;
+  rememberQuoteHints(id, hints);
+  if (askedQuotes.has(id)) return;
   askedQuotes.add(id);
   pendingQuotes.add(id);
   if (!quoteTimer) quoteTimer = setTimeout(flushQuotes, 80);
@@ -225,33 +237,76 @@ function flushQuotes() {
   if (!ids.length) return;
   if (pendingQuotes.size) quoteTimer = setTimeout(flushQuotes, 150);
   const remaining = new Set(ids);
-  let sub, done = false;
-  const finish = () => {
+  const accept = (e) => {
+    if (NON_QUOTABLE_EVENT_KINDS.has(e.kind)) return;
+    remaining.delete(e.id);
+    if (store.put(e)) {
+      fetchProfile(e.pubkey);
+      drawNotes();
+      if (selected === "notifications") notificationsPage.refresh();
+      if (["article", "community"].includes(selected)) social.refresh?.();
+    }
+  };
+  let sub, fallbackSub, done = false, fallbackStarted = false;
+  const finishAll = () => {
     if (done) return;
     done = true;
     clearTimeout(timer);
+    clearTimeout(fallbackTimer);
     sub?.close();
+    fallbackSub?.close();
   };
-  const timer = setTimeout(finish, 6500);
+  const startFallback = () => {
+    if (done || fallbackStarted || !remaining.size) return;
+    fallbackStarted = true;
+    clearTimeout(fallbackTimer);
+    const queried = new Set(relays);
+    const extras = [];
+    const addExtra = (url) => {
+      const safe = secureRelay(url);
+      if (safe && !queried.has(safe) && !extras.includes(safe) && extras.length < 6) extras.push(safe);
+    };
+    for (const id of remaining) {
+      const hint = quoteHints.get(id);
+      if (hint) {
+        for (const u of hint.relays) addExtra(u);
+        if (hint.author) for (const u of directory.relaysFor(hint.author, "write")) addExtra(u);
+      }
+    }
+    for (const u of defaults) addExtra(u);
+    if (!extras.length) return;
+    const missIds = [...remaining];
+    try {
+      fallbackSub = messagingPool.subscribeMany(extras, { ids: missIds, limit: missIds.length }, {
+        onevent(e) {
+          accept(e);
+          if (!remaining.size) finishAll();
+        },
+        oneose() {
+          fallbackSub?.close();
+        },
+      });
+    } catch {}
+  };
+  const timer = setTimeout(finishAll, 6500);
+  const fallbackTimer = setTimeout(startFallback, 1200);
   timer.unref?.();
+  fallbackTimer.unref?.();
   try {
     sub = pool.subscribeMany(relays, { ids, limit: ids.length }, {
       onevent(e) {
-        if (!QUOTABLE_EVENT_KINDS.has(e.kind)) return;
-        remaining.delete(e.id);
-        if (store.put(e)) {
-          fetchProfile(e.pubkey);
-          drawNotes();
-          if (selected === "notifications") notificationsPage.refresh();
-          if (["article", "community"].includes(selected)) social.refresh?.();
-        }
-        if (!remaining.size) finish();
+        accept(e);
+        if (!remaining.size) finishAll();
       },
-      oneose: finish,
+      oneose() {
+        sub?.close();
+        if (remaining.size) startFallback();
+        else finishAll();
+      },
     });
     if (done) sub?.close();
   } catch {
-    finish();
+    startFallback();
   }
 }
 configureContent({
@@ -724,32 +779,42 @@ async function openShareMenu(button, note) {
   } catch { message("Caricamento non riuscito."); }
 }
 let repostMenu = null;
-const followingMenu = createFollowingMenu({
-  isRepliesEnabled: () => followingReplies,
-  onSelect: (next) => {
-    const switching = selected !== "following";
-    const changed = followingReplies !== next;
-    followingReplies = next;
-    try {
-      localStorage.setItem(
-        "outkast-following-replies:" + (pubkey || "guest"),
-        followingReplies ? "on" : "off",
-      );
-    } catch {}
-    if (switching) {
-      userPickedFeed = true;
-      selected = "following";
-      resetFeedPagination();
-      refreshTimeline("following");
-      setRoute("following");
-      render();
-      return;
+let followingMenu = null;
+async function openFollowingMenu(button, options) {
+  try {
+    if (!followingMenu) {
+      const { createFollowingMenu } = await import("../ui/following-menu.js");
+      followingMenu ||= createFollowingMenu({
+        isRepliesEnabled: () => followingReplies,
+        onSelect: (next) => {
+          const switching = selected !== "following";
+          const changed = followingReplies !== next;
+          followingReplies = next;
+          try {
+            localStorage.setItem(
+              "outkast-following-replies:" + (pubkey || "guest"),
+              followingReplies ? "on" : "off",
+            );
+          } catch {}
+          if (switching) {
+            userPickedFeed = true;
+            selected = "following";
+            resetFeedPagination();
+            refreshTimeline("following");
+            setRoute("following");
+            render();
+            return;
+          }
+          if (!changed) return;
+          resetFeedPagination();
+          drawNotesNow();
+        },
+      });
     }
-    if (!changed) return;
-    resetFeedPagination();
-    drawNotesNow();
-  },
-});
+    const anchor = button?.isConnected ? button : document.querySelector('#header-tabs [data-feed-mode="following"]');
+    if (anchor) followingMenu.open(anchor, options);
+  } catch { message("Caricamento non riuscito."); }
+}
 async function openRepostMenu(button, note) {
   try {
     if (!repostMenu) {
@@ -877,7 +942,7 @@ function escape(s) {
 }
 function render() {
   quoteDialog?.close();
-  followingMenu.close({ focus: false });
+  followingMenu?.close({ focus: false });
   interfaceUI.page(selected);
   orbit.render();
   if (!["global", "following", "wot", "trending", "articles"].includes(selected))
@@ -1138,7 +1203,7 @@ function bindFeedActions(feed) {
   });
   feed.addEventListener("click", async (event) => {
     const button = event.target.closest(
-      "[data-verify-zaps],[data-delete],[data-media],[data-thread],[data-copy-note],[data-collapse],[data-bookmark],[data-profile],[data-zap],[data-quote],[data-reply],[data-like],[data-react],[data-share],[data-repost],[data-follow],[data-mute]",
+      "[data-verify-zaps],[data-delete],[data-media],[data-thread],[data-copy-note],[data-collapse],[data-bookmark],[data-profile],[data-zap],[data-quote],[data-reply],[data-like],[data-react],[data-react-menu],[data-share],[data-repost],[data-follow],[data-mute]",
     );
     if (!button || !feed.contains(button)) return;
     if (button.dataset.verifyZaps) {
@@ -1236,9 +1301,16 @@ function bindFeedActions(feed) {
     } else if (button.dataset.reply) {
       const note = store.get(button.dataset.reply);
       if (note) composer.reply(note);
-    } else if (button.dataset.react) {
-      const note = store.get(button.dataset.react);
+    } else if (button.dataset.reactMenu) {
+      const note = store.get(button.dataset.reactMenu);
+      const details = button.closest("details");
+      if (details) details.open = false;
       if (note) openReactionPicker(button, note);
+    } else if (button.dataset.react) {
+      clearTimeout(hoverTimer);
+      reactionPicker?.close({ focus: false });
+      const note = store.get(button.dataset.react);
+      if (note) interact(7, note, "+");
     } else if (button.dataset.share) {
       const note = store.get(button.dataset.share);
       if (note) openShareMenu(button, note);
@@ -4246,7 +4318,7 @@ function bindFeedTabs(tabs) {
       (b.onclick = (event) => {
         if (b.dataset.feedMode === "following") {
           if (selected === "following") {
-            followingMenu.open(b, { ignoreEvent: event });
+            void openFollowingMenu(b, { ignoreEvent: event });
             return;
           }
           userPickedFeed = true;
@@ -4256,10 +4328,10 @@ function bindFeedTabs(tabs) {
           setRoute(selected);
           render();
           const trigger = document.querySelector('#header-tabs [data-feed-mode="following"]');
-          if (trigger) followingMenu.open(trigger, { toggle: false, ignoreEvent: event });
+          if (trigger) void openFollowingMenu(trigger, { toggle: false, ignoreEvent: event });
           return;
         }
-        followingMenu.close({ focus: false });
+        followingMenu?.close({ focus: false });
         if (selected === b.dataset.feedMode) return;
         userPickedFeed = true;
         // Long-form is the article list: it is its own page, reached from the same strip.

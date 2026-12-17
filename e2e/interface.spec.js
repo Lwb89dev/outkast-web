@@ -148,9 +148,7 @@ test("reduced motion disables JavaScript animations and keyboard reaches navigat
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await isolatedClient(page);
-  await page.locator(".rail-more > summary").focus();
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Tab");
+  await page.locator('.sidebar .nav[data-view="articles"]').focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#page-title")).toHaveText("Articoli");
   const route = page.url();

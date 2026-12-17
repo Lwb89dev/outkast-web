@@ -193,7 +193,8 @@ test("custom emoji: add one to your list, then react with it", async ({ page }) 
   const f = await richClient(page, { port: "" });
   const note = page.locator("#feed .note").first();
   const id = await note.getAttribute("data-note-id");
-  await note.locator(".note-actions [data-react]").click();
+  await note.locator(".note-actions [data-react]").hover();
+  await page.locator("[data-react-expand]").click();
   const picker = page.locator(".reaction-picker");
   await expect(picker).toBeVisible();
   await expect(picker.locator(".reaction-quick button")).toHaveCount(8);
@@ -223,22 +224,22 @@ test("custom emoji: add one to your list, then react with it", async ({ page }) 
   await expect(note.locator(".act-like svg")).toHaveCount(0);
 
   // A plain emoji from the quick row is an ordinary NIP-25 reaction.
-  await note.locator(".note-actions [data-react]").click();
+  await note.locator(".note-actions [data-react]").hover();
   await page.locator('.reaction-quick [data-react-unicode="🔥"]').click();
   await expect.poll(async () => (await published(page, 7)).length).toBe(2);
   expect((await published(page, 7)).map((e) => e.content).sort()).toEqual([":pepe:", "🔥"].sort());
   await expect(note.locator(".act-like .reaction-symbol")).toHaveText("🔥");
 });
 
-test("the single heart opens the reaction picker on a 320 px phone without overflowing", async ({ page }) => {
+test("the note menu opens the reaction picker on a 320 px phone without overflowing", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await richClient(page, { port: "" });
   const note = page.locator("#feed .note").first();
   const heart = note.locator(".note-actions [data-react]");
   await expect(heart).toBeVisible();
-  await expect(note.locator(".note-menu [data-react]")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await heart.click();
+  await note.locator(".note-more summary").click();
+  await note.locator("[data-react-menu]").click();
   const picker = page.locator(".reaction-picker");
   await expect(picker).toBeVisible();
   const sheet = await picker.boundingBox();
@@ -246,8 +247,8 @@ test("the single heart opens the reaction picker on a 320 px phone without overf
   expect(sheet.x + sheet.width).toBeLessThanOrEqual(320);
   await page.keyboard.press("Escape");
   await expect(picker).toHaveCount(0);
-  await expect(heart).toBeFocused();
-  await heart.click();
+  await note.locator(".note-more summary").click();
+  await note.locator("[data-react-menu]").click();
   await picker.locator('.reaction-quick [data-react-unicode="🔥"]').click();
   await expect.poll(async () => (await published(page, 7)).map((e) => e.content)).toContain("🔥");
 });

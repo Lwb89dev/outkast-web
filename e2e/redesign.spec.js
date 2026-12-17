@@ -119,7 +119,6 @@ test("sensitive notes are blurred and inert until revealed; media from others lo
 test("settings: verified badge is customizable and the choice survives a reload", async ({ page }) => {
   await richClient(page, { port: "" });
   await expect(page.locator("#feed .nip05-badge:not([hidden])").first()).toBeVisible();
-  await page.locator(".sidebar .rail-more > summary").click();
   await page.locator('.sidebar .nav[data-view="settings"]').click();
   await page.locator("#settings-tab-appearance").click();
   await page.locator('.swatch[data-color]').nth(2).click();
@@ -145,7 +144,6 @@ test("polls show up in the feed but have no menu entry; communities look like su
   await richClient(page, { port: "" });
   await expect(page.locator("#feed")).toContainText("Il vostro relay preferito per leggere?");
   await expect(page.locator('[data-view="polls"], [data-go="polls"]')).toHaveCount(0);
-  await page.locator(".sidebar .rail-more > summary").click();
   await page.locator('.sidebar .nav[data-view="communities"]').click();
   const cards = page.locator(".community-card");
   await expect(cards.first()).toBeVisible();
@@ -156,7 +154,6 @@ test("polls show up in the feed but have no menu entry; communities look like su
 
 test("articles default to people you follow and offer web of trust and global", async ({ page }) => {
   await richClient(page, { port: "" });
-  await page.locator(".sidebar .rail-more > summary").click();
   await page.locator('.sidebar .nav[data-view="articles"]').click();
   const tabs = page.locator(".article-modes button, .feed-mode-tabs button");
   await expect(tabs.filter({ hasText: "Seguiti" }).first()).toHaveAttribute("aria-pressed", "true");
@@ -224,7 +221,6 @@ test("new bookmarks follow the chosen visibility: local stays offline, private i
   await firstNote().click();
   expect(await published()).toHaveLength(0);
   await firstNote().click();
-  await page.locator(".sidebar .rail-more > summary").click();
   await page.locator('.sidebar .nav[data-view="settings"]').click();
   await page.locator("#settings-tab-preferences").click();
   await page.locator('[data-setting="bookmarksVisibility"] [data-value="private"]').click();

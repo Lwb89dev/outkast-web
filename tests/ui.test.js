@@ -25,16 +25,10 @@ test("client navigation, identity, search, replies and deletion with simulated r
     await waitFor(() => text("#notifications-badge") === "", { what: "the badge to clear" });
     assert.equal(text("#notifications-badge"), "");
     await press('[data-view="global"]');
-    // jsdom has no layout; expose a visible anchor for the real picker.
-    (await waitFor(() => $("[data-like]"))).getClientRects = () => [{ width: 44, height: 44 }];
     await press("[data-like]");
-    await press('[data-react-unicode="❤️"]');
     await waitFor(() => $("[data-like]").getAttribute("aria-pressed") === "true", { what: "the like to be confirmed" });
     assert.equal($("[data-like]").getAttribute("aria-pressed"), "true");
-    // jsdom has no layout; expose a visible anchor for the real picker.
-    (await waitFor(() => $("[data-like]"))).getClientRects = () => [{ width: 44, height: 44 }];
     await press("[data-like]");
-    await press('[data-react-unicode="❤️"]');
     await waitFor(() => $("[data-like]").getAttribute("aria-pressed") === "false", { what: "the like to be withdrawn" });
     assert.equal($("[data-like]").getAttribute("aria-pressed"), "false");
     if (!w.HTMLDialogElement.prototype.showModal)

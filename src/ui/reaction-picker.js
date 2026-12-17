@@ -257,7 +257,7 @@ export function createReactionPicker({ getIdentity, library, onPick, message = (
   document.addEventListener("click", (event) => {
     // A click on any reaction button belongs to open(): it toggles or moves the picker, and the button may live in a
     // menu that is not inside the trigger.
-    if (panel && !panel.contains(event.target) && !trigger?.contains(event.target) && !event.target.closest?.("[data-react]")) close();
+    if (panel && !panel.contains(event.target) && !trigger?.contains(event.target) && !event.target.closest?.("[data-react],[data-react-menu]")) close();
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && panel) {

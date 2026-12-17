@@ -303,7 +303,6 @@ export async function isolatedClient(page, options = {}) {
 export async function goTo(page, view) {
   const rail = page.locator(`.sidebar .nav[data-view="${view}"]`);
   if (await page.locator(".sidebar").isVisible()) {
-    if (!(await rail.isVisible())) await page.locator(".rail-more > summary").click();
     await rail.click();
     return;
   }

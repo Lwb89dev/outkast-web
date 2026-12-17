@@ -32,7 +32,7 @@ test("notes and replies loads an unfollowed parent's note and connects it above 
   expect(parseFloat(line.height)).toBeGreaterThan(0);
   await pair.locator(".conversation-parent [data-reply]").click();
   await expect(page.locator("#reply-label")).toBeVisible();
-  await pair.locator(".conversation-parent [data-react]").click();
+  await pair.locator(".conversation-parent [data-react]").hover();
   await expect(page.locator(".reaction-picker")).toBeVisible();
   await page.locator('.reaction-quick [data-react-unicode="🔥"]').click();
   await expect(pair.locator(".conversation-parent .reaction-symbol")).toHaveText("🔥");

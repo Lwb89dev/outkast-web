@@ -42,7 +42,7 @@ export function publicNetworkUrl(value, protocols = ["https:"]) {
       /^\d+(?:\.\d+){3}$/.test(host) ||
       host.includes(":") ||
       /(^|\.)(localhost|local|lan|internal|home|arpa)$/.test(host) ||
-      /(^|\.)(google\.[a-z.]+|googleusercontent\.com|gstatic\.com|googleapis\.com|ggpht\.com|youtube\.com|ytimg\.com)$/.test(
+      /(^|\.)(google\.[a-z.]+|googleusercontent\.com|gstatic\.com|googleapis\.com|ggpht\.com)$/.test(
         host,
       )
     )

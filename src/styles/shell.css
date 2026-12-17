@@ -104,23 +104,21 @@ main {
 .sidebar-scroll::-webkit-scrollbar {
   display: none;
 }
-.rail-nav,
-.rail-more nav {
+.rail-nav {
   display: grid;
-  gap: 4px;
+  gap: 2px;
 }
-.nav,
-.rail-more > summary {
+.nav {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 13px;
+  gap: 11px;
   width: 100%;
-  min-height: 43px;
-  padding: 0 12px;
+  min-height: 36px;
+  padding: 0 11px;
   border: 0;
-  border-radius: 14px;
+  border-radius: 12px;
   background: transparent;
   color: var(--text-2);
   font-size: 1rem;
@@ -130,11 +128,7 @@ main {
     background-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
 }
-.rail-more > summary::-webkit-details-marker {
-  display: none;
-}
-.nav:hover,
-.rail-more > summary:hover {
+.nav:hover {
   background: var(--hover);
   color: var(--text);
   border-color: transparent;
@@ -166,23 +160,6 @@ main {
 }
 .nav:hover .icon {
   transform: translateX(1px);
-}
-.rail-more {
-  margin-top: 4px;
-}
-.rail-more[open] > summary {
-  color: var(--text);
-}
-.rail-more nav {
-  margin-top: 4px;
-  padding-left: 8px;
-}
-.rail-more[open] nav {
-  animation: menu-in var(--dur-menu) var(--ease);
-}
-.rail-more .nav {
-  min-height: 38px;
-  font-size: 1rem;
 }
 .nav-badge {
   margin-left: auto;
@@ -318,20 +295,15 @@ main {
   display: none;
 }
 .layout[data-rail="collapsed"] .sidebar-scroll,
-.layout[data-rail="collapsed"] .rail-nav,
-.layout[data-rail="collapsed"] .rail-more nav {
+.layout[data-rail="collapsed"] .rail-nav {
   width: 100%;
 }
-.layout[data-rail="collapsed"] .nav,
-.layout[data-rail="collapsed"] .rail-more > summary {
+.layout[data-rail="collapsed"] .nav {
   justify-content: center;
   padding: 0;
 }
 .layout[data-rail="collapsed"] .nav.active::before {
   left: -7px;
-}
-.layout[data-rail="collapsed"] .rail-more nav {
-  padding-left: 0;
 }
 .layout[data-rail="collapsed"] .nav-badge {
   position: absolute;
@@ -1402,18 +1374,13 @@ dialog > textarea {
   display: none;
 }
 
-/* Short viewports: tighter rows keep "Altro" reachable without clipping the active item. */
+/* Short viewports: tighter rows keep the full rail reachable without clipping the active item. */
 @media (min-width: 900px) and (max-height: 960px) {
-  .nav,
-  .rail-more > summary {
-    min-height: 38px;
+  .nav {
+    min-height: 33px;
   }
-  .rail-more .nav {
-    min-height: 34px;
-  }
-  .rail-nav,
-  .rail-more nav {
-    gap: 2px;
+  .rail-nav {
+    gap: 1px;
   }
   .sidebar-scroll {
     -webkit-mask-image: linear-gradient(#000 calc(100% - 20px), transparent);

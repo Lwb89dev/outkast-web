@@ -521,9 +521,6 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
       // The ambient lamp follows the active destination (desktop rail only).
       const activeNav = document.querySelector(".sidebar .nav.active");
       if (activeNav) {
-        // Keep a destination hidden behind "Altro" discoverable: open the group that contains it.
-        const more = activeNav.closest(".rail-more");
-        if (more && !more.open) more.open = true;
         activeNav.scrollIntoView?.({ block: "nearest" });
         const rect = activeNav.getBoundingClientRect();
         if (rect.height)

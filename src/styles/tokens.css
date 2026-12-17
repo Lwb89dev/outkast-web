@@ -66,9 +66,9 @@
   --fs-sm: 0.9rem; /* ~15 */
   --fs-base: 1rem; /* 17 — UI */
   --content-scale: 1.125; /* note text size / 16: 18px here, ~20px from 900px wide; a chosen size overrides it inline */
-  /* Note text is the person's own size choice in real pixels, independent of the interface scale. */
-  --fs-note: calc(var(--content-scale) * 16px * var(--text-scale));
-  --fs-title: 1.5rem; /* ~23 — section headings */
+  /* Note text is the person's own size choice in real pixels, scaled with the -10% UI baseline. */
+  --fs-note: calc(var(--content-scale) * 14.4px * var(--text-scale));
+  --fs-title: 1.5rem; /* ~21 — section headings */
   --lh-note: 1.58;
 
   /* --- Space / shape ------------------------------------------------------- */
@@ -78,21 +78,21 @@
   --s-4: 1rem;
   --s-5: 1.5rem;
   --s-6: 2rem;
-  --r-sm: 9px;
-  --r-md: 13px;
-  --r-lg: 20px;
-  --r-panel: 25px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 18px;
+  --r-panel: 22px;
   --r-pill: 999px;
   --tap: 44px; /* minimum touch target */
   --note-pad-y: 1.05rem;
   --note-gap: 0.8rem;
 
   /* --- Layout -------------------------------------------------------------- */
-  --nav-w: clamp(234px, 14vw, 296px);
-  --nav-w-collapsed: 68px;
-  --orbit-w: clamp(306px, 20.5vw, 422px);
-  --gutter: clamp(18px, 1.45vw, 32px);
-  --header-h: 58px;
+  --nav-w: clamp(258px, 15.4vw, 326px);
+  --nav-w-collapsed: 62px;
+  --orbit-w: clamp(336px, 22.55vw, 464px);
+  --gutter: clamp(16px, 1.3vw, 28px);
+  --header-h: 52px;
 
   /* --- Motion -------------------------------------------------------------- */
   --dur-now: 100ms;
@@ -163,10 +163,10 @@
   --link: var(--ember-hi);
   --shadow: var(--shadow-3);
 
-  font-size: calc(15.3px * var(--text-scale));
+  font-size: calc(13.8px * var(--text-scale));
 }
 
-/* --- Note text: ~20 px on desktop screens, 18 px on phones (unless the person picks a size) ---- */
+/* --- Note text: ~18 px on desktop screens, ~16 px on phones (unless the person picks a size) ---- */
 @media (min-width: 900px) {
   :root {
     --content-scale: 1.2375;
@@ -176,12 +176,12 @@
 /* --- Larger monitors: the page keeps filling the screen and the whole rem system steps up ---- */
 @media (min-width: 1920px) {
   :root {
-    font-size: calc(16.2px * var(--text-scale));
+    font-size: calc(14.6px * var(--text-scale));
   }
 }
 @media (min-width: 2560px) {
   :root {
-    font-size: calc(18px * var(--text-scale));
+    font-size: calc(16.2px * var(--text-scale));
   }
 }
 
@@ -244,7 +244,7 @@
 
 /* --- Density ------------------------------------------------------------------ */
 :root[data-density="compact"] {
-  --fs-note: calc(var(--content-scale) * 14.7px * var(--text-scale));
+  --fs-note: calc(var(--content-scale) * 13.2px * var(--text-scale));
   --lh-note: 1.5;
   --note-pad-y: 0.75rem;
   --note-gap: 0.625rem;
