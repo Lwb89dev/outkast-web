@@ -88,7 +88,7 @@
   --scrim: rgba(4, 10, 20, 0.8);
   --pixel-shadow: #060c17;
 }
-:root[data-theme^="pixel-"] :is(button, input, select, textarea, dialog, .avatar, .quote-avatar, .account-avatar, .brand-mark, .nav, .nav-icon, .notification-badge, .media-frame, .quote-card, .chat-message) {
+:root[data-theme^="pixel-"] :is(button, input, select, textarea, dialog, .avatar, .quote-avatar, .account-avatar, .brand-mark, .nav, .nav-icon, .notification-badge, .notification-group-icon, .notification-more-actors, .notification-zap-total, .notification-reaction-chip, .media-frame, .quote-card, .chat-message) {
   border-radius: 0;
 }
 :root[data-theme^="pixel-"] :is(h1, h2, h3, h4) {

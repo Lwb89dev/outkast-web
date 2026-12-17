@@ -561,7 +561,7 @@ export function createSocialPages({
         .sort((a, b) => a.created_at - b.created_at)
         .map(
           (e) =>
-            `<article class="note"><div class="note-body"><small data-user-content data-profile-name="${e.pubkey}">${esc(name(e))}</small><p data-user-content>${renderText(e.content)}</p><button data-article-reply="${e.id}">Rispondi</button></div></article>`,
+            `<article class="note"><div class="note-body"><small data-user-content data-profile-name="${e.pubkey}">${esc(name(e))}</small><p data-user-content>${renderText(e.content, { event: e })}</p><button data-article-reply="${e.id}">Rispondi</button></div></article>`,
         )
         .join("") || '<p class="empty">Nessun commento ricevuto.</p>';
     node.querySelectorAll("[data-article-reply]").forEach(
@@ -901,7 +901,7 @@ export function createSocialPages({
       visible
         .map(
           (p) =>
-            `<article class="note">${avatar(p.pubkey, getProfile(p.pubkey))}<div class="note-body"><small><span data-user-content data-profile-name="${p.pubkey}">${esc(name(p))}</span> · ${approved.has(p.id) ? "Approvato" : "In attesa di approvazione"}</small><p data-user-content>${renderText(p.content)}</p><div class="message-controls"><button data-community-reply="${p.id}">Rispondi</button>${allowed.has(getIdentity()) && !approved.has(p.id) ? `<button data-approve="${p.id}">Approva</button>` : ""}${[...approvals.values()].some((a) => a.pubkey === getIdentity() && a.tags.some((t) => t[0] === "e" && t[1] === p.id) && !revoked(a)) ? `<button data-revoke="${p.id}">Ritira approvazione</button>` : ""}${p.pubkey === getIdentity() ? `<button data-delete-post="${p.id}">Elimina</button>` : ""}</div></div></article>`,
+            `<article class="note">${avatar(p.pubkey, getProfile(p.pubkey))}<div class="note-body"><small><span data-user-content data-profile-name="${p.pubkey}">${esc(name(p))}</span> · ${approved.has(p.id) ? "Approvato" : "In attesa di approvazione"}</small><p data-user-content>${renderText(p.content, { event: p })}</p><div class="message-controls"><button data-community-reply="${p.id}">Rispondi</button>${allowed.has(getIdentity()) && !approved.has(p.id) ? `<button data-approve="${p.id}">Approva</button>` : ""}${[...approvals.values()].some((a) => a.pubkey === getIdentity() && a.tags.some((t) => t[0] === "e" && t[1] === p.id) && !revoked(a)) ? `<button data-revoke="${p.id}">Ritira approvazione</button>` : ""}${p.pubkey === getIdentity() ? `<button data-delete-post="${p.id}">Elimina</button>` : ""}</div></div></article>`,
         )
         .join("") || '<p class="empty">Nessun post approvato ricevuto.</p>';
     node.querySelectorAll("[data-community-reply]").forEach(

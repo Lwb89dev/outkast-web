@@ -52,6 +52,7 @@ import { updateNoteReaction } from "../ui/note-reaction.js";
 import { guardedWebSocket } from "../services/guarded-socket.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
 import { renderShell, noteActions, noteMenu, destinations } from "../ui/shell.js";
+import { createFollowingMenu } from "../ui/following-menu.js";
 import { createInterface } from "../ui/interface.js";
 import { icon, labelButton } from "../ui/icons.js";
 import { createPublisher } from "../services/publisher.js";
@@ -224,8 +225,11 @@ async function flushQuotes() {
   try {
     const events = await pool.querySync(relays, { ids, limit: ids.length });
     let found = false;
-    for (const e of events) if (e.kind === 1 && store.put(e)) { found = true; fetchProfile(e.pubkey); }
-    if (found) drawNotes();
+    for (const e of events) if ([1, 1111].includes(e.kind) && store.put(e)) { found = true; fetchProfile(e.pubkey); }
+    if (found) {
+      drawNotes();
+      if (selected === "notifications") notificationsPage.refresh();
+    }
   } catch {}
   if (pendingQuotes.size) quoteTimer = setTimeout(flushQuotes, 400);
 }
@@ -482,6 +486,7 @@ function loadNotificationsPage() {
         getTarget: notificationTarget,
         getZap: (id) => zapValidator.valid.get(id),
         getNote: (id) => store.get(id),
+        requestNote: requestReferencedNote,
         isRead: (id) => notificationState.isRead(id),
         markRead: (items) => notificationState.mark(items),
         onChange: updateBadges,
@@ -695,6 +700,32 @@ async function openShareMenu(button, note) {
   } catch { message("Caricamento non riuscito."); }
 }
 let repostMenu = null;
+const followingMenu = createFollowingMenu({
+  isRepliesEnabled: () => followingReplies,
+  onSelect: (next) => {
+    const switching = selected !== "following";
+    const changed = followingReplies !== next;
+    followingReplies = next;
+    try {
+      localStorage.setItem(
+        "outkast-following-replies:" + (pubkey || "guest"),
+        followingReplies ? "on" : "off",
+      );
+    } catch {}
+    if (switching) {
+      userPickedFeed = true;
+      selected = "following";
+      resetFeedPagination();
+      refreshTimeline("following");
+      setRoute("following");
+      render();
+      return;
+    }
+    if (!changed) return;
+    resetFeedPagination();
+    drawNotesNow();
+  },
+});
 async function openRepostMenu(button, note) {
   try {
     if (!repostMenu) {
@@ -822,6 +853,7 @@ function escape(s) {
 }
 function render() {
   quoteDialog?.close();
+  followingMenu.close({ focus: false });
   interfaceUI.page(selected);
   orbit.render();
   if (!["global", "following", "wot", "trending", "articles"].includes(selected))
@@ -928,7 +960,7 @@ function render() {
     renderExplore();
     return;
   }
-  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div><div class="feed-scope" id="feed-scope" role="group" aria-label="Tipo di note" ${selected === "following" ? "" : "hidden"}><button type="button" data-following-replies="false" aria-pressed="${!followingReplies}">Solo note</button><button type="button" data-following-replies="true" aria-pressed="${followingReplies}">Note e risposte</button></div>${selected === "trending" ? `<div class="trending-windows" role="group" aria-label="Periodo tendenze">${TRENDING_WINDOWS.map((hours) => `<button type="button" data-trending-hours="${hours}" aria-pressed="${trendingHours === hours}">${hours} h</button>`).join("")}</div>` : ""}<div class="new-notes"><button type="button" id="feed-new" hidden></button></div><div id="feed"></div><div id="feed-sentinel" class="feed-sentinel" aria-live="polite" hidden></div>`;
+  content.innerHTML = `<div class="composer"><div class="avatar me" aria-hidden="true">${composerAvatar()}</div><div class="compose-body"><button type="button" id="reply-label" hidden></button><textarea id="note" placeholder="Cosa succede nel tuo mondo?" rows="2"></textarea><div class="compose-actions"><span id="draft-status">Bozza locale</span><button id="publish">Pubblica</button></div></div></div>${selected === "trending" ? `<div class="trending-windows" role="group" aria-label="Periodo tendenze">${TRENDING_WINDOWS.map((hours) => `<button type="button" data-trending-hours="${hours}" aria-pressed="${trendingHours === hours}">${hours} h</button>`).join("")}</div>` : ""}<div class="new-notes"><button type="button" id="feed-new" hidden></button></div><div id="feed"></div><div id="feed-sentinel" class="feed-sentinel" aria-live="polite" hidden></div>`;
   bindFeedActions(document.querySelector("#feed"));
   content.querySelectorAll("[data-trending-hours]").forEach((button) => button.onclick = () => {
     trendingHours = Number(button.dataset.trendingHours);
@@ -936,27 +968,6 @@ function render() {
     refreshTimeline("trending"); render();
   });
   composer.bind({ context: null });
-  document.querySelectorAll("[data-following-replies]").forEach((btn) => {
-    btn.onclick = () => {
-      const next = btn.dataset.followingReplies === "true";
-      if (followingReplies === next) return;
-      followingReplies = next;
-      try {
-        localStorage.setItem(
-          "outkast-following-replies:" + (pubkey || "guest"),
-          followingReplies ? "on" : "off",
-        );
-      } catch {}
-      document.querySelectorAll("[data-following-replies]").forEach((b) => {
-        b.setAttribute(
-          "aria-pressed",
-          String((b.dataset.followingReplies === "true") === followingReplies),
-        );
-      });
-      resetFeedPagination();
-      drawNotesNow();
-    };
-  });
   document.querySelector("#feed-new").onclick = () => {
     refreshTimeline();
     drawNotesNow();
@@ -2301,8 +2312,6 @@ function loadFollows() {
         if (follows.size && selected === "global" && !userPickedFeed) {
           selected = "following";
           resetFeedPagination();
-          const scope = document.querySelector("#feed-scope");
-          if (scope) scope.hidden = false;
           mountFeedControls();
           interfaceUI.page(selected);
           drawNotes();
@@ -2988,7 +2997,7 @@ async function startNotifications() {
       notifications.set(e.id, e);
       notificationPager?.remember(e);
       fetchProfile(e.pubkey);
-      if (e.kind === 9735) validateZap(e);
+      if (e.kind === 9735) validateZap(e).then((zap) => { if (zap?.sender) fetchProfile(zap.sender); });
       updateBadges();
       if (selected === "notifications") notificationsPage.refresh();
     };
@@ -4144,12 +4153,30 @@ function feedTabsMarkup() {
     ["trending", "Tendenze"],
     ["articles", "Long-form"],
   ];
-  return `<div class="feed-tabs" role="group" aria-label="Ordine del feed">${tabs.map(([mode, label]) => `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`).join("")}<span class="tab-indicator" aria-hidden="true"></span></div>`;
+  return `<div class="feed-tabs" role="group" aria-label="Ordine del feed">${tabs.map(([mode, label]) => mode === "following"
+    ? `<button type="button" class="feed-tab-dropdown" data-feed-mode="${mode}" aria-pressed="${selected === mode}" aria-haspopup="menu" aria-expanded="false"><span>${label}</span>${icon("chevronDown", 14)}</button>`
+    : `<button type="button" data-feed-mode="${mode}" aria-pressed="${selected === mode}">${label}</button>`).join("")}<span class="tab-indicator" aria-hidden="true"></span></div>`;
 }
 function bindFeedTabs(tabs) {
   tabs.querySelectorAll("[data-feed-mode]").forEach(
     (b) =>
-      (b.onclick = () => {
+      (b.onclick = (event) => {
+        if (b.dataset.feedMode === "following") {
+          if (selected === "following") {
+            followingMenu.open(b, { ignoreEvent: event });
+            return;
+          }
+          userPickedFeed = true;
+          selected = "following";
+          resetFeedPagination();
+          refreshTimeline(selected);
+          setRoute(selected);
+          render();
+          const trigger = document.querySelector('#header-tabs [data-feed-mode="following"]');
+          if (trigger) followingMenu.open(trigger, { toggle: false, ignoreEvent: event });
+          return;
+        }
+        followingMenu.close({ focus: false });
         if (selected === b.dataset.feedMode) return;
         userPickedFeed = true;
         // Long-form is the article list: it is its own page, reached from the same strip.

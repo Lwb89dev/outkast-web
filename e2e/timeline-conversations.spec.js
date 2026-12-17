@@ -14,8 +14,10 @@ test("notes and replies loads an unfollowed parent's note and connects it above 
     return [follows, parent, reply];
   } });
   await page.locator('.sidebar [data-view="following"]').click();
+  await expect(page.locator("#feed-scope")).toHaveCount(0);
   await expect(page.locator("#feed")).not.toContainText(reply.content);
-  await page.locator('[data-following-replies="true"]').click();
+  await page.locator('#header-tabs [data-feed-mode="following"]').click();
+  await page.locator('.following-menu [data-following-replies="true"]').click();
   const pair = page.locator(`[data-note-id="conversation:${reply.id}"]`);
   await expect(pair.locator(":scope > .note")).toHaveCount(2);
   await expect(pair.locator(":scope > .note").first()).toHaveAttribute("data-note-id", parent.id);

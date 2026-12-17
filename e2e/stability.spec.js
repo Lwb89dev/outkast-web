@@ -182,12 +182,13 @@ test("scrolling down loads older notes automatically with no load-more button", 
   await expect(page.locator(".load-more")).toHaveCount(0);
 });
 
-test("signed-in Home opens on Seguiti in the expected tab order with a notes/replies toggle", async ({ page }) => {
+test("signed-in Home opens on Seguiti in the expected tab order with a Seguiti dropdown for notes/replies", async ({ page }) => {
   const fixture = await richClient(page, { port: "", clock: false, authorReplies: true });
   await expect(page.locator("#feed .note[data-note-id]").first()).toBeVisible();
   const labels = await page.locator(".feed-tabs [data-feed-mode]").allInnerTexts();
   expect(labels).toEqual(["Seguiti", "Per te", "Web of Trust", "Tendenze", "Long-form"]);
   await expect(page.locator('[data-feed-mode="following"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#feed-scope")).toHaveCount(0);
   // Deliver a reply from someone Nadia follows: hidden in "Solo note", shown in "Note e risposte".
   const replyEvent = finalizeEvent(
     {
@@ -199,9 +200,14 @@ test("signed-in Home opens on Seguiti in the expected tab order with a notes/rep
     fixture.keys.marco,
   );
   await deliver(page, [replyEvent]);
-  await expect(page.locator('[data-following-replies="false"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#feed")).not.toContainText("RISPOSTA-SEGUITI-TOGGLE");
-  await page.locator('[data-following-replies="true"]').click();
-  await expect(page.locator('[data-following-replies="true"]')).toHaveAttribute("aria-pressed", "true");
+  await page.locator('#header-tabs [data-feed-mode="following"]').click();
+  await expect(page.locator('.following-menu [data-following-replies="false"]')).toHaveAttribute("aria-checked", "true");
+  await page.locator('.following-menu [data-following-replies="true"]').click();
+  await expect(page.locator(".following-menu")).toHaveCount(0);
   await expect(page.locator("#feed")).toContainText("RISPOSTA-SEGUITI-TOGGLE");
+  await page.locator('#header-tabs [data-feed-mode="following"]').click();
+  await expect(page.locator('.following-menu [data-following-replies="true"]')).toHaveAttribute("aria-checked", "true");
+  await page.locator('.following-menu [data-following-replies="false"]').click();
+  await expect(page.locator("#feed")).not.toContainText("RISPOSTA-SEGUITI-TOGGLE");
 });

@@ -469,6 +469,17 @@ main {
   color: var(--text);
   background: var(--hover);
 }
+.feed-tabs .feed-tab-dropdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.feed-tabs .feed-tab-dropdown .icon {
+  transition: transform var(--dur-fast) var(--ease);
+}
+.feed-tabs .feed-tab-dropdown[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
+}
 .feed-tabs button[aria-pressed="true"] {
   color: var(--ember-hi);
   font-weight: 600;

@@ -15,7 +15,10 @@ export function notificationTarget(event) {
         }),
       };
   }
-  const id =
-    event.kind === 1 ? event.id : event.tags.find((t) => t[0] === "e")?.[1];
-  return /^[a-f0-9]{64}$/.test(id || "") ? { page: "thread", id } : null;
+  if (event.kind === 1)
+    return /^[a-f0-9]{64}$/.test(event.id || "") ? { page: "thread", id: event.id } : null;
+  const eTags = (event.tags || []).filter((t) => t[0] === "e" && /^[a-f0-9]{64}$/.test(t[1] || ""));
+  // NIP-25 reactions (kind 7) and NIP-18 reposts (kind 6) append the target event as the last e tag.
+  const id = [6, 7].includes(event.kind) ? eTags.at(-1)?.[1] : eTags[0]?.[1];
+  return id ? { page: "thread", id } : null;
 }

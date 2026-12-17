@@ -2,13 +2,104 @@
 // greedy URL prefix retries from every embedded "https://" on a failed match,
 // which can block the browser on a single valid, long Nostr event.
 const URL_TOKEN = /https?:\/\/[^\s<>"']+/gi;
-const IMAGE_URL = /^https?:\/\/[^\s<>"']+\.(?:png|jpe?g|gif|webp|avif)(?:\?[^\s<>"']*)?/i;
-const MEDIA_URL = /^https?:\/\/[^\s<>"']+\.(?:png|jpe?g|gif|webp|avif|mp4|webm|m4v|mov|mp3|ogg|wav)(?:[?#][^\s<>"']*)?/i;
+const TRAILING_PUNCT = /[.,;:!?"'»”’\]})]+$/;
+
+const EXT_TYPES = Object.freeze({
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  jfif: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  apng: "image/apng",
+  bmp: "image/bmp",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+  m4v: "video/x-m4v",
+  ogv: "video/ogg",
+  mp3: "audio/mpeg",
+  ogg: "audio/ogg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+});
+
+const SUPPORTED_IMAGE = /^image\/(png|jpeg|gif|webp|avif|apng|bmp)$/;
+const SUPPORTED_VIDEO = /^video\/(mp4|webm|quicktime|x-m4v|ogg)$/;
+const SUPPORTED_AUDIO = /^audio\/(mpeg|mp4|x-m4a|ogg|webm|wav|aac)$/;
+
+export function stripUrlTrailing(token) {
+  let raw = String(token || "");
+  let suffix = "";
+  while (raw.length > 8) {
+    const match = TRAILING_PUNCT.exec(raw);
+    if (!match) break;
+    const ch = raw[raw.length - 1];
+    // Preserve balanced closing parentheses/brackets that belong to the URL (e.g. Wikipedia links).
+    if (ch === ")" && (raw.split("(").length - 1) >= (raw.split(")").length - 1)) break;
+    if (ch === "]" && (raw.split("[").length - 1) >= (raw.split("]").length - 1)) break;
+    if (ch === "}" && (raw.split("{").length - 1) >= (raw.split("}").length - 1)) break;
+    raw = raw.slice(0, -1);
+    suffix = ch + suffix;
+  }
+  return { raw, suffix };
+}
+
+export function normalizeMediaType(type) {
+  if (typeof type !== "string") return null;
+  let clean = type.split(";")[0].trim().toLowerCase();
+  if (clean === "image/jpg") clean = "image/jpeg";
+  if (clean === "audio/mp3") clean = "audio/mpeg";
+  if (SUPPORTED_IMAGE.test(clean) || SUPPORTED_VIDEO.test(clean) || SUPPORTED_AUDIO.test(clean)) return clean;
+  return null;
+}
+
+function extensionType(pathname) {
+  const segment = String(pathname || "").split("/").pop() || "";
+  const cleaned = segment.replace(/:(?:orig|large|medium|small|thumb)$/i, "");
+  const dot = cleaned.lastIndexOf(".");
+  if (dot < 0) return null;
+  const ext = cleaned.slice(dot + 1).toLowerCase();
+  return EXT_TYPES[ext] || null;
+}
+
+export function detectMediaType(url, meta = {}, depth = 0) {
+  const fromMeta = normalizeMediaType(meta?.type);
+  if (fromMeta) return fromMeta;
+  if (!url) return null;
+  const fromExt = extensionType(url.pathname);
+  if (fromExt) return fromExt;
+  for (const param of ["format", "fm"]) {
+    const val = (url.searchParams.get(param) || "").toLowerCase();
+    if (EXT_TYPES[val]) return EXT_TYPES[val];
+  }
+  if (depth === 0) {
+    for (const param of ["u", "url"]) {
+      const nested = url.searchParams.get(param);
+      if (!nested || nested.length > 2048 || !/^https?:\/\//i.test(nested)) continue;
+      try {
+        const inner = new URL(nested);
+        const innerType = detectMediaType(inner, {}, 1);
+        if (innerType) return innerType;
+      } catch {}
+    }
+  }
+  if (meta?.hasImeta) return "image/png";
+  if (/\/[a-f0-9]{64}$/i.test(url.pathname)) return "image/png";
+  return null;
+}
 
 export function* mediaUrls(text, { imagesOnly = false } = {}) {
-  const pattern = imagesOnly ? IMAGE_URL : MEDIA_URL;
   for (const [token] of String(text || "").matchAll(URL_TOKEN)) {
-    const match = pattern.exec(token);
-    if (match) yield match[0];
+    const { raw } = stripUrlTrailing(token);
+    if (raw.length > 4096) continue;
+    try {
+      const parsed = new URL(raw);
+      const type = detectMediaType(parsed);
+      if (!type) continue;
+      if (imagesOnly && !type.startsWith("image/")) continue;
+      yield raw;
+    } catch {}
   }
 }

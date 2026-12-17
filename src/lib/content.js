@@ -1,6 +1,6 @@
 import { privacyEnabled, avatarAllowed } from "../services/privacy.js";
 import { publicNetworkUrl } from "./safe-url.js";
-import { mediaUrls } from "./media-urls.js";
+import { mediaUrls, stripUrlTrailing, normalizeMediaType, detectMediaType } from "./media-urls.js";
 import { profileName, avatarUrl } from "../services/profiles.js";
 import { sensitiveContent, isSensitive } from "./sensitive.js";
 import { getPreferences } from "../services/preferences.js";
@@ -47,15 +47,17 @@ function ratioOf(dim) {
 export function renderMedia(url, type = "image/png", alt = "Immagine della nota", { dim = "" } = {}) {
   const safe = publicNetworkUrl(url);
   if (!safe) return "";
-  if (/^image\/(png|jpeg|gif|webp|avif)$/.test(type)) {
+  const cleanType = normalizeMediaType(type);
+  if (!cleanType) return "";
+  if (cleanType.startsWith("image/")) {
     const ratio = ratioOf(dim);
     // Reserve the frame before the bytes arrive so the feed never jumps.
     return `<button type="button" class="media-frame" data-lightbox ${ratio ? `data-ar="${ratio.toFixed(4)}"` : ""} aria-label="${escapeHtml(alt)} · Ingrandisci"><img class="note-media" data-avatar-src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span class="media-fallback">Immagine non disponibile</span></button>`;
   }
   // `#t=0.001` makes the browser show the first frame as the preview. Nothing is downloaded until the video is near
   // the screen: remote-avatars.js then switches preload from "none" to "metadata" (data-preview marks those videos).
-  if (/^video\/(mp4|webm)$/.test(type)) return `<video class="note-media" data-preview src="${escapeHtml(safe.includes("#") ? safe : safe + "#t=0.001")}" controls preload="none" playsinline referrerpolicy="no-referrer"></video>`;
-  if (/^audio\/(mpeg|ogg|webm|wav)$/.test(type)) return `<audio class="note-media" src="${escapeHtml(safe)}" controls preload="none"></audio>`;
+  if (cleanType.startsWith("video/")) return `<video class="note-media" data-preview src="${escapeHtml(safe.includes("#") ? safe : safe + "#t=0.001")}" controls preload="none" playsinline referrerpolicy="no-referrer"></video>`;
+  if (cleanType.startsWith("audio/")) return `<audio class="note-media" src="${escapeHtml(safe)}" controls preload="none"></audio>`;
   return "";
 }
 export const excerptOf = (text, max = 320) =>
@@ -65,18 +67,29 @@ export const excerptOf = (text, max = 320) =>
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, max);
-// The first picture a quoted note carries (imeta first, then a bare image link), shown small.
+// Pictures a quoted note carries (imeta first, then bare image links), shown compactly (or as a mini gallery).
 function quoteThumb(quoted) {
   if (!privacyEnabled("media")) return "";
   const urls = [
-    ...(quoted.tags || []).filter((t) => t[0] === "imeta").map((t) => (t.find((v) => v.startsWith("url ")) || "").slice(4)),
+    ...(quoted.tags || []).filter((t) => t[0] === "imeta").map((t) => {
+      const m = (t.find((v) => v.startsWith("m ")) || "").slice(2);
+      if (m && !normalizeMediaType(m)?.startsWith("image/")) return "";
+      return (t.find((v) => v.startsWith("url ")) || "").slice(4);
+    }),
     ...mediaUrls(quoted.content, { imagesOnly: true }),
   ];
+  const seen = new Set(), items = [];
   for (const url of urls) {
     const safe = publicNetworkUrl(url);
-    if (safe) return `<span class="quote-thumb"><img data-avatar-src="${escapeHtml(safe)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></span>`;
+    if (!safe || seen.has(safe)) continue;
+    seen.add(safe);
+    items.push(`<img data-avatar-src="${escapeHtml(safe)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">`);
+    if (items.length >= 4) break;
   }
-  return "";
+  if (!items.length) return "";
+  return items.length > 1
+    ? `<span class="quote-thumb quote-thumb-gallery" data-n="${items.length}">${items.join("")}</span>`
+    : `<span class="quote-thumb">${items[0]}</span>`;
 }
 // A quoted note reads as a quotation: its own framed card with the author, the time and the start of the text.
 // Until the note arrives, a quiet placeholder keeps the frame so the layout does not jump when it does.
@@ -105,11 +118,16 @@ export function renderText(text, { event = null } = {}) {
   const emojis = new Map(parseEmojiTags(event?.tags).map((e) => [":" + e.shortcode + ":", e]));
   const plain = (value) => value.split(/(:[A-Za-z0-9_-]{1,64}:)/g).map((part) =>
     emojis.has(part) && privacyEnabled("media") ? renderCustomEmoji(emojis.get(part)) : escapeHtml(part)).join("");
-  const metadata = new Map((event?.tags || []).filter((t) => t[0] === "imeta").slice(0, 8).map((tag) => {
-    const fields = Object.fromEntries(tag.slice(1).map((value) => { const i = value.indexOf(" "); return [value.slice(0, i), value.slice(i + 1)]; }));
-    return [fields.url, { type: fields.m, dim: fields.dim }];
-  }));
-  const mediaSeen = new Set(), pictures = [], players = [], cards = [], shownQuotes = new Set();
+  const metadata = new Map();
+  for (const tag of (event?.tags || []).filter((t) => t[0] === "imeta").slice(0, 32)) {
+    const fields = Object.fromEntries(tag.slice(1).map((value) => { const i = value.indexOf(" "); return i > 0 ? [value.slice(0, i), value.slice(i + 1)] : [value, ""]; }));
+    if (!fields.url) continue;
+    const entry = { type: fields.m, dim: fields.dim, alt: fields.alt, hasImeta: !!(fields.m || fields.dim || fields.blurhash || fields.thumb) };
+    metadata.set(fields.url, entry);
+    const normalized = safeWebUrl(fields.url);
+    if (normalized) metadata.set(normalized, entry);
+  }
+  const mediaSeen = new Set(), visuals = [], audios = [], cards = [], shownQuotes = new Set();
   const markup = text
     .split(
       /(https?:\/\/[^\s<>]+|(?:nostr:)?(?:nevent|note|npub|nprofile|naddr)1[023456789acdefghjklmnpqrstuvwxyz]+)/g,
@@ -144,23 +162,28 @@ export function renderText(text, { event = null } = {}) {
           return escapeHtml(part);
         }
       }
-      const href = safeWebUrl(part);
+      const { raw, suffix } = stripUrlTrailing(part);
+      const href = safeWebUrl(raw);
       if (!href) return escapeHtml(part);
       const url = new URL(href);
       const safe = escapeHtml(href);
-      const extension = url.pathname.split(".").pop().toLowerCase();
-      const types = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", avif: "image/avif", mp4: "video/mp4", webm: "video/webm", mp3: "audio/mpeg", ogg: "audio/ogg" };
-      const meta = metadata.get(href) || metadata.get(part) || {};
-      const type = meta.type || types[extension] || (/\/[a-f0-9]{64}$/i.test(url.pathname) ? "image/png" : null);
-      if (type && mediaSeen.size < 8 && !mediaSeen.has(href) && privacyEnabled("media")) {
-        mediaSeen.add(href);
-        const media = renderMedia(href, type, undefined, { dim: meta.dim });
-        if (media) { (type.startsWith("image/") ? pictures : players).push(media); return ""; }
+      const meta = metadata.get(href) || metadata.get(raw) || {};
+      const type = detectMediaType(url, meta);
+      if (type && privacyEnabled("media")) {
+        if (mediaSeen.has(href)) return escapeHtml(suffix);
+        if (mediaSeen.size < 16) {
+          const media = renderMedia(href, type, meta.alt || undefined, { dim: meta.dim });
+          if (media) {
+            mediaSeen.add(href);
+            (type.startsWith("audio/") ? audios : visuals).push(media);
+            return escapeHtml(suffix);
+          }
+        }
       }
-      return `<a href="${safe}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(part)}</a>`;
+      return `<a href="${safe}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escapeHtml(raw)}</a>${escapeHtml(suffix)}`;
     })
     .join("");
-  const attachments = (pictures.length > 1 ? `<span class="note-gallery" data-n="${pictures.length}">${pictures.join("")}</span>` : pictures.join("")) + players.join("");
+  const attachments = (visuals.length > 1 ? `<span class="note-gallery" data-n="${visuals.length}">${visuals.join("")}</span>` : visuals.join("")) + audios.join("");
   // A client that quotes only with a `q` tag (no reference in the text) still gets its quotation frame.
   if (event)
     for (const id of quotedIds(event)) {
