@@ -7,7 +7,7 @@ export const DEFAULT_PREFERENCES = Object.freeze({
   nsfw: "blur", mutedWords: [], mutedTags: [], groupNotifications: true,
   threadMentions: true, bookmarksVisibility: "local", zapAmount: 21,
   zapPresets: [21, 100, 500, 1000], articleLanguage: "all", customFeeds: [],
-  mediaServers: [...DEFAULT_BLOSSOM_SERVERS], nip05Verification: true, followerIndex: false, developerMode: false,
+  mediaServers: [...DEFAULT_BLOSSOM_SERVERS], nip05Verification: true, followerIndex: true, developerMode: false,
 });
 let owner = "guest", revision = 0;
 const color = (value, fallback) => /^#[a-f0-9]{6}$/i.test(value || "") ? value : fallback;
@@ -35,7 +35,7 @@ export function sanitizePreferences(input = {}) {
       parsed.pathname = parsed.pathname.replace(/\/?$/, "/");
       return parsed.href;
     }).filter(Boolean))].slice(0, 4)),
-    nip05Verification: input.nip05Verification !== false, followerIndex: input.followerIndex === true,
+    nip05Verification: input.nip05Verification !== false, followerIndex: input.followerIndex !== false,
     developerMode: input.developerMode === true,
   };
 }

@@ -272,7 +272,7 @@ export function privacySection({ message, privacy, onClearProfiles }) {
         toggle("privacy-avatars", "Carica le immagini dei profili", "Foto profilo e copertine dai server degli autori.", privacy.enabled("avatars")) +
         toggle("privacy-zaps", "Verifica gli zap contattando i provider Lightning", "Gli zap non verificati non vengono conteggiati. Puoi verificare una nota dal suo menu.", privacy.enabled("zap-verification")) +
         toggle("pref-nip05Verification", "Verifica automaticamente gli identificativi NIP-05", "Contatta il dominio dell’identificativo per mostrare il badge.", prefs.nip05Verification) +
-        toggle("pref-followerIndex", "Conteggio follower tramite Nostrich", "Facoltativo, disattivato per impostazione predefinita. Il server OUTKAST interroga l’indice pubblico di Nostrich: trasmette solo la chiave pubblica del profilo consultato. Nostrich vede l’IP del server OUTKAST, senza ricevere direttamente il tuo IP. Disattivato o non disponibile, il conteggio usa i relay selezionati.", prefs.followerIndex),
+        toggle("pref-followerIndex", "Conteggio follower tramite Nostrich", "Attivo per impostazione predefinita. Il server OUTKAST interroga l’indice pubblico di Nostrich: trasmette solo la chiave pubblica del profilo consultato. Nostrich vede l’IP del server OUTKAST, senza ricevere direttamente il tuo IP. Se disattivato o non disponibile, il conteggio usa automaticamente i relay selezionati.", prefs.followerIndex),
     ),
   );
   connections.querySelector("#privacy-media").addEventListener("change", (e) => privacy.set("media", e.target.checked));

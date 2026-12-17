@@ -1,7 +1,7 @@
 import { BoundedMap } from "../lib/bounded-collections.js";
 import { verifyNostrEvent } from "../lib/event-verification.js";
 
-// The external index requires explicit opt-in; otherwise use only relay data.
+// Prefer the public index when enabled (default); fall back to relay data.
 // Relay counts overlap: take their maximum and deduplicate fallback authors.
 export const FOLLOWER_COUNT_FRESH_MS = 60 * 60 * 1000;
 const MAX_AGE_MS = 30 * 24 * FOLLOWER_COUNT_FRESH_MS;
@@ -11,7 +11,7 @@ const KEY = /^[a-f0-9]{64}$/;
 let serial = 0;
 
 export function createFollowerCounts({ pool, getRelays, onChange = () => {},
-  storage, now = Date.now, timeoutMs = 4000, getIndexedCount, isIndexEnabled = () => false,
+  storage, now = Date.now, timeoutMs = 4000, getIndexedCount, isIndexEnabled = () => true,
 }) {
   const cache = new BoundedMap(400), pending = new Map(), attempts = new BoundedMap(400);
   const relaySet = () => [...new Set(getRelays())].sort();

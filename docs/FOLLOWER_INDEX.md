@@ -1,8 +1,8 @@
 # Optional public follower index
 
-OUTKAST works with the selected Nostr relays alone. **Settings → Privacy → Conteggio follower tramite Nostrich** enables an optional external source for follower numbers. The setting defaults to false for new and existing installations, is local to this browser and identity, survives reloads, and returns to false when preferences are reset. No remote setting or account event is published.
+OUTKAST works with the selected Nostr relays alone, and **Settings → Privacy → Conteggio follower tramite Nostrich** controls the external source for follower numbers. The setting defaults to true so profiles prefer Nostrich’s index by default, is local to this browser and identity, survives reloads, and returns to true when preferences are reset. No remote setting or account event is published.
 
-Without opt-in, no index request is started. Disabling it immediately invalidates indexed figures, and responses already in flight cannot overwrite the relay count. An already transmitted request cannot be recalled. Missing endpoints, invalid data, outages and rate limiting automatically use NIP-45 COUNT and bounded, verified kind-3 contact-list queries. Following lists, timeline, DMs and all other features are independent of this service. Relay figures may be incomplete and need not equal the index.
+When disabled, no index request is started. Disabling it immediately invalidates indexed figures, and responses already in flight cannot overwrite the relay count. An already transmitted request cannot be recalled. Missing endpoints, invalid data, outages and rate limiting automatically fall back to NIP-45 COUNT and bounded, verified kind-3 contact-list queries. Following lists, timeline, DMs and all other features are independent of this service. Relay figures may be incomplete and need not equal the index.
 
 ## Data and trust
 

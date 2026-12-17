@@ -140,7 +140,7 @@ test("an unsupported COUNT falls back to verified, deduplicated lists and persis
   await expect(page.locator("#follower-count")).toHaveText("6+");
 });
 
-test("the public index requires opt-in, persists the choice and stops using indexed figures when disabled", async ({ page }) => {
+test("the public index is enabled by default, persists opt-out and stops using indexed figures when disabled", async ({ page }) => {
   let requests = 0;
   await page.route("**/api/profile-counts?pubkey=*", async (route) => {
     requests++;
@@ -148,15 +148,6 @@ test("the public index requires opt-in, persists the choice and stops using inde
     await route.fulfill({ contentType: "application/json", body: '{"followers":1726}' });
   });
   const f = await richClient(page, { port: "" });
-  await page.evaluate((key) => location.hash = "#/profile/" + key, f.pub.marco);
-  await expect(page.locator("#follower-count")).toHaveText(/^\d+\+?$/);
-  expect(requests).toBe(0);
-  await page.evaluate(() => location.hash = "#/settings");
-  await page.locator("#settings-tab-privacy").click();
-  const toggle = page.locator("#pref-followerIndex");
-  await expect(toggle).not.toBeChecked();
-  await expect(toggle.locator("..")).toContainText("IP del server OUTKAST");
-  await toggle.check();
   await page.evaluate((key) => { window.__visualRequests = []; location.hash = "#/profile/" + key; }, f.pub.marco);
   await expect(page.locator("#follower-count")).toHaveText("1726");
   await expect(page.locator("#follower-count")).toHaveAttribute("title", "Indice pubblico di Nostrich");
@@ -167,7 +158,10 @@ test("the public index requires opt-in, persists the choice and stops using inde
   expect(requests).toBe(1);
   await page.evaluate(() => location.hash = "#/settings");
   await page.locator("#settings-tab-privacy").click();
-  await page.locator("#pref-followerIndex").uncheck();
+  const toggle = page.locator("#pref-followerIndex");
+  await expect(toggle).toBeChecked();
+  await expect(toggle.locator("..")).toContainText("IP del server OUTKAST");
+  await toggle.uncheck();
   await page.evaluate((key) => location.hash = "#/profile/" + key, f.pub.marco);
   await expect(page.locator("#follower-count")).toHaveText(/^\d+\+?$/);
   await expect(page.locator("#follower-count")).toHaveAttribute("title", "Conteggio dai relay selezionati");
@@ -177,12 +171,9 @@ test("the public index requires opt-in, persists the choice and stops using inde
   expect(requests).toBe(1);
 });
 
-test("an unavailable index leaves profiles, relay counts and navigation functional", async ({ page }) => {
+test("an unavailable index automatically falls back to relay counts and leaves navigation functional", async ({ page }) => {
   await page.route("**/api/profile-counts?pubkey=*", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
   const f = await richClient(page, { port: "" });
-  await page.evaluate(() => location.hash = "#/settings");
-  await page.locator("#settings-tab-privacy").click();
-  await page.locator("#pref-followerIndex").check();
   await page.evaluate((key) => location.hash = "#/profile/" + key, f.pub.marco);
   await expect(page.locator("#follower-count")).toHaveText(/^\d+\+?$/);
   await expect(page.locator("#follower-count")).toHaveAttribute("title", "Conteggio dai relay selezionati");

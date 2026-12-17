@@ -172,22 +172,21 @@ test("unavailable, malformed or throwing index responses fall back to the select
   }
 });
 
-test("the index is off by default and changing consent invalidates cached figures immediately", async () => {
+test("the index is on by default when supplied and changing the setting invalidates cached figures immediately", async () => {
   const f = fixture();
-  let enabled = false, calls = 0;
+  let enabled = true, calls = 0;
   const getIndexedCount = async () => { calls++; return 1726; };
-  assert.equal(await createFollowerCounts({ ...f.options, getIndexedCount }).request(key), 150);
-  assert.equal(calls, 0);
+  assert.equal(await createFollowerCounts({ ...f.options, getIndexedCount }).request(key), 1726);
+  assert.equal(calls, 1);
   const options = { ...f.options, getIndexedCount, isIndexEnabled: () => enabled };
   const counts = createFollowerCounts(options);
-  enabled = true;
-  assert.equal(counts.get(key).count, null);
-  assert.equal(await counts.request(key), 1726);
+  assert.equal(counts.get(key).count, 1726);
   enabled = false;
   assert.equal(counts.get(key).count, null);
   assert.equal(createFollowerCounts(options).get(key).count, null);
   assert.equal(await counts.request(key), 150);
   enabled = true;
+  assert.equal(counts.get(key).count, null);
   assert.equal(await counts.request(key), 1726);
   assert.equal(calls, 2);
 });
