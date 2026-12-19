@@ -23,7 +23,9 @@ const report = {
   startupFiles: [...startup],
   deferredFiles: Object.values(manifest).filter((chunk) => chunk.isDynamicEntry).map((chunk) => chunk.file),
 };
-assert.ok(report.startupJsBytes < 480_000, "Initial JavaScript exceeds 480 kB");
+// Raised from 480 kB (December 2026): audio in any format and the per-kind notification stream add ~7 kB of
+// startup code; the player itself and wavesurfer.js load on demand. The gzip budget below is unchanged.
+assert.ok(report.startupJsBytes < 490_000, "Initial JavaScript exceeds 490 kB");
 assert.ok(report.startupJsGzipBytes < 165_000, "Initial JavaScript exceeds 165 kB gzip");
 assert.ok(report.logoBytes < 60_000, "Logo exceeds 60 kB");
 assert.ok(report.latinFontBytes < 60_000, "Latin font exceeds 60 kB");

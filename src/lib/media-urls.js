@@ -20,16 +20,88 @@ const EXT_TYPES = Object.freeze({
   m4v: "video/x-m4v",
   ogv: "video/ogg",
   m3u8: "application/vnd.apple.mpegurl",
+});
+
+// Audio files by extension. Pickers and drag-and-drop often report an empty or generic MIME type for less common
+// formats (FLAC, Opus, AIFF, AMR…), so both the uploader and the feed fall back to the file name.
+export const AUDIO_EXTENSIONS = Object.freeze({
   mp3: "audio/mpeg",
-  ogg: "audio/ogg",
-  wav: "audio/wav",
+  mp2: "audio/mpeg",
+  mpga: "audio/mpeg",
   m4a: "audio/mp4",
+  m4b: "audio/mp4",
+  m4r: "audio/mp4",
+  aac: "audio/aac",
+  adts: "audio/aac",
+  ogg: "audio/ogg",
+  oga: "audio/ogg",
+  opus: "audio/ogg",
+  spx: "audio/ogg",
+  flac: "audio/flac",
+  wav: "audio/wav",
+  wave: "audio/wav",
+  aif: "audio/aiff",
+  aiff: "audio/aiff",
+  aifc: "audio/aiff",
+  weba: "audio/webm",
+  mka: "audio/x-matroska",
+  caf: "audio/x-caf",
+  amr: "audio/amr",
+  awb: "audio/amr-wb",
+  "3ga": "audio/3gpp",
+  wma: "audio/x-ms-wma",
+  ape: "audio/x-ape",
+  wv: "audio/x-wavpack",
+  tta: "audio/x-tta",
+  ac3: "audio/ac3",
+  eac3: "audio/eac3",
+  dts: "audio/vnd.dts",
+  mid: "audio/midi",
+  midi: "audio/midi",
+  au: "audio/basic",
+  snd: "audio/basic",
+  ra: "audio/x-realaudio",
+  dsf: "audio/x-dsf",
+  dff: "audio/x-dff",
+  mod: "audio/x-mod",
+  xm: "audio/x-xm",
+  it: "audio/x-it",
+  s3m: "audio/x-s3m",
+});
+// Extensions too short or too generic to trust at the end of a web link ("page.it", "/docs/x.mod"): they still name
+// an uploaded file, where the person picked it as audio, but a bare link with them stays a link.
+const AMBIGUOUS_LINK_EXTENSIONS = new Set(["it", "mod", "xm", "s3m", "au", "snd", "ra", "dts", "mid", "midi", "dsf", "dff"]);
+const ALL_EXT_TYPES = Object.freeze({
+  ...EXT_TYPES,
+  ...Object.fromEntries(Object.entries(AUDIO_EXTENSIONS).filter(([ext]) => !AMBIGUOUS_LINK_EXTENSIONS.has(ext))),
+});
+// Spellings browsers and servers use for the same audio format, folded into one so the player and the upload agree.
+const AUDIO_ALIASES = Object.freeze({
+  "audio/mp3": "audio/mpeg",
+  "audio/x-mp3": "audio/mpeg",
+  "audio/x-mpeg": "audio/mpeg",
+  "audio/x-flac": "audio/flac",
+  "audio/x-wav": "audio/wav",
+  "audio/wave": "audio/wav",
+  "audio/vnd.wave": "audio/wav",
+  "audio/x-pn-wav": "audio/wav",
+  "audio/x-m4a": "audio/mp4",
+  "audio/m4a": "audio/mp4",
+  "audio/x-aac": "audio/aac",
+  "audio/aacp": "audio/aac",
+  "audio/x-aiff": "audio/aiff",
+  "audio/opus": "audio/ogg",
+  "audio/vorbis": "audio/ogg",
+  "audio/x-ogg": "audio/ogg",
+  "application/ogg": "audio/ogg",
+  "audio/x-midi": "audio/midi",
 });
 
 const SUPPORTED_IMAGE = /^image\/(png|jpeg|gif|webp|avif|apng|bmp)$/;
 const SUPPORTED_VIDEO = /^video\/(mp4|webm|quicktime|x-m4v|ogg)$/;
 const SUPPORTED_HLS = /^application\/(vnd\.apple\.mpegurl|x-mpegurl)$/;
-const SUPPORTED_AUDIO = /^audio\/(mpeg|mp4|x-m4a|ogg|webm|wav|aac)$/;
+// Any audio subtype is accepted: whether the browser can decode it is the player's concern, not the parser's.
+const SUPPORTED_AUDIO = /^audio\/[a-z0-9][a-z0-9.+-]{0,63}$/;
 const YT_ID = /^[A-Za-z0-9_-]{11}$/;
 
 export function youtubeVideoId(url) {
@@ -78,7 +150,7 @@ export function normalizeMediaType(type) {
   if (typeof type !== "string") return null;
   let clean = type.split(";")[0].trim().toLowerCase();
   if (clean === "image/jpg") clean = "image/jpeg";
-  if (clean === "audio/mp3") clean = "audio/mpeg";
+  clean = AUDIO_ALIASES[clean] || clean;
   if (SUPPORTED_IMAGE.test(clean) || SUPPORTED_VIDEO.test(clean) || SUPPORTED_HLS.test(clean) || SUPPORTED_AUDIO.test(clean)) return clean;
   return null;
 }
@@ -89,7 +161,13 @@ function extensionType(pathname) {
   const dot = cleaned.lastIndexOf(".");
   if (dot < 0) return null;
   const ext = cleaned.slice(dot + 1).toLowerCase();
-  return EXT_TYPES[ext] || null;
+  return ALL_EXT_TYPES[ext] || null;
+}
+
+/** The audio MIME type a file name implies, or null. */
+export function audioTypeFromName(name) {
+  const match = /\.([a-z0-9]{1,5})$/i.exec(String(name || ""));
+  return match ? AUDIO_EXTENSIONS[match[1].toLowerCase()] || null : null;
 }
 
 export function detectMediaType(url, meta = {}, depth = 0) {
@@ -100,7 +178,7 @@ export function detectMediaType(url, meta = {}, depth = 0) {
   if (fromExt) return fromExt;
   for (const param of ["format", "fm"]) {
     const val = (url.searchParams.get(param) || "").toLowerCase();
-    if (EXT_TYPES[val]) return EXT_TYPES[val];
+    if (ALL_EXT_TYPES[val]) return ALL_EXT_TYPES[val];
   }
   if (depth === 0) {
     for (const param of ["u", "url"]) {

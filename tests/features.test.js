@@ -7,7 +7,7 @@ import {
   nip19,
 } from "nostr-tools";
 import { createHash } from "node:crypto";
-import { uploadMedia, MAX_UPLOAD_BYTES } from "../src/services/blossom.js";
+import { uploadMedia, uploadTypeOf, MAX_UPLOAD_BYTES, MAX_AUDIO_UPLOAD_BYTES } from "../src/services/blossom.js";
 import { readDraft, buildNote } from "../src/services/drafts.js";
 import {
   parseRelayList,
@@ -86,6 +86,35 @@ test("Blossom does not upload after account change or with unsupported files", a
     /Formato/,
   );
   assert.equal(calls, 0);
+});
+test("Blossom accepts audio in any format below 50 MB, recognised by type or by extension", async () => {
+  const named = (name, type, size = 10) => ({ name, type, size });
+  assert.equal(uploadTypeOf(named("a.flac", "")), "audio/flac");
+  assert.equal(uploadTypeOf(named("a.opus", "application/octet-stream")), "audio/ogg");
+  assert.equal(uploadTypeOf(named("a.wma", "audio/x-ms-wma")), "audio/x-ms-wma");
+  assert.equal(uploadTypeOf(named("a.m4a", "audio/x-m4a")), "audio/mp4");
+  assert.equal(uploadTypeOf(named("a.exe", "application/octet-stream")), "");
+  assert.equal(uploadTypeOf(named("a.svg", "image/svg+xml")), "");
+  let calls = 0;
+  const input = { server: "https://media.example/", identity, signEvent, isCurrent: () => true, fetchImpl: async () => { calls++; } };
+  await assert.rejects(uploadMedia({ ...input, file: named("big.flac", "", MAX_AUDIO_UPLOAD_BYTES) }), /50 MB/);
+  await assert.rejects(uploadMedia({ ...input, file: named("big.mp4", "video/mp4", MAX_UPLOAD_BYTES + 1) }), /25 MB/);
+  assert.equal(calls, 0);
+
+  // 30 MB of audio is allowed and goes up with the type taken from its extension.
+  const file = new File([new Uint8Array(30 * 1024 * 1024)], "live.flac", { type: "" });
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), (n) => n.toString(16).padStart(2, "0")).join("");
+  let sentType = "";
+  const result = await uploadMedia({
+    ...input,
+    file,
+    fetchImpl: async (_url, init) => {
+      sentType = init.headers["Content-Type"];
+      return new Response(JSON.stringify({ url: "https://media.example/" + hash + ".flac", sha256: hash, size: file.size }), { headers: { "content-type": "application/json" } });
+    },
+  });
+  assert.equal(sentType, "audio/flac");
+  assert.equal(result.type, "audio/flac");
 });
 test("drafts stay scoped to an identity and notes retain reply, quote and hashtag tags", () => {
   const parent = { id: "ab".repeat(32), pubkey: other, tags: [] };

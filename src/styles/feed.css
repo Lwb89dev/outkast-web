@@ -569,16 +569,137 @@ video.note-media {
   font-weight: 600;
   letter-spacing: 0.01em;
 }
-audio.note-media {
-  display: block;
-  width: 100%;
-  height: 46px;
+/* Audio attachments: play button, waveform (wavesurfer.js, drawn after the first play), time and format. */
+.audio-player {
+  --audio-wave: var(--text-3);
+  --audio-progress: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin-top: 10px;
-  border-radius: var(--r-pill);
-  color-scheme: dark;
+  padding: 10px 14px 10px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
 }
-:root[data-theme="light"] audio.note-media {
-  color-scheme: light;
+.audio-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  cursor: pointer;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+/* Beats the global button:hover background, which would turn the play button grey. */
+.audio-toggle:hover {
+  border: 0;
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+.audio-toggle:active {
+  transform: scale(0.94);
+}
+.audio-toggle:focus-visible,
+.audio-wave:focus-visible,
+.audio-rate:focus-visible,
+.audio-download:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.audio-icon-pause,
+.audio-player[data-state="playing"] .audio-icon-play,
+.audio-player[data-state="loading"] .audio-icon-play {
+  display: none;
+}
+.audio-player[data-state="playing"] .audio-icon-pause,
+.audio-player[data-state="loading"] .audio-icon-pause {
+  display: block;
+}
+.audio-player[data-state="loading"] .audio-toggle {
+  animation: audio-pulse 1.1s ease-in-out infinite;
+}
+.audio-player[data-state="error"] .audio-toggle {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+@keyframes audio-pulse {
+  50% {
+    filter: brightness(0.82);
+  }
+}
+.audio-body {
+  flex: 1;
+  min-width: 0;
+}
+.audio-wave {
+  position: relative;
+  height: 36px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.audio-wave-idle {
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 2px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, var(--audio-wave) 0 2px, transparent 2px 4px);
+  opacity: 0.7;
+}
+.audio-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+.audio-format {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.audio-status {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+.audio-rate {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.audio-download {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--text-2);
+}
+.audio-rate:hover,
+.audio-download:hover {
+  color: var(--text);
+  background: var(--accent-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .audio-toggle {
+    transition: none;
+  }
+  .audio-player[data-state="loading"] .audio-toggle {
+    animation: none;
+  }
 }
 .load-media {
   margin-block: 6px;

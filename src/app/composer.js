@@ -8,13 +8,16 @@ import {
   MAX_ATTACHMENTS,
   MAX_POLL_OPTIONS,
 } from "../services/drafts.js";
-import { uploadMediaAnywhere, blossomServerList } from "../services/blossom.js";
+import { uploadMediaAnywhere, blossomServerList, uploadTypeOf } from "../services/blossom.js";
+import { AUDIO_EXTENSIONS } from "../lib/media-urls.js";
 import { getPreferences } from "../services/preferences.js";
 import { icon } from "../ui/icons.js";
 import { escapeHtml as esc } from "../lib/content.js";
 
 const MEDIA_ACCEPT =
-  "image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,audio/mpeg,audio/ogg,audio/webm,audio/wav";
+  "image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,audio/*," +
+  // Some system pickers only offer a file whose extension is listed, when the OS has no MIME type for it.
+  Object.keys(AUDIO_EXTENSIONS).map((ext) => "." + ext).join(",");
 const pad = (n) => String(n).padStart(2, "0");
 // <input type="datetime-local"> speaks local time without a zone: "2026-12-12T20:30".
 export const toLocalInput = (ms) => {
@@ -580,7 +583,7 @@ export function createComposer({
       };
       // Ctrl+V of a picture (a screenshot, a copied image) uploads it straight away. Pasted text stays plain paste.
       input.onpaste = (event) => {
-        const files = [...(event.clipboardData?.files || [])].filter((f) => /^(image|video|audio)\//.test(f.type));
+        const files = [...(event.clipboardData?.files || [])].filter((f) => uploadTypeOf(f));
         if (!files.length || event.clipboardData.getData("text/plain")) return;
         event.preventDefault();
         addFiles(files);
@@ -602,7 +605,7 @@ export function createComposer({
       tools.id = idPrefix + "composer-tools";
       const toolButton = (name, label, glyph) =>
         `<button type="button" data-tool="${name}" title="${label}" aria-label="${label}" ${name === "poll" ? 'aria-pressed="false"' : 'aria-expanded="false" aria-controls="composer-popover"'}>${glyph}</button>`;
-      tools.innerHTML = `<div id="composer-attachments" class="composer-attachments" hidden></div><div id="composer-poll" class="composer-poll" hidden></div><div class="composer-toolbar" role="toolbar" aria-label="Strumenti della nota">${toolButton("media", "Aggiungi foto o video", icon("image", 20))}${toolButton("gif", "Aggiungi una GIF", icon("gif", 20))}${inThread ? "" : toolButton("poll", "Aggiungi un sondaggio", icon("polls", 20))}${toolButton("emoji", "Inserisci un’emoji", icon("emoji", 20))}<button type="button" data-tool="schedule" title="Programma la pubblicazione" aria-label="Programma la pubblicazione" aria-expanded="false" aria-controls="composer-popover">${icon("clock", 20)}<b id="schedule-count" class="tool-count" hidden></b></button>${inThread || !onLongForm ? "" : `<button type="button" data-tool="longform" title="Scrivi un articolo (long form)" aria-label="Scrivi un articolo (long form)">${icon("file", 20)}</button>`}<input type="file" id="media-file" accept="${MEDIA_ACCEPT}" multiple hidden></div><p id="schedule-chip" class="schedule-chip" hidden></p><div id="composer-popover" class="composer-popover" hidden></div><span id="upload-status" role="status" aria-live="polite"></span>`;
+      tools.innerHTML = `<div id="composer-attachments" class="composer-attachments" hidden></div><div id="composer-poll" class="composer-poll" hidden></div><div class="composer-toolbar" role="toolbar" aria-label="Strumenti della nota">${toolButton("media", "Aggiungi foto, video o audio", icon("image", 20))}${toolButton("gif", "Aggiungi una GIF", icon("gif", 20))}${inThread ? "" : toolButton("poll", "Aggiungi un sondaggio", icon("polls", 20))}${toolButton("emoji", "Inserisci un’emoji", icon("emoji", 20))}<button type="button" data-tool="schedule" title="Programma la pubblicazione" aria-label="Programma la pubblicazione" aria-expanded="false" aria-controls="composer-popover">${icon("clock", 20)}<b id="schedule-count" class="tool-count" hidden></b></button>${inThread || !onLongForm ? "" : `<button type="button" data-tool="longform" title="Scrivi un articolo (long form)" aria-label="Scrivi un articolo (long form)">${icon("file", 20)}</button>`}<input type="file" id="media-file" accept="${MEDIA_ACCEPT}" multiple hidden></div><p id="schedule-chip" class="schedule-chip" hidden></p><div id="composer-popover" class="composer-popover" hidden></div><span id="upload-status" role="status" aria-live="polite"></span>`;
       namespace(tools);
       input.after(tools);
       const sensitive = document.createElement("label");

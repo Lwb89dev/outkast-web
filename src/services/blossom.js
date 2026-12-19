@@ -1,8 +1,27 @@
 import { remoteJson } from "../lib/remote-json.js";
 import { publicNetworkUrl } from "../lib/safe-url.js";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
+import { audioTypeFromName, normalizeMediaType } from "../lib/media-urls.js";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+// Audio may be larger than pictures and videos, but must stay strictly below 50 MB.
+export const MAX_AUDIO_UPLOAD_BYTES = 50 * 1024 * 1024;
+const VISUAL_UPLOAD = /^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm))$/;
+
+/**
+ * The MIME type a picked file is uploaded with, or "" when it is not accepted. Pictures and videos keep the short
+ * allow-list; audio is accepted in any format, from the reported type or, when the browser reports none or a generic
+ * one (FLAC, Opus, AIFF and friends often arrive as "" or application/octet-stream), from the file extension.
+ */
+export function uploadTypeOf(file) {
+  const reported = String(file?.type || "").split(";")[0].trim().toLowerCase();
+  if (VISUAL_UPLOAD.test(reported)) return reported;
+  const normalized = normalizeMediaType(reported);
+  if (normalized?.startsWith("audio/")) return normalized;
+  if (!reported || reported === "application/octet-stream" || reported === "application/ogg" || reported === "video/ogg")
+    return audioTypeFromName(file?.name) || (reported === "application/ogg" ? "audio/ogg" : "");
+  return "";
+}
 // The servers every profile starts with, as in the OUTKAST Android app: public Blossom servers that take an
 // anonymous-friendly upload. The first two are what a new profile gets in its settings; all of them stay behind the
 // person's own list as fallbacks, so one server going away never leaves a profile unable to upload.
@@ -49,13 +68,14 @@ export async function uploadMedia({
   signal,
 }) {
   const base = blossomServer(server);
-  if (!file || file.size === 0 || file.size > MAX_UPLOAD_BYTES)
-    throw new Error("Scegli un file non vuoto di massimo 25 MB.");
-  if (
-    !/^(image\/(jpeg|png|gif|webp|avif)|video\/(mp4|webm)|audio\/(mpeg|ogg|webm|wav))$/.test(
-      file.type,
-    )
-  )
+  const type = uploadTypeOf(file);
+  const audio = type.startsWith("audio/");
+  if (!file || file.size === 0) throw new Error("Scegli un file non vuoto.");
+  if (audio && file.size >= MAX_AUDIO_UPLOAD_BYTES)
+    throw new Error("Scegli un file audio più piccolo di 50 MB.");
+  if (!audio && file.size > MAX_UPLOAD_BYTES)
+    throw new Error("Scegli un file non vuoto di massimo 25 MB (gli audio fino a 50 MB).");
+  if (!type)
     throw new Error(
       "Formato non supportato: scegli un’immagine, un video o un audio.",
     );
@@ -92,7 +112,7 @@ export async function uploadMedia({
     body: file,
     headers: {
       Authorization: "Nostr " + token,
-      "Content-Type": file.type,
+      "Content-Type": type,
       "X-SHA-256": hash,
     },
     credentials: "omit",
@@ -113,7 +133,7 @@ export async function uploadMedia({
     throw new Error(
       "Sessione cambiata. Il file è stato caricato ma non aggiunto alla bozza.",
     );
-  return { ...descriptor, url: url.href, type: file.type };
+  return { ...descriptor, url: url.href, type };
 }
 
 // Tries each server in turn until one accepts. A reason that no other server could change (the person changed

@@ -91,3 +91,52 @@ test("groupNotificationEvents groups reactions, reposts and zaps per target and 
   });
   assert.equal(ungrouped.length, events.length);
 });
+
+test("notification filters give each kind its own budget and add quotes of own notes", async () => {
+  const { notificationFilters, createNotificationPager } = await import("../src/services/notification-feed.js");
+  const me = "4".repeat(64);
+  const filters = notificationFilters(me);
+  // One filter per kind: a relay applies `limit` per filter, so reactions can no longer crowd out replies and zaps.
+  for (const kind of [1, 6, 7, 1111, 4550, 9735]) {
+    const f = filters.filter((x) => x.kinds.includes(kind));
+    assert.equal(f.length, 1, `kind ${kind}`);
+    assert.deepEqual(f[0].kinds, [kind]);
+    assert.deepEqual(f[0]["#p"], [me]);
+    assert.ok(f[0].limit >= 50);
+  }
+  assert.ok(!filters.some((f) => f["#q"]));
+  const withQuotes = notificationFilters(me, [noteA, noteA, "not-an-id"]);
+  assert.deepEqual(withQuotes.at(-1), { kinds: [1, 1111], "#q": [noteA], limit: 100 });
+
+  const made = [];
+  const pager = createNotificationPager({
+    pool: {},
+    getRelays: () => [],
+    filters,
+    onEvent: () => {},
+    createPagerImpl: (options) => {
+      const fake = { options, remembered: [], remember: (e) => fake.remembered.push(e.id), reset() {}, more: async () => ({ events: [{ id: String(made.indexOf(fake)) }], failures: [], hasMore: made.indexOf(fake) === 0, boundaryLimited: false }) };
+      made.push(fake);
+      return fake;
+    },
+  });
+  assert.equal(made.length, filters.length);
+  assert.equal(made[0].options.pageSize, 300);
+  pager.remember({ id: "x" });
+  assert.ok(made.every((p) => p.remembered.includes("x")));
+  const page = await pager.more();
+  assert.equal(page.events.length, filters.length);
+  assert.equal(page.hasMore, true);
+});
+
+test("unverified zaps are grouped apart from verified ones and never summed with them", () => {
+  const zap = (id, verified) => ({ id: id.padEnd(64, "0"), kind: 9735, pubkey: "f".repeat(64), created_at: 1, content: "", tags: [["e", noteA]], verified });
+  const events = [zap("v1", true), zap("u1", false), zap("u2", false)];
+  const zaps = new Map(events.map((e, i) => [e.id, { sender: [alice, bob, carol][i], millisats: "1000", paymentHash: e.id, verified: e.verified }]));
+  const groups = groupNotificationEvents(events, { getTarget: notificationTarget, getZap: (id) => zaps.get(id) });
+  assert.equal(groups.length, 2);
+  const verified = groups.find((g) => !g.unverified), unverified = groups.find((g) => g.unverified);
+  assert.equal(verified.totalMillisats, 1000n);
+  assert.equal(unverified.totalMillisats, 2000n);
+  assert.deepEqual(unverified.actors, [bob, carol]);
+});

@@ -132,11 +132,12 @@ export async function startClient({ latency = 0 } = {}) {
       });
     }
     send(raw) {
-      const [type, id, filter] = JSON.parse(raw);
+      // NIP-01: a REQ may carry several filters; an event matching any of them is sent once.
+      const [type, id, ...filters] = JSON.parse(raw);
       if (type === "REQ")
         reply(() => {
           for (const event of fixture.events.values())
-            if (matchFilter(filter, event)) this.onmessage?.({ data: JSON.stringify(["EVENT", id, event]) });
+            if (filters.some((filter) => matchFilter(filter, event))) this.onmessage?.({ data: JSON.stringify(["EVENT", id, event]) });
           this.onmessage?.({ data: JSON.stringify(["EOSE", id]) });
         });
       if (type === "EVENT") {

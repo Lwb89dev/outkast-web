@@ -18,7 +18,8 @@
     "lucide": "^1.90.0",
     "markdown-it": "^15.0.3",
     "nostr-tools": "^2.23.3",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "wavesurfer.js": "^8.1.2"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

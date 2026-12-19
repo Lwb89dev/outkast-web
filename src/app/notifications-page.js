@@ -9,7 +9,7 @@ import { timeMarkup } from "../ui/time.js";
 import { icon } from "../ui/icons.js";
 
 const kinds = { mentions: [1], reactions: [7], reposts: [6], comments: [1111], approvals: [4550], zaps: [9735] };
-const FILTERS = { all: "Tutte", mentions: "Menzioni", reactions: "Reazioni", reposts: "Repost", comments: "Commenti", approvals: "Approvazioni", zaps: "Zap verificati" };
+const FILTERS = { all: "Tutte", mentions: "Menzioni", reactions: "Reazioni", reposts: "Repost", comments: "Commenti", approvals: "Approvazioni", zaps: "Zap" };
 // Type -> icon shown on the rail. Never a color alone: the verb is also written out.
 const BADGES = { 7: "like", 6: "repost", 1: "at", 1111: "messages", 4550: "check", 9735: "zap" };
 const GROUPED_KINDS = new Set([6, 7, 4550, 9735]);
@@ -32,20 +32,23 @@ export function groupNotificationEvents(events, { enabled = true, getTarget, get
   const map = new Map();
   for (const e of events) {
     const target = getTarget(e);
+    const zap = getZap(e.id);
+    // Zaps the recipient's provider has not confirmed are a claim: never summed together with confirmed ones.
+    const unverified = e.kind === 9735 && !!zap && zap.verified === false;
+    const suffix = unverified ? ":unverified" : "";
     const key = enabled && GROUPED_KINDS.has(e.kind)
       ? target
-        ? `${e.kind}:${target.id}`
+        ? `${e.kind}:${target.id}${suffix}`
         : e.kind === 9735
-          ? "9735:profile"
+          ? "9735:profile" + suffix
           : e.id
       : e.id;
     let group = map.get(key);
     if (!group) {
-      group = { id: key, kind: e.kind, target, events: [], actors: [], actorSet: new Set(), totalMillisats: 0n, zapSeen: new Set(), zapComments: [] };
+      group = { id: key, kind: e.kind, target, unverified, events: [], actors: [], actorSet: new Set(), totalMillisats: 0n, zapSeen: new Set(), zapComments: [] };
       map.set(key, group);
     }
     group.events.push(e);
-    const zap = getZap(e.id);
     const actor = zap?.sender || e.pubkey;
     if (actor && !group.actorSet.has(actor)) {
       group.actorSet.add(actor);
@@ -65,6 +68,7 @@ export function groupNotificationEvents(events, { enabled = true, getTarget, get
     id: group.id,
     kind: group.kind,
     target: group.target,
+    unverified: group.unverified,
     latest: group.events[0],
     events: group.events,
     actors: group.actors,
@@ -87,12 +91,21 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     if (group.kind === 4550) return { head: plural ? "hanno approvato il tuo post in una community" : "ha approvato il tuo post in una community", text: "" };
     if (group.kind === 9735) {
       const sats = (group.totalMillisats / 1000n).toLocaleString("it-IT");
+      // Without the provider check anyone could sign this receipt: say so instead of presenting it as paid.
+      if (group.unverified) return { head: (plural ? "ti hanno inviato " : "ti ha inviato ") + sats + " sat (non verificati)", sats, text: "" };
       return { head: (plural ? "ti hanno inviato " : "ti ha inviato ") + sats + " sat", sats, text: "" };
     }
     if (group.kind === 1111) return { head: "ha commentato", text: e.content };
-    // A kind-1 that points at one of our notes through an e tag is a reply, otherwise a plain mention.
-    const reply = e.tags?.some((t) => t[0] === "e");
-    return { head: reply ? "ti ha risposto" : "ti ha menzionato", text: e.content };
+    // A kind-1 that points at a note through an e tag is a reply (a "mention"-marked e tag is an old-style quote);
+    // a `q` tag on one of our notes is a quote; anything else is a plain mention.
+    const reply = e.tags?.some((t) => t[0] === "e" && t[3] !== "mention");
+    const me = getIdentity();
+    const quotesMe = e.tags?.some(
+      (t) =>
+        (t[0] === "q" || (t[0] === "e" && t[3] === "mention")) &&
+        ((t[0] === "q" && t[3] === me) || getNote(t[1])?.pubkey === me),
+    );
+    return { head: reply ? "ti ha risposto" : quotesMe ? "ha citato la tua nota" : "ti ha menzionato", text: e.content };
   };
 
   const renderActors = (actors, verbHead) => {
@@ -214,7 +227,7 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     // The whole row opens its target, like every other note row, without stealing text selection or media controls.
     list.onclick = (event) => {
       const row = event.target.closest(".notification-item[data-open-target]");
-      if (!row?.dataset.openTarget || event.target.closest("a,button,summary,video,audio,details") || window.getSelection()?.toString()) return;
+      if (!row?.dataset.openTarget || event.target.closest("a,button,summary,video,audio,.audio-player,details") || window.getSelection()?.toString()) return;
       open(row.dataset.openTarget);
     };
   }

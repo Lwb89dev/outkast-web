@@ -66,3 +66,27 @@ test("trailing punctuation, format params, Blossom hashes, mov/m4v and duplicate
   assert.match(hls, /class="video-card"/);
   assert.match(hls, /data-avatar-src="https:\/\/cdn\.example\/live\.jpg"/);
 });
+
+test("audio in any format renders the lazy player, from imeta, an alias or the link extension", async () => {
+  const { normalizeMediaType, audioTypeFromName } = await import("../src/lib/media-urls.js");
+  assert.equal(normalizeMediaType("audio/x-flac"), "audio/flac");
+  assert.equal(normalizeMediaType("audio/opus"), "audio/ogg");
+  assert.equal(normalizeMediaType("audio/x-ms-wma"), "audio/x-ms-wma");
+  assert.equal(normalizeMediaType("audio/<script>"), null);
+  assert.equal(audioTypeFromName("Registrazione.AIFF"), "audio/aiff");
+  assert.equal(audioTypeFromName("note.txt"), null);
+
+  const links = renderText("https://cdn.example/a.flac https://cdn.example/b.opus https://cdn.example/c.m4a");
+  assert.equal(links.match(/data-audio-player/g).length, 3);
+  assert.match(links, /data-type="audio\/flac"/);
+  assert.doesNotMatch(links, /<audio|<a\s+href=/, "nothing is fetched before play and audio is never a bare link");
+  // A Blossom blob without extension is audio when imeta says so, with its size shown.
+  const hash = "ab".repeat(32);
+  const blob = renderText(`https://cdn.example/${hash}`, {
+    event: { tags: [["imeta", `url https://cdn.example/${hash}`, "m audio/x-wav", "size 3145728"]] },
+  });
+  assert.match(blob, /data-type="audio\/wav"[^>]*data-size="3145728"/);
+  assert.match(blob, /WAV · 3,0 MB/);
+  // Short, generic extensions stay links.
+  assert.doesNotMatch(renderText("https://example.com/guida.it"), /data-audio-player/);
+});

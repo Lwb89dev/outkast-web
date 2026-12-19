@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 // deploy/nginx.conf is the allow-list of what the production origin serves. Everything the app needs to start,
 // install as a PWA and work offline must be on it, and nothing else may be. This checks that statically against
@@ -74,8 +75,14 @@ test("the CSP header carries the same policy as the CSP in the page, plus frame-
   assert.deepEqual(header.filter((d) => !meta.includes(d)), ["frame-ancestors 'none'"]);
   const policy = header.join("; ");
   // The privacy posture, spelled out so loosening it is a visible change.
-  for (const required of ["default-src 'self'", "script-src 'self'", "style-src 'self'", "object-src 'none'", "frame-src 'none'", "base-uri 'none'", "form-action 'self'"])
+  for (const required of ["default-src 'self'", "script-src 'self'", "object-src 'none'", "frame-src 'none'", "base-uri 'none'", "form-action 'self'"])
     assert.ok(header.includes(required), required);
+  // style-src is 'self' plus exactly one hash: the constant shadow-root stylesheet of wavesurfer.js (audio player).
+  const renderer = readFileSync("node_modules/wavesurfer.js/dist/renderer.js", "utf8");
+  const styleStart = renderer.indexOf("<style${");
+  const styleBody = renderer.slice(renderer.indexOf("}>", styleStart) + 2, renderer.indexOf("</style>", styleStart));
+  const styleHash = "'sha256-" + createHash("sha256").update(styleBody).digest("base64") + "'";
+  assert.ok(header.includes("style-src 'self' " + styleHash), "style-src must be 'self' plus the current wavesurfer.js style hash " + styleHash);
   // A `*` as a whole source would allow anything; the port wildcard in ws://localhost:* (local relays) is fine.
   assert.doesNotMatch(policy, /unsafe-|data:|(^|[\s;])\*($|[\s;])/, "no unsafe-inline, unsafe-eval, data: or bare wildcard");
 });

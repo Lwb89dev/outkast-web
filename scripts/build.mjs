@@ -8,8 +8,10 @@ const build = spawnSync(
 );
 if (build.status !== 0) process.exit(build.status || 1);
 let html = readFileSync("dist/index.html", "utf8");
+// The one hash in style-src allows the constant <style> wavesurfer.js (the audio player) puts in its shadow root;
+// tests/deploy-config.test.js recomputes it from the installed package, so an upgrade that changes it fails loudly.
 const policy =
-  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: https:; media-src 'self' https:; connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:*; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-x/KmdM/SGREoWmRNaCGscEMcg0v66RABBc4c26fxqKA='; img-src 'self' blob: https:; media-src 'self' https:; connect-src 'self' https: wss: ws://localhost:* ws://127.0.0.1:*; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self'; manifest-src 'self'";
 html = html.replace(
   "<head>",
   '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">',

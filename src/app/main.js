@@ -2,6 +2,7 @@ import "../ui/appearance.js";
 import { timeMarkup, startTimeUpdates } from "../ui/time.js";
 import { createOrbit } from "../ui/orbit.js";
 import { initLightbox } from "../ui/lightbox.js";
+import { initAudioBootstrap } from "../ui/audio-bootstrap.js";
 import { createPalette } from "../ui/palette.js";
 import { pollCard, createFeedPolls } from "../ui/poll-card.js";
 import { compileSearch } from "../services/advanced-search.js";
@@ -457,6 +458,7 @@ const zapValidator = createZapValidator({
     events.forEach((e) => store.put(e));
     return events.sort((a, b) => b.created_at - a.created_at)[0];
   },
+  retryLater: (receipt, delay) => setTimeout(() => validateZap(receipt), delay),
   onChange: () => {
     updateStats();
     updateBadges();
@@ -467,11 +469,14 @@ const zapValidator = createZapValidator({
 });
 
 const allowedZapNotes = new Set();
+// Every receipt gets the offline checks (signatures, invoice, description hash), which are enough to list it as an
+// unverified zap in Notifications. Asking the recipient's Lightning provider, the only proof that the payment is real
+// and what totals count, stays behind the privacy switch or the note's "verify" action.
 function validateZap(event) {
   const target = event.tags.find((t) => t[0] === "e")?.[1];
-  if (!privacyEnabled("zap-verification") && !allowedZapNotes.has(target))
-    return Promise.resolve(null);
-  return zapValidator.validate(event);
+  const claim = zapValidator.inspect(event);
+  if (!privacyEnabled("zap-verification") && !allowedZapNotes.has(target)) return claim;
+  return zapValidator.validate(event).then((verified) => verified || claim);
 }
 
 const chats = createMessaging({
@@ -527,13 +532,14 @@ const content = document.querySelector("#content");
 initIdentityBadges((identifier, key) => profileDiscovery.verify(identifier, key));
 initSensitiveContent();
 initLightbox();
+initAudioBootstrap();
 content.addEventListener("click", (event) => {
   const note = event.target.closest(".note[data-note-id]:not(.notification-item)");
   if (
     !note ||
     event.button > 0 ||
     event.target.closest(
-      "a,button,input,textarea,select,summary,details,video,audio,.composer,.guest-composer,[contenteditable]",
+      "a,button,input,textarea,select,summary,details,video,audio,.audio-player,.composer,.guest-composer,[contenteditable]",
     )
   )
     return;
@@ -566,7 +572,7 @@ function loadNotificationsPage() {
         getItems: notificationItems,
         getProfile: (key) => profiles.get(key),
         getTarget: notificationTarget,
-        getZap: (id) => zapValidator.valid.get(id),
+        getZap: (id) => zapValidator.get(id),
         getNote: (id) => store.get(id),
         requestNote: requestReferencedNote,
         isRead: (id) => notificationState.isRead(id),
@@ -681,7 +687,7 @@ const pulse = createOrbitPulse({
   onChange: () => {
     orbit.refresh();
     if (selected === "trending") drawNotes();
-    for (const event of pulse.events()) if (event.kind === 9735 && !zapValidator.valid.has(event.id) && !zapValidator.errors.has(event.id)) { store.put(event); void validateZap(event); }
+    for (const event of pulse.events()) if (event.kind === 9735 && !zapValidator.valid.has(event.id) && !zapValidator.errors.has(event.id) && !zapValidator.claims.has(event.id)) { store.put(event); void validateZap(event); }
   },
 });
 const orbit = createOrbit({
@@ -3129,22 +3135,26 @@ function loadBookmarks() {
     );
   }
 }
+let notificationRun = 0;
 async function startNotifications() {
+  const run = ++notificationRun;
   notificationSub?.close();
   notificationPager?.reset();
   notificationState.load();
   const identity = pubkey,
     epoch = signerEpoch;
   try {
-    await directory.load([identity]);
-    if (identity !== pubkey || epoch !== signerEpoch) return;
+    const [{ notificationFilters, createNotificationPager, QUOTE_LOOKBACK }] = await Promise.all([
+      import("../services/notification-feed.js"),
+      directory.load([identity]),
+    ]);
+    if (identity !== pubkey || epoch !== signerEpoch || run !== notificationRun) return;
     const urls = [
-        ...new Set([...relays, ...directory.relaysFor(identity, "read")]),
-      ],
-      filter = { kinds: [1, 6, 7, 1111, 4550, 9735], "#p": [identity] };
+      ...new Set([...relays, ...directory.relaysFor(identity, "read")]),
+    ];
+    const current = () => identity === pubkey && epoch === signerEpoch && run === notificationRun;
     const receive = (e) => {
-      if (identity !== pubkey || epoch !== signerEpoch || e.pubkey === identity)
-        return;
+      if (!current() || e.pubkey === identity) return;
       store.put(e);
       notifications.set(e.id, e);
       notificationPager?.remember(e);
@@ -3153,17 +3163,26 @@ async function startNotifications() {
       updateBadges();
       if (selected === "notifications") notificationsPage.refresh();
     };
-    notificationPager = createPager({
-      pool,
-      getRelays: () => urls,
-      filter,
-      onEvent: receive,
-    });
-    notificationSub = pool.subscribeMany(
-      urls,
-      { ...filter, limit: 100 },
-      { onevent: receive },
-    );
+    const usePager = (filters) => {
+      notificationPager = createNotificationPager({ pool, getRelays: () => urls, filters, onEvent: receive });
+      for (const e of notifications.values()) notificationPager.remember(e);
+    };
+    const baseFilters = notificationFilters(identity);
+    const subscriptions = [pool.subscribeMany(urls, baseFilters, { onevent: receive })];
+    notificationSub = { close: () => subscriptions.splice(0).forEach((sub) => sub.close()) };
+    usePager(baseFilters);
+    // Quotes that only carry a `q` tag reach us through the ids of our own recent notes, looked up afterwards so the
+    // main stream is not held back by it.
+    pool
+      .querySync(urls, { kinds: [1, 1111], authors: [identity], limit: QUOTE_LOOKBACK })
+      .then((own) => {
+        if (!current() || !own.length) return;
+        const quoteFilter = notificationFilters(identity, own.map((e) => e.id)).at(-1);
+        if (!quoteFilter["#q"]) return;
+        subscriptions.push(pool.subscribeMany(urls, quoteFilter, { onevent: receive }));
+        usePager([...baseFilters, quoteFilter]);
+      })
+      .catch(() => {});
   } catch {
     message("Notifiche non disponibili: riprova dopo la riconnessione.");
   }
@@ -3175,7 +3194,7 @@ function notificationItems() {
       !muted.has(e.pubkey) &&
       !blocked.has(e.pubkey) &&
       includeNotification(e, pubkey) &&
-      (e.kind !== 9735 || zapValidator.valid.has(e.id)),
+      (e.kind !== 9735 || !!zapValidator.get(e.id)),
   );
 }
 function updateBadges() {

@@ -53,13 +53,13 @@ test("note media can be switched off in Privacy: images and audio become plain l
   const window = new JSDOM("").window;
   const text = "guarda https://media.example/a.png e ascolta https://media.example/b.mp3";
   assert.match(renderText(text), /<img[^>]+data-avatar-src="https:\/\/media\.example\/a\.png"/);
-  assert.match(renderText(text), /<audio/);
+  assert.match(renderText(text), /data-audio-player[^>]+data-src="https:\/\/media\.example\/b\.mp3"/);
   assert.match(renderMarkdown("![foto](https://media.example/a.png)", window), /<img/);
   const store = new Map([["outkast-privacy:media", "false"]]);
   globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
   try {
     const off = renderText(text);
-    assert.doesNotMatch(off, /<img|<audio|<video/);
+    assert.doesNotMatch(off, /<img|<audio|<video|data-audio-player/);
     assert.match(off, /<a href="https:\/\/media\.example\/a\.png"[^>]*rel="noopener noreferrer"/);
     const md = renderMarkdown("![foto](https://media.example/a.png)", window);
     assert.doesNotMatch(md, /<img/);

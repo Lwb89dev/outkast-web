@@ -56,7 +56,28 @@ export function renderVideoCard(href, { thumb = "", label = "Video", alt = "Ante
   const safeThumb = publicNetworkUrl(thumb);
   return `<a class="video-card" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" aria-label="${escapeHtml(`${label} · Apri video`)}">${safeThumb ? `<img class="note-media" data-avatar-src="${escapeHtml(safeThumb)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ""}<span class="video-card-play" aria-hidden="true">${PLAY_ICON}</span><span class="video-card-badge">${escapeHtml(label)}</span></a>`;
 }
-export function renderMedia(url, type = "image/png", alt = "Immagine della nota", { dim = "", poster = "" } = {}) {
+const AUDIO_PLAY_ICON = '<svg class="icon audio-icon-play" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11-6.86a1 1 0 0 0 0-1.7l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>';
+const AUDIO_PAUSE_ICON = '<svg class="icon audio-icon-pause" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>';
+const AUDIO_DOWNLOAD_ICON = '<svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>';
+const AUDIO_LABELS = { mpeg: "MP3", mp4: "M4A", aac: "AAC", ogg: "OGG", flac: "FLAC", wav: "WAV", aiff: "AIFF", webm: "WEBM", "x-matroska": "MKA", "x-caf": "CAF", amr: "AMR", "amr-wb": "AMR-WB", "3gpp": "3GP", "x-ms-wma": "WMA", "x-ape": "APE", "x-wavpack": "WV", midi: "MIDI" };
+function audioLabel(type, size) {
+  const sub = type.slice(6);
+  const name = AUDIO_LABELS[sub] || sub.replace(/^(x-|vnd\.)/, "").toUpperCase().slice(0, 8);
+  const bytes = Number(size);
+  const weight = Number.isSafeInteger(bytes) && bytes > 0
+    ? bytes >= 1048576 ? (bytes / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(bytes / 1024)) + " kB"
+    : "";
+  return [name, weight].filter(Boolean).join(" · ");
+}
+// The audio player starts as plain markup: nothing is fetched and no library is loaded until the person presses play
+// (src/ui/audio-player.js then mounts the waveform). The download link keeps every format usable, even one this
+// browser cannot decode.
+function renderAudio(safe, type, size, alt) {
+  const label = audioLabel(type, size);
+  const title = alt && alt !== "Immagine della nota" ? alt : "Audio";
+  return `<div class="audio-player" data-audio-player data-src="${escapeHtml(safe)}" data-type="${escapeHtml(type)}"${Number.isSafeInteger(Number(size)) && Number(size) > 0 ? ` data-size="${Number(size)}"` : ""} role="group" aria-label="${escapeHtml(title)}"><button type="button" class="audio-toggle" data-audio-toggle aria-label="Riproduci l’audio" title="Riproduci">${AUDIO_PLAY_ICON}${AUDIO_PAUSE_ICON}</button><div class="audio-body"><div class="audio-wave" data-audio-wave aria-label="Posizione nell’audio"><span class="audio-wave-idle" aria-hidden="true"></span></div><div class="audio-meta"><span class="audio-time" data-audio-time>0:00</span><span class="audio-format">${escapeHtml(label)}</span><span class="audio-status" data-audio-status role="status"></span><button type="button" class="audio-rate" data-audio-rate aria-label="Velocità di riproduzione: 1×" title="Velocità">1×</button><a class="audio-download" href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" download aria-label="Scarica l’audio" title="Scarica">${AUDIO_DOWNLOAD_ICON}</a></div></div></div>`;
+}
+export function renderMedia(url, type = "image/png", alt = "Immagine della nota", { dim = "", poster = "", size = "" } = {}) {
   const safe = publicNetworkUrl(url);
   if (!safe) return "";
   const cleanType = normalizeMediaType(type);
@@ -74,7 +95,7 @@ export function renderMedia(url, type = "image/png", alt = "Immagine della nota"
   // the screen: remote-avatars.js then switches preload from "none" to "metadata" (data-preview marks those videos).
   const safePoster = publicNetworkUrl(poster);
   if (cleanType.startsWith("video/")) return `<video class="note-media" data-preview src="${escapeHtml(safe.includes("#") ? safe : safe + "#t=0.001")}"${safePoster ? ` poster="${escapeHtml(safePoster)}"` : ""} controls preload="none" playsinline referrerpolicy="no-referrer"></video>`;
-  if (cleanType.startsWith("audio/")) return `<audio class="note-media" src="${escapeHtml(safe)}" controls preload="none"></audio>`;
+  if (cleanType.startsWith("audio/")) return renderAudio(safe, cleanType, size, alt);
   return "";
 }
 export const excerptOf = (text, max = 320) =>
@@ -168,7 +189,7 @@ export function renderText(text, { event = null } = {}) {
     const fields = Object.fromEntries(tag.slice(1).map((value) => { const i = value.indexOf(" "); return i > 0 ? [value.slice(0, i), value.slice(i + 1)] : [value, ""]; }));
     if (!fields.url) continue;
     const poster = fields.image || fields.thumb || "";
-    const entry = { url: fields.url, type: fields.m, dim: fields.dim, alt: fields.alt, poster, hasImeta: !!(fields.m || fields.dim || fields.blurhash || fields.thumb || fields.image) };
+    const entry = { url: fields.url, type: fields.m, dim: fields.dim, alt: fields.alt, size: fields.size, poster, hasImeta: !!(fields.m || fields.dim || fields.blurhash || fields.thumb || fields.image) };
     metadata.set(fields.url, entry);
     const normalized = safeWebUrl(fields.url);
     if (normalized) metadata.set(normalized, entry);
@@ -256,7 +277,7 @@ export function renderText(text, { event = null } = {}) {
       if (type && privacyEnabled("media")) {
         if (mediaSeen.has(href)) return escapeHtml(suffix);
         if (mediaSeen.size < 16) {
-          const media = renderMedia(href, type, meta.alt || undefined, { dim: meta.dim, poster: meta.poster });
+          const media = renderMedia(href, type, meta.alt || undefined, { dim: meta.dim, poster: meta.poster, size: meta.size });
           if (media) {
             mediaSeen.add(href);
             (type.startsWith("audio/") ? audios : visuals).push(media);
@@ -274,7 +295,7 @@ export function renderText(text, { event = null } = {}) {
       let type = null;
       try { type = detectMediaType(new URL(href), meta); } catch {}
       if (!type) continue;
-      const media = renderMedia(href, type, meta.alt || undefined, { dim: meta.dim, poster: meta.poster });
+      const media = renderMedia(href, type, meta.alt || undefined, { dim: meta.dim, poster: meta.poster, size: meta.size });
       if (media) {
         mediaSeen.add(href);
         (type.startsWith("audio/") ? audios : visuals).push(media);

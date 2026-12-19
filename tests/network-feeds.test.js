@@ -255,3 +255,20 @@ test("locale formatting does not reinterpret braces inside inserted values", asy
     await setLanguage("it", { persist: false });
   }
 });
+
+test("a list of filters goes out as one multi-filter REQ per relay, each keeping its own limit", () => {
+  const maps = [], singles = [];
+  const raw = {
+    subscribeMany(urls, filter) { singles.push([urls, filter]); return { close() {} }; },
+    subscribeMap(requests, handlers) { maps.push({ requests, handlers }); return { close() {} }; },
+  };
+  const pool = boundedPool(raw, ["wss://one.example", "wss://two.example"]);
+  const filters = [{ kinds: [1], "#p": ["a"], limit: 300 }, { kinds: [7], "#p": ["a"], limit: 200 }];
+  const sub = pool.subscribeMany(["wss://one.example", "wss://two.example"], filters, { onevent() {} });
+  assert.equal(singles.length, 0);
+  assert.equal(maps.length, 1);
+  assert.deepEqual(maps[0].requests.map((r) => [r.url, r.filter.limit]), [
+    ["wss://one.example", 300], ["wss://one.example", 200], ["wss://two.example", 300], ["wss://two.example", 200],
+  ]);
+  sub.close();
+});

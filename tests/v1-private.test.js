@@ -267,3 +267,42 @@ test("zap receipts authenticate provider, target, amount and description even fo
   assert.equal(await validator.validate(wrongHash.event), null);
   assert.equal(validator.total({ eventId: target.id }).count, 1);
 });
+
+test("zap receipts are listed offline as unverified claims, and transient provider failures are retried", async () => {
+  const { target, event } = await receipt();
+  let up = false;
+  const retries = [];
+  const validator = createZapValidator({
+    getProfile: async () => ({ lud16: "bob@example.org" }),
+    getTarget: async () => target,
+    fetchImpl: async () => {
+      if (!up) throw new Error("rete assente");
+      return { ok: true, json: async () => ({ allowsNostr: true, nostrPubkey: provider }) };
+    },
+    retryLater: (r, delay) => retries.push([r.id, delay]),
+  });
+  // Offline: a claim that names sender and amount but is not counted in totals.
+  const claim = await validator.inspect(event);
+  assert.equal(claim.verified, false);
+  assert.equal(claim.millisats, "21000");
+  assert.equal(validator.get(event.id).verified, false);
+  assert.equal(validator.total({ eventId: target.id }).count, 0);
+  // A receipt that does not even hold together offline never becomes a claim.
+  const wrongHash = await receipt({ badHash: true });
+  assert.equal(await validator.inspect(wrongHash.event), null);
+  assert.equal(validator.get(wrongHash.event.id), null);
+  // Provider unreachable: not verified yet, but scheduled again rather than cached as a final error.
+  assert.equal(await validator.validate(event), null);
+  assert.equal(retries.length, 1);
+  assert.equal(retries[0][0], event.id);
+  up = true;
+  assert.equal(await validator.validate(event), null, "too early: waits for the scheduled retry");
+  const verified = await validator.retry(event);
+  assert.equal(verified.verified, true);
+  assert.equal(validator.get(event.id).verified, true);
+  assert.equal(validator.total({ eventId: target.id }).count, 1);
+  // A forged provider signature is final: no retry is scheduled.
+  const forged = await receipt({ key: a });
+  assert.equal(await validator.validate(forged.event), null);
+  assert.equal(retries.length, 1);
+});

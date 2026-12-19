@@ -56,7 +56,11 @@ export function boundedPool(raw, initial, { getLocal = () => [], configuredOnly 
       count = 0;
       ready = false;
       record.previous = record.inner;
-      const nextFilter = liveOnly ? { ...record.filter, limit: 0 } : record.filter;
+      // A list of filters goes out as one REQ per relay (each filter keeps its own limit), not one REQ per filter.
+      const many = Array.isArray(record.filter);
+      const nextFilter = liveOnly
+        ? many ? record.filter.map((f) => ({ ...f, limit: 0 })) : { ...record.filter, limit: 0 }
+        : record.filter;
       let inner;
       const handlers = {
         ...options,
@@ -73,8 +77,11 @@ export function boundedPool(raw, initial, { getLocal = () => [], configuredOnly 
           // The live-only request is already on the wire. Retain the normal
           // history limit in nostr-tools' filter for a later socket reconnect.
           if (liveOnly) {
-            if (record.filter.limit === undefined) delete nextFilter.limit;
-            else nextFilter.limit = record.filter.limit;
+            const pairs = many ? nextFilter.map((f, i) => [f, record.filter[i]]) : [[nextFilter, record.filter]];
+            for (const [sent, original] of pairs) {
+              if (original.limit === undefined) delete sent.limit;
+              else sent.limit = original.limit;
+            }
           }
           // Keep the old stream until the replacement is listening, including
           // backdated gift wraps whose timestamps cannot be used as a cursor.
@@ -84,11 +91,10 @@ export function boundedPool(raw, initial, { getLocal = () => [], configuredOnly 
           scheduleRotation();
         },
       };
-      inner = raw.subscribeMany(
-        choose(record.urls),
-        nextFilter,
-        handlers,
-      );
+      const targets = choose(record.urls);
+      inner = many
+        ? raw.subscribeMap(targets.flatMap((url) => nextFilter.map((filter) => ({ url, filter }))), handlers)
+        : raw.subscribeMany(targets, nextFilter, handlers);
       record.inner = inner;
       if (record.closed) inner.close();
     };
