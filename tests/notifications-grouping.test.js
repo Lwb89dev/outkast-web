@@ -205,3 +205,37 @@ test("replies to the person's own notes are notifications even with thread menti
   assert.equal(includeNotification({ ...reply([]), kind: 7 }, me, off), true);
   assert.equal(includeNotification({ ...reply([]), pubkey: me }, me, on), false);
 });
+
+test("notifications are also asked of the big relays and zap relays the person does not already use", async () => {
+  const { notificationExtras, NOTIFICATION_RELAYS, ZAP_RELAYS } = await import("../src/services/notification-feed.js");
+  const mine = ["wss://nostr.wine", "wss://relay.damus.io/"];
+  const { all, zaps } = notificationExtras(mine);
+  assert.deepEqual(all, NOTIFICATION_RELAYS.filter((u) => u !== "wss://relay.damus.io"));
+  assert.ok(!zaps.includes("wss://relay.primal.net"), "primal is already asked for every kind");
+  assert.ok(zaps.every((u) => ZAP_RELAYS.includes(u)));
+  assert.deepEqual(notificationExtras([...NOTIFICATION_RELAYS, ...ZAP_RELAYS]), { all: [], zaps: [] });
+});
+
+test("crypto giveaway replies from strangers stay out of notifications; the same text from a follow does not", async () => {
+  const { includeNotification } = await import("../src/services/notification-policy.js");
+  const { spamAssessment } = await import("../src/services/feed-policy.js");
+  const me = "a".repeat(64);
+  const reply = (content, tags = []) => ({ kind: 1, pubkey: "b".repeat(64), content, created_at: 1, tags: [["e", "c".repeat(64), "", "reply", me], ["p", me], ...tags] });
+  const spam = [
+    reply("🎁 Exclusive ETH Giveaway:\nInstant check for active Ethereum wallets.\n\nClaim now:\nhttps://ai.evmnest.example/?ref=4a4krc", [["t", "crypto"], ["t", "airdrop"]]),
+    reply("🎁 Exclusive ETH Giveaway:\nCheck if your wallet qualifies for the latest reward pool.\n\nScan wallet:\nhttps://ai.evmnest.example/?ref=kblwhj"),
+    reply("🪂 Live ETH Airdrop!\nVerify your on-chain activity to claim your allocation.\n\nVerify here:\nhttps://ai.evmnest.example/?ref=3phes2"),
+  ];
+  const fine = [
+    reply("Interesting project! Consider security and user privacy thoroughly. Good luck with your development!"),
+    reply("I ran a giveaway at my bakery last week, it went great"),
+    reply("Here is the docs link https://example.org/page?lang=it"),
+  ];
+  const stranger = (e) => spamAssessment(e, { trusted: false }).hidden;
+  for (const e of spam) assert.equal(includeNotification(e, me, { threadMentions: true }, { isSpam: stranger }), false, e.content);
+  for (const e of fine) assert.equal(includeNotification(e, me, { threadMentions: true }, { isSpam: stranger }), true, e.content);
+  const friend = (e) => spamAssessment(e, { trusted: true }).hidden;
+  assert.equal(includeNotification(spam[0], me, { threadMentions: true }, { isSpam: friend }), true);
+  // A reaction carries no text to judge.
+  assert.equal(includeNotification({ kind: 7, pubkey: "b".repeat(64), content: "+", tags: [] }, me, {}, { isSpam: () => true }), true);
+});

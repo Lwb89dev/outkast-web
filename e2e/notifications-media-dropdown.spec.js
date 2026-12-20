@@ -281,7 +281,11 @@ test("scrolling Home immediately locks the list so incoming notes never reload o
   await expect(page.locator("#feed .note[data-note-id]").nth(8)).toBeVisible();
   // Scroll immediately without waiting for the 3.5s settle timer.
   await page.evaluate(() => window.scrollTo(0, 420));
-  const beforeIds = await page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => e.dataset.noteId));
+  // The fixture holds a note its author deleted: it leaves the list whenever the deletion arrives, which may be
+  // before or after this snapshot. That removal is wanted; every other note must stay put.
+  const deleted = f.notes.deleted.id;
+  const beforeIds = (await page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => e.dataset.noteId)))
+    .filter((id) => id !== deleted);
   // Deliver a burst of fresh notes while scrolled: none may displace or reload the feed.
   const burst = Array.from({ length: 5 }, (_, i) =>
     finalizeEvent({
@@ -294,6 +298,7 @@ test("scrolling Home immediately locks the list so incoming notes never reload o
   await page.evaluate((events) => window.__visualDeliver(events), burst);
   await page.waitForTimeout(800);
   const afterIds = await page.locator("#feed .note[data-note-id]").evaluateAll((els) => els.map((e) => e.dataset.noteId));
+  expect(afterIds).not.toContain(deleted);
   expect(afterIds.slice(0, beforeIds.length)).toEqual(beforeIds);
   await expect(page.locator("#feed")).not.toContainText("BURST-LIVE-0");
   await expect(page.locator("#feed-new")).toBeVisible();

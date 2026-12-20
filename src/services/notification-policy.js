@@ -21,8 +21,10 @@ function namesViewer(event, identity) {
  * counts only with the "thread mentions" preference. Without `isMine`, replies to one's own notes were dropped
  * whenever that preference was off, since they rarely name the author they answer.
  */
-export function includeNotification(event, identity, preferences = getPreferences(), { isMine = () => false } = {}) {
+// `isSpam` judges text notifications (replies, mentions, comments); reactions, reposts and zaps carry no text to judge.
+export function includeNotification(event, identity, preferences = getPreferences(), { isMine = () => false, isSpam = () => false } = {}) {
   if (!identity || event.pubkey === identity) return false;
+  if ((event.kind === 1 || event.kind === 1111) && isSpam(event)) return false;
   if (event.kind !== 1) return true;
   const answered = answeredTag(event);
   if (!answered) return true;

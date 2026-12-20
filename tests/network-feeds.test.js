@@ -174,13 +174,14 @@ test("relay policy caps connections, restarts subscriptions and never publishes 
   };
   const pool = boundedPool(raw, ["wss://one.example", "wss://two.example"]);
   const sub = pool.subscribeMany(["wss://foreign.example"], { kinds: [1] }, {});
-  assert.deepEqual(requests[0], ["wss://one.example", "wss://two.example"]);
+  // One REQ per relay, never the foreign one.
+  assert.deepEqual(requests.flat(), ["wss://one.example", "wss://two.example"]);
   await assert.rejects(
     Promise.any(pool.publish(["wss://foreign.example"], {})),
   );
   assert.equal(publishes.length, 0);
   pool.selectRelays(["wss://three.example"]);
-  assert.equal(closed.length, 1);
+  assert.equal(closed.length, 2, "both legs of the old selection closed");
   assert.deepEqual(requests.at(-1), ["wss://three.example"]);
   sub.close();
 });
@@ -286,8 +287,8 @@ test("a list of filters goes out as one multi-filter REQ per relay, each keeping
   const filters = [{ kinds: [1], "#p": ["a"], limit: 300 }, { kinds: [7], "#p": ["a"], limit: 200 }];
   const sub = pool.subscribeMany(["wss://one.example", "wss://two.example"], filters, { onevent() {} });
   assert.equal(singles.length, 0);
-  assert.equal(maps.length, 1);
-  assert.deepEqual(maps[0].requests.map((r) => [r.url, r.filter.limit]), [
+  assert.equal(maps.length, 2, "one REQ per relay");
+  assert.deepEqual(maps.flatMap((m) => m.requests).map((r) => [r.url, r.filter.limit]), [
     ["wss://one.example", 300], ["wss://one.example", 200], ["wss://two.example", 300], ["wss://two.example", 200],
   ]);
   sub.close();

@@ -129,7 +129,7 @@ test("a small COUNT does not hide unsupported relays; fallback authors overlap a
   assert.equal(await counts.request(key), 2);
   assert.equal(counts.get(key).capped, true);
   assert.equal(queries.length, 2);
-  assert.deepEqual(queries[0].filter, { kinds: [3], "#p": [key], limit: 1000 });
+  assert.deepEqual(queries[0].filter, { kinds: [3], "#p": [key], limit: 200 });
   const restored = createFollowerCounts(f.options);
   assert.equal(restored.get(key).count, 2);
   assert.equal(restored.get(key).capped, true);

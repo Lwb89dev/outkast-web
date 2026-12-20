@@ -56,10 +56,14 @@ test("the pool never lets a relay outside the selection reach the network", () =
   let local = ["ws://localhost:7777"];
   const pool = boundedPool(raw, ["wss://relay.example.org", "ws://localhost:7777"], { getLocal: () => local });
   assert.deepEqual(pool.selectedRelays(), ["wss://relay.example.org", "ws://localhost:7777"]);
-  pool.subscribeMany(["ws://192.168.1.50:7777", "ws://localhost:7777", "wss://other.example.org"], { kinds: [1] }, {});
-  assert.deepEqual(seen.subscribed.at(-1), ["ws://localhost:7777"], "only what the person selected");
-  pool.subscribeMany(["ws://192.168.1.50:7777"], { kinds: [1] }, {});
-  assert.deepEqual(seen.subscribed.at(-1), ["wss://relay.example.org", "ws://localhost:7777"], "falls back to the selection, never to the stranger");
+  // One REQ per relay: what one call reaches is the union of its legs.
+  const reached = (call) => {
+    const from = seen.subscribed.length;
+    call();
+    return seen.subscribed.slice(from).flat();
+  };
+  assert.deepEqual(reached(() => pool.subscribeMany(["ws://192.168.1.50:7777", "ws://localhost:7777", "wss://other.example.org"], { kinds: [1] }, {})), ["ws://localhost:7777"], "only what the person selected");
+  assert.deepEqual(reached(() => pool.subscribeMany(["ws://192.168.1.50:7777"], { kinds: [1] }, {})), ["wss://relay.example.org", "ws://localhost:7777"], "falls back to the selection, never to the stranger");
   pool.publish(["ws://169.254.169.254", "wss://relay.example.org"], { id: "x" });
   assert.deepEqual(seen.published.at(-1), ["wss://relay.example.org"]);
   // Removing the entry from the allow-list takes it out of the selection at the next change.

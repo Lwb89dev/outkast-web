@@ -74,6 +74,16 @@ export function spamAssessment(
       )
     )
       score += 55;
+    // Crypto "giveaway" campaigns (December 2026, sent as replies from a fresh key each time): "Exclusive ETH
+    // Giveaway… Claim now", "Check if your wallet qualifies", "Verify your on-chain activity to claim your allocation".
+    else if (/(?:giveaway|claim (?:now|your)|wallet (?:qualif|check|connect)|reward pool|your allocation|verify your (?:wallet|on-?chain))/i.test(text))
+      score += 45;
+    // A referral link is how these campaigns are paid. Bounded on purpose: an open-ended `\S+` between "https://"
+    // and the parameter backtracks quadratically on long link-like text (a 120 kB note locked the page for 7 s).
+    if (/[?&](?:ref|referral|invite|aff)=/i.test(text) &&
+      /https?:\/\/[^\s?#]{1,200}\?(?:[^\s#&]{0,200}&){0,10}(?:ref|referral|invite|aff)=/i.test(text))
+      score += 30;
+    if (["airdrop", "giveaway"].some((t) => tTags.has(t))) score += 20;
     score -= pow >= 16 ? 45 : pow >= 12 ? 25 : 0;
     if (event && typeof event === "object") spamScoreCache.set(event, score);
   }

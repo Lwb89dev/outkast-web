@@ -20,6 +20,17 @@ export const OWN_NOTES_LOOKUP = 200;
 // asked here, for kind 9735 only. Picked by measurement on a real account (December 2026): primal held 28 of its 30
 // receipts from the last month, nostr.oxtr.dev older ones; wellorder and mostr, which nostrich lists, did not connect.
 export const ZAP_RELAYS = Object.freeze(["wss://relay.primal.net", "wss://nostr.oxtr.dev"]);
+// Many people publish only to the big relays, not to the recipient's read relays (NIP-65 inbox): on the same
+// account, seven of the eight newest notifications were on relay.primal.net, which is not in its relay list.
+// Every notification kind is also asked of these, one REQ each; nostrich reads only the NIP-65 list.
+export const NOTIFICATION_RELAYS = Object.freeze(["wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net"]);
+// Relays outside the person's own list that a notification stream adds, for all kinds and for zaps only.
+export function notificationExtras(own) {
+  const mine = new Set(own.map((url) => String(url).replace(/\/+$/, "")));
+  const all = NOTIFICATION_RELAYS.filter((url) => !mine.has(url));
+  const zaps = ZAP_RELAYS.filter((url) => !mine.has(url) && !all.includes(url));
+  return { all, zaps };
+}
 
 export function notificationFilters(identity, ownNoteIds = []) {
   const filters = BUDGETS.map(({ kinds, limit }) => ({ kinds, "#p": [identity], limit }));

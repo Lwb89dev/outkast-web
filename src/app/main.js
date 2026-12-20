@@ -33,7 +33,7 @@ import {
   createProfileGraph,
   withinWeb,
 } from "../services/social-graph.js";
-import { rankFeed } from "../services/feed-policy.js";
+import { rankFeed, spamAssessment } from "../services/feed-policy.js";
 import { createFollowerCounts } from "../services/follower-counts.js";
 import { indexedFollowers } from "../services/follower-index.js";
 import { createFeedGate } from "../services/feed-gate.js";
@@ -3163,7 +3163,7 @@ async function startNotifications() {
   const identity = pubkey,
     epoch = signerEpoch;
   try {
-    const [{ notificationFilters, createNotificationWindow, OWN_NOTES_LOOKUP, ZAP_RELAYS }] = await Promise.all([
+    const [{ notificationFilters, createNotificationWindow, OWN_NOTES_LOOKUP, notificationExtras }] = await Promise.all([
       import("../services/notification-feed.js"),
       directory.load([identity]),
     ]);
@@ -3195,15 +3195,20 @@ async function startNotifications() {
       if (filters === baseFilters) markNotificationsReady();
       refresh();
     };
-    const subscriptions = [pool.subscribeMany(urls, baseFilters, { onevent: receive, oneose: () => settle(baseFilters) })];
+    // Notifications go first in each relay's line: they are what people open the page for.
+    const subscriptions = [pool.subscribeMany(urls, baseFilters, { onevent: receive, oneose: () => settle(baseFilters), priority: true })];
     notificationSub = { close: () => subscriptions.splice(0).forEach((sub) => sub.close()) };
-    // Zap receipts also from the relays that tend to carry them, when they are not already among the person's own.
+    // Also from the big relays where many people publish, and zap receipts from the relays that tend to carry
+    // them, when they are not already among the person's own. Live, like the stream above, but they do not decide
+    // when the history counts as settled.
+    const extras = notificationExtras(urls);
     const zapFilter = baseFilters.find((f) => f.kinds.includes(9735));
-    const zapExtras = ZAP_RELAYS.filter((url) => !urls.some((u) => u.replace(/\/+$/, "") === url));
-    if (zapFilter && zapExtras.length)
-      try {
-        subscriptions.push(messagingPool.subscribeMany(zapExtras, zapFilter, { onevent: receive }));
-      } catch {}
+    try {
+      if (extras.all.length)
+        subscriptions.push(messagingPool.subscribeMany(extras.all, baseFilters, { onevent: receive, priority: true }));
+      if (zapFilter && extras.zaps.length)
+        subscriptions.push(messagingPool.subscribeMany(extras.zaps, zapFilter, { onevent: receive }));
+    } catch {}
     // A relay that never answers must not keep the list provisional forever.
     setTimeout(() => settle(baseFilters), 15000);
     // Quotes that only carry a `q` tag reach us through the ids of our own recent notes, looked up afterwards so the
@@ -3225,13 +3230,17 @@ async function startNotifications() {
     message("Notifiche non disponibili: riprova dopo la riconnessione.");
   }
 }
+// The feed's spam rules, for people outside one's follows and web of trust: replies from throwaway keys selling
+// crypto "giveaways" reached the list once the big relays were also asked.
+const notificationSpam = (e) =>
+  spamAssessment(e, { trusted: follows.has(e.pubkey) || withinWeb(trust.graph, e.pubkey) }).hidden;
 function notificationItems() {
   return [...notifications.values()].filter(
     (e) =>
       !store.isDeleted(e) &&
       !muted.has(e.pubkey) &&
       !blocked.has(e.pubkey) &&
-      includeNotification(e, pubkey, undefined, { isMine: isOwnNote }) &&
+      includeNotification(e, pubkey, undefined, { isMine: isOwnNote, isSpam: notificationSpam }) &&
       (e.kind !== 9735 || !!zapValidator.get(e.id)),
   );
 }

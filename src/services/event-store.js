@@ -1,5 +1,6 @@
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import { pollDefinition } from "./social-content.js";
+import { BoundedSet } from "../lib/bounded-collections.js";
 export function eventAddress(e) {
   if (e.kind === 0 || e.kind === 3 || (e.kind >= 10000 && e.kind < 20000))
     return `${e.kind}:${e.pubkey}:`;
@@ -152,9 +153,15 @@ export function createEventStore({
     },
   };
 }
+// Deletion requests (kind 5) for what the store holds. Each id and address is asked once, in blocks of 250 that
+// close at EOSE: the watcher used to hold one live REQ per block on every relay (seven or eight per relay on a
+// real account), which counts against relays' subscription limits. Deletions published while a note is on
+// screen still arrive through the open interaction stream of the visible notes, which includes kind 5.
+export const DELETION_BLOCK = 250;
 export function createDeletionWatcher({ pool, getRelays, store }) {
-  const subscriptions = new Map();
-  let timer;
+  const asked = { "#e": new BoundedSet(50000), "#a": new BoundedSet(20000) };
+  const open = new Set();
+  let timer, askedOn = "";
   const schedule = () => {
     if (timer) return;
     timer = setTimeout(() => {
@@ -165,31 +172,44 @@ export function createDeletionWatcher({ pool, getRelays, store }) {
   };
   function refresh() {
     const events = [...store.events.values()].filter((e) => e.kind !== 5);
-    const desired = new Map();
     const urls = getRelays();
+    if (!urls.length) return;
+    // Different relays have not been asked yet.
+    const signature = JSON.stringify(urls);
+    if (signature !== askedOn) {
+      askedOn = signature;
+      asked["#e"].clear();
+      asked["#a"].clear();
+    }
     for (const [field, values] of [
       ["#e", events.map((e) => e.id)],
       ["#a", [...new Set(events.map(eventAddress).filter(Boolean))]],
     ]) {
-      // Insertion order keeps full batches stable as the session grows. Only
-      // the last partial batch changes, instead of reopening every query.
-      for (let i = 0; i < values.length; i += 250) {
-        const chunk = values.slice(i, i + 250);
-        const key = JSON.stringify([urls, field, chunk]);
-        desired.set(key, { kinds: [5], [field]: chunk, limit: 500 });
+      const fresh = values.filter((v) => !asked[field].has(v));
+      for (let i = 0; i < fresh.length; i += DELETION_BLOCK) {
+        const chunk = fresh.slice(i, i + DELETION_BLOCK);
+        for (const v of chunk) asked[field].add(v);
+        let sub = null, done = false;
+        // A relay that never answers must not keep the request open.
+        const limit = setTimeout(() => finish(), 10000);
+        limit.unref?.();
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(limit);
+          open.delete(finish);
+          if (sub) sub.close();
+          else queueMicrotask(() => sub?.close());
+        };
+        open.add(finish);
+        sub = pool.subscribeMany(urls, { kinds: [5], [field]: chunk, limit: 500 }, {
+          onevent: (e) => store.put(e),
+          oneose: finish,
+          once: true,
+        });
+        if (done) sub.close();
       }
     }
-    for (const [key, sub] of subscriptions)
-      if (!desired.has(key)) {
-        sub.close();
-        subscriptions.delete(key);
-      }
-    for (const [key, filter] of desired)
-      if (!subscriptions.has(key))
-        subscriptions.set(
-          key,
-          pool.subscribeMany(urls, filter, { onevent: (e) => store.put(e) }),
-        );
   }
   const unsubscribe = store.subscribe(schedule);
   return {
@@ -197,8 +217,7 @@ export function createDeletionWatcher({ pool, getRelays, store }) {
     close() {
       unsubscribe();
       clearTimeout(timer);
-      for (const sub of subscriptions.values()) sub.close();
-      subscriptions.clear();
+      for (const finish of [...open]) finish();
     },
   };
 }

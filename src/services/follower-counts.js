@@ -6,7 +6,11 @@ import { verifyNostrEvent } from "../lib/event-verification.js";
 export const FOLLOWER_COUNT_FRESH_MS = 60 * 60 * 1000;
 const MAX_AGE_MS = 30 * 24 * FOLLOWER_COUNT_FRESH_MS;
 const CACHE_KEY = "outkast-follower-counts:v2";
-const FALLBACK_LIMIT = 1000;
+// Without NIP-45 COUNT the figure comes from downloading contact lists, about 75 kB each: 1000 of them from every
+// relay was hundreds of megabytes for one profile (and purplepag.es refuses more than 500). A partial figure
+// ("200+") from two relays is what the page can afford; nostrich shows no figure at all in that case.
+const FALLBACK_LIMIT = 200;
+const FALLBACK_RELAYS = 2;
 const KEY = /^[a-f0-9]{64}$/;
 let serial = 0;
 
@@ -93,8 +97,10 @@ export function createFollowerCounts({ pool, getRelays, onChange = () => {},
         const answers = await Promise.all(urls.map((url) => countRelay(url, key)));
         const known = answers.filter((n) => n !== undefined);
         // A small COUNT answer must not hide a larger relay that lacks NIP-45.
+        let fallbacks = 0;
         const pages = await Promise.all(urls.map(async (url, i) => {
-          if (answers[i] > 0 || typeof pool.querySync !== "function") return [];
+          if (answers[i] > 0 || typeof pool.querySync !== "function" || fallbacks >= FALLBACK_RELAYS) return [];
+          fallbacks++;
           try {
             return await pool.querySync([url], { kinds: [3], "#p": [key], limit: FALLBACK_LIMIT });
           } catch { return []; }
