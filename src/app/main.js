@@ -8,7 +8,7 @@ import { pollCard, createFeedPolls } from "../ui/poll-card.js";
 import { compileSearch } from "../services/advanced-search.js";
 import { mountSearchControls } from "../ui/search-controls.js";
 import { createPersonResolver } from "../services/people.js";
-import { getPreferences, loadPreferences, hiddenByPreferences } from "../services/preferences.js";
+import { getPreferences, loadPreferences, peekPreferences, hiddenByPreferences } from "../services/preferences.js";
 import { identityLabel, initIdentityBadges, verifiedIdentity, cachedVerifiedIdentity } from "../ui/identity.js";
 import { initSensitiveContent } from "../lib/sensitive.js";
 import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
@@ -349,7 +349,12 @@ const followerCounts = createFollowerCounts({
   pool,
   getRelays: () => relays,
   getIndexedCount: indexedFollowers,
-  isIndexEnabled: () => getPreferences().followerIndex,
+  // A saved session not restored yet (the first seconds after a reload) still has its owner's choice: the guest
+  // default would query the index for someone who turned it off.
+  isIndexEnabled: () => {
+    const waiting = !pubkey && loadSession();
+    return waiting ? peekPreferences(waiting.identity).followerIndex : getPreferences().followerIndex;
+  },
   onChange: (key) => {
     if (selected === "profile" && profileKey === key) updateProfileCounts();
   },
@@ -400,6 +405,9 @@ try { const saved = Number(localStorage.getItem("outkast-trending-hours")); if (
 const GATED_VIEWS = new Set(["global", "following", "wot", "trending"]);
 const feedGate = createFeedGate();
 const ownPublishedIds = new Set();
+// The person's own recent notes, so a reply to one of them is recognised as a reply to them.
+const ownNoteIds = new BoundedSet(1000);
+const isOwnNote = (id) => ownNoteIds.has(id) || ownPublishedIds.has(id) || (!!pubkey && store.get(id)?.pubkey === pubkey);
 const homeFeedMode = () => (pubkey && follows.size ? "following" : "global");
 const gateKey = (mode) =>
   [
@@ -1964,6 +1972,7 @@ function endSession({ draw = true } = {}) {
   notificationPager?.reset();
   notificationPager = null;
   notifications.clear();
+  ownNoteIds.clear();
   notificationsPage.reset();
   messagesPage.reset();
   notificationState.load();
@@ -3146,7 +3155,7 @@ async function startNotifications() {
   const identity = pubkey,
     epoch = signerEpoch;
   try {
-    const [{ notificationFilters, createNotificationWindow, QUOTE_LOOKBACK }] = await Promise.all([
+    const [{ notificationFilters, createNotificationWindow, OWN_NOTES_LOOKUP }] = await Promise.all([
       import("../services/notification-feed.js"),
       directory.load([identity]),
     ]);
@@ -3184,9 +3193,11 @@ async function startNotifications() {
     // Quotes that only carry a `q` tag reach us through the ids of our own recent notes, looked up afterwards so the
     // main stream is not held back by it.
     pool
-      .querySync(urls, { kinds: [1, 1111], authors: [identity], limit: QUOTE_LOOKBACK })
+      .querySync(urls, { kinds: [1, 1111], authors: [identity], limit: OWN_NOTES_LOOKUP })
       .then((own) => {
         if (!current() || !own.length) return;
+        for (const e of own) ownNoteIds.add(e.id);
+        refresh();
         const quoteFilter = notificationFilters(identity, own.map((e) => e.id)).at(-1);
         if (!quoteFilter["#q"]) return;
         notificationPager.addFilter(quoteFilter);
@@ -3204,7 +3215,7 @@ function notificationItems() {
       !store.isDeleted(e) &&
       !muted.has(e.pubkey) &&
       !blocked.has(e.pubkey) &&
-      includeNotification(e, pubkey) &&
+      includeNotification(e, pubkey, undefined, { isMine: isOwnNote }) &&
       (e.kind !== 9735 || !!zapValidator.get(e.id)),
   );
 }

@@ -1,4 +1,3 @@
-import source from "./source.json" with { type: "json" };
 export const LANGUAGES = {
   bg: "Български",
   cs: "Čeština",
@@ -42,7 +41,9 @@ let language = detectLanguage(),
   dictionary = {},
   epoch = 0;
 const normalized = (value) => String(value).replace(/\s+/g, " ").trim();
-const patterns = source
+// Templates ("{0} ha reagito") are built from the loaded catalog, whose keys are the Italian source strings: the
+// source list itself stays out of the startup bundle (Italian, the default, never needs it).
+const buildPatterns = (keys) => keys
   .filter(
     (s) =>
       /\{\d+\}/.test(s) &&
@@ -64,6 +65,7 @@ const patterns = source
     return { key, slots, regex: new RegExp("^" + regex + "$", "u") };
   })
   .sort((a, b) => b.key.length - a.key.length);
+let patterns = [];
 export function getLocale() {
   return language;
 }
@@ -156,6 +158,7 @@ export async function setLanguage(next, { persist = true } = {}) {
   if (token !== epoch) return false;
   language = next;
   dictionary = catalog;
+  patterns = buildPatterns(Object.keys(catalog));
   if (persist)
     try {
       localStorage.setItem("outkast-language:" + owner, next);

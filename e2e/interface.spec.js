@@ -62,7 +62,13 @@ test("desktop: readable controls, navigation, composer and remote signer", async
     .getByRole("button", { name: "Cita nota", exact: true })
     .first()
     .click();
-  await expect(page.locator("#note")).toHaveValue(/nostr:nevent/);
+  // Quoting opens its own preview dialog (with the quoted note) and leaves the page composer alone.
+  const quote = page.locator(".quote-dialog[open]");
+  await expect(quote).toBeVisible();
+  await expect(quote.locator(".quote-preview")).not.toBeEmpty();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".quote-dialog")).toHaveCount(0);
+  await expect(page.locator("#note")).toHaveValue("");
   await page.locator("#note").fill("Una nota di prova locale");
   await page.locator("#note").press("Control+Enter");
   await expect(page.locator("#feed")).toContainText("Una nota di prova locale");
@@ -215,6 +221,10 @@ test("avatars, follower graph, hover actions, WoT and blocking stay usable", asy
   await page.locator('[data-feed-mode="wot"]').click();
   await expect(page.locator("#feed .profile-link")).toHaveText("Giulia");
   await page.locator('[data-feed-mode="following"]').click();
+  // Seguiti opens its notes/replies menu over the feed; dismiss it before pointing at the feed.
+  await expect(page.locator(".following-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".following-menu")).toHaveCount(0);
   await expect(page.locator("#feed .profile-link")).toHaveText("Marco");
   await page.locator(`[data-avatar-key="${authors[1]}"]`).hover();
   await expect(page.locator(".profile-hovercard")).toBeVisible();

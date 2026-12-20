@@ -13,6 +13,9 @@ const BUDGETS = Object.freeze([
 // The live stream sends these filters together, as one REQ per relay (see boundedPool in relay-policy.js).
 // Quotes of the person's recent notes: clients that quote with a `q` tag do not always p-tag the quoted author.
 export const QUOTE_LOOKBACK = 60;
+// The person's own notes looked up at sign-in: the newest QUOTE_LOOKBACK feed the quote filter, and all of them
+// tell a reply to one of the person's notes from a reply that only inherited their p tag in someone else's thread.
+export const OWN_NOTES_LOOKUP = 200;
 
 export function notificationFilters(identity, ownNoteIds = []) {
   const filters = BUDGETS.map(({ kinds, limit }) => ({ kinds, "#p": [identity], limit }));

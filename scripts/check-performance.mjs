@@ -23,9 +23,9 @@ const report = {
   startupFiles: [...startup],
   deferredFiles: Object.values(manifest).filter((chunk) => chunk.isDynamicEntry).map((chunk) => chunk.file),
 };
-// Raised from 480 kB (December 2026): audio in any format and the per-kind notification stream add ~7 kB of
-// startup code; the player itself and wavesurfer.js load on demand. The gzip budget below is unchanged.
-assert.ok(report.startupJsBytes < 490_000, "Initial JavaScript exceeds 490 kB");
+// Back to 480 kB (December 2026): the i18n source list (~35 kB) left the startup bundle, which more than pays for
+// the audio and notification code added that month. e2e/loading.spec.js holds Home to the same figure.
+assert.ok(report.startupJsBytes < 480_000, "Initial JavaScript exceeds 480 kB");
 assert.ok(report.startupJsGzipBytes < 165_000, "Initial JavaScript exceeds 165 kB gzip");
 assert.ok(report.logoBytes < 60_000, "Logo exceeds 60 kB");
 assert.ok(report.latinFontBytes < 60_000, "Latin font exceeds 60 kB");

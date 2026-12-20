@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync as readText } from "node:fs";
 import {
   generateSecretKey,
   getPublicKey,
@@ -254,6 +255,25 @@ test("locale formatting does not reinterpret braces inside inserted values", asy
     globalThis.fetch = previous;
     await setLanguage("it", { persist: false });
   }
+});
+
+test("templates come from the downloaded catalog, so the source list stays out of the startup bundle", async () => {
+  const { setLanguage, translate } = await import("../src/i18n/index.js");
+  const catalog = JSON.parse(readText("public/locales/en.json"));
+  const key = "Caricamento {0} di {1}…";
+  assert.equal(typeof catalog[key], "string");
+  const previous = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => catalog });
+  try {
+    await setLanguage("en", { persist: false });
+    assert.equal(translate("Caricamento 3 di 5…"), catalog[key].replace("{0}", "3").replace("{1}", "5"));
+    await setLanguage("it", { persist: false });
+    assert.equal(translate("Caricamento 3 di 5…"), "Caricamento 3 di 5…");
+  } finally {
+    globalThis.fetch = previous;
+    await setLanguage("it", { persist: false });
+  }
+  assert.ok(!readText("src/i18n/index.js", "utf8").includes("source.json"));
 });
 
 test("a list of filters goes out as one multi-filter REQ per relay, each keeping its own limit", () => {

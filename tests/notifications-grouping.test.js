@@ -182,3 +182,26 @@ test("the notification store keeps the newest events when relays send newest fir
   for (let i = 0; i < 80; i++) assert.ok(store.has(`a${10_000 - i}`), `recent ${i}`);
   assert.ok(Math.min(...times) > 9_000 - 200);
 });
+
+test("replies to the person's own notes are notifications even with thread mentions off", async () => {
+  const { includeNotification } = await import("../src/services/notification-policy.js");
+  const { nip19 } = await import("nostr-tools");
+  const me = "4".repeat(64), mine = "5".repeat(64), theirs = "6".repeat(64), root = "7".repeat(64);
+  const off = { threadMentions: false }, on = { threadMentions: true };
+  const reply = (tags, content = "risposta") => ({ id: "8".repeat(64), kind: 1, pubkey: alice, content, tags: [...tags, ["p", me]] });
+  const isMine = (id) => id === mine;
+  // A reply to one of my notes: its text never names me, and it must still reach me.
+  assert.equal(includeNotification(reply([["e", root, "", "root"], ["e", mine, "", "reply"]]), me, off, { isMine }), true);
+  // The same, recognised from the author NIP-10 puts in the e tag, before my notes are known.
+  assert.equal(includeNotification(reply([["e", theirs, "", "reply", me]]), me, off), true);
+  // A reply in somebody else's thread that only inherited my p tag: the preference decides.
+  const inherited = reply([["e", root, "", "root"], ["e", theirs, "", "reply"]]);
+  assert.equal(includeNotification(inherited, me, off, { isMine }), false);
+  assert.equal(includeNotification(inherited, me, on, { isMine }), true);
+  // Named in the text: always.
+  assert.equal(includeNotification(reply([["e", theirs, "", "reply"]], "ciao nostr:" + nip19.npubEncode(me)), me, off, { isMine }), true);
+  // Plain mentions, other kinds and my own events.
+  assert.equal(includeNotification(reply([]), me, off), true);
+  assert.equal(includeNotification({ ...reply([]), kind: 7 }, me, off), true);
+  assert.equal(includeNotification({ ...reply([]), pubkey: me }, me, on), false);
+});

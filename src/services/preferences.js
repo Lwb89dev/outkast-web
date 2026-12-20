@@ -64,6 +64,12 @@ export function loadPreferences(identity = null) {
   try { saved = JSON.parse(localStorage.getItem("outkast-preferences:" + owner) || "{}"); } catch {}
   current = sanitizePreferences(saved || {}); revision++; apply();
 }
+/** Another owner's saved preferences, without switching to them. */
+export function peekPreferences(identity) {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("outkast-preferences:" + (identity || "guest")) || "{}"); } catch {}
+  return sanitizePreferences(saved || {});
+}
 export function updatePreferences(patch) {
   current = sanitizePreferences({ ...current, ...patch }); revision++;
   try { localStorage.setItem("outkast-preferences:" + owner, JSON.stringify(current)); } catch {}
