@@ -12,7 +12,7 @@ import { getPreferences, loadPreferences, hiddenByPreferences } from "../service
 import { identityLabel, initIdentityBadges, verifiedIdentity, cachedVerifiedIdentity } from "../ui/identity.js";
 import { initSensitiveContent } from "../lib/sensitive.js";
 import { PROFILE_FIELDS, profileDetails } from "../ui/profile.js";
-import { BoundedMap, BoundedSet } from "../lib/bounded-collections.js";
+import { BoundedMap, BoundedSet, NewestEventMap } from "../lib/bounded-collections.js";
 import {
   privacyEnabled,
   setPrivacy,
@@ -429,7 +429,7 @@ const relayAccess = createRelayAccess({
   getSession: () => signerEpoch,
   onChange: () => drawRelayDiagnostics(),
 });
-const notifications = new BoundedMap(2000);
+const notifications = new NewestEventMap(5000);
 const notificationState = createNotificationState({
   getIdentity: () => pubkey,
 });

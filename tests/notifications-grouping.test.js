@@ -169,3 +169,16 @@ test("unverified zaps are grouped apart from verified ones and never summed with
   assert.equal(unverified.totalMillisats, 2000n);
   assert.deepEqual(unverified.actors, [bob, carol]);
 });
+
+test("the notification store keeps the newest events when relays send newest first and it overflows", async () => {
+  const { NewestEventMap } = await import("../src/lib/bounded-collections.js");
+  const store = new NewestEventMap(100, 10);
+  // Two relays, each newest first: the second one reaches much further back in time.
+  for (const t of [...Array(80).keys()].map((i) => 10_000 - i)) store.set(`a${t}`, { created_at: t });
+  for (const t of [...Array(200).keys()].map((i) => 9_000 - i)) store.set(`b${t}`, { created_at: t });
+  assert.ok(store.size <= 110);
+  const times = [...store.values()].map((e) => e.created_at);
+  // All 80 recent ones survive; only the oldest are dropped.
+  for (let i = 0; i < 80; i++) assert.ok(store.has(`a${10_000 - i}`), `recent ${i}`);
+  assert.ok(Math.min(...times) > 9_000 - 200);
+});
