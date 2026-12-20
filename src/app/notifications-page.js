@@ -80,6 +80,7 @@ export function groupNotificationEvents(events, { enabled = true, getTarget, get
 
 export function createNotificationsPage({ container, getIdentity, getItems, getProfile,
   getTarget, getZap, getNote = () => null, requestNote = () => {}, isRead, markRead, onChange, onOpen, onProfile, more, onError,
+  getHorizon = () => 0, isSettled = () => true,
 }) {
   let filter = "all", unread = false, snapshot = null, frame = null;
 
@@ -134,9 +135,12 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     frame = null;
     const root = container.querySelector("#notifications-view");
     if (!root) return;
-    const all = getItems().filter((e) => (filter === "all" || kinds[filter]?.includes(e.kind)) && (!unread || !isRead(e.id)))
+    // Older events are hidden until every kind in view reaches that far back: no holes, and "load older" only appends.
+    const horizon = getHorizon(filter === "all" ? null : kinds[filter]);
+    const all = getItems().filter((e) => e.created_at >= horizon && (filter === "all" || kinds[filter]?.includes(e.kind)) && (!unread || !isRead(e.id)))
       .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
-    if (!snapshot?.length) snapshot = all.map((e) => e.id);
+    // While the history is still arriving it is not "new": keep following it instead of piling it behind the button.
+    if (!snapshot?.length || !isSettled()) snapshot = all.map((e) => e.id);
     const allowed = new Set(snapshot), pending = all.filter((e) => !allowed.has(e.id));
     // Arrivals wait behind a button: the list under the reader's eyes never reorders.
     const fresh = root.querySelector("#notification-new");
@@ -250,7 +254,7 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
         container.querySelector("#notification-new").onclick = () => { snapshot = null; draw(); };
         container.querySelector("#notification-older").onclick = async (e) => {
           const button = e.currentTarget; button.disabled = true;
-          try { await more(); snapshot = null; draw(); } catch (error) { onError(error.message); }
+          try { await more(filter === "all" ? null : kinds[filter]); snapshot = null; draw(); } catch (error) { onError(error.message); }
           finally { if (button.isConnected) button.disabled = false; }
         };
       }

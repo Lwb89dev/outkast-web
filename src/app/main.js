@@ -585,7 +585,9 @@ function loadNotificationsPage() {
               ? openEvent(target.id)
               : openSocial(target.page, target.id);
         },
-        more: () => notificationPager?.more(),
+        more: (kinds) => notificationPager?.more(kinds),
+        getHorizon: (kinds) => notificationPager?.horizon(kinds) ?? 0,
+        isSettled: () => !!notificationPager?.settled(),
         onError: message,
       })),
   ));
@@ -3144,7 +3146,7 @@ async function startNotifications() {
   const identity = pubkey,
     epoch = signerEpoch;
   try {
-    const [{ notificationFilters, createNotificationPager, QUOTE_LOOKBACK }] = await Promise.all([
+    const [{ notificationFilters, createNotificationWindow, QUOTE_LOOKBACK }] = await Promise.all([
       import("../services/notification-feed.js"),
       directory.load([identity]),
     ]);
@@ -3153,24 +3155,32 @@ async function startNotifications() {
       ...new Set([...relays, ...directory.relaysFor(identity, "read")]),
     ];
     const current = () => identity === pubkey && epoch === signerEpoch && run === notificationRun;
-    const receive = (e) => {
-      if (!current() || e.pubkey === identity) return;
-      store.put(e);
-      notifications.set(e.id, e);
-      notificationPager?.remember(e);
-      fetchProfile(e.pubkey);
-      if (e.kind === 9735) validateZap(e).then((zap) => { if (zap?.sender) fetchProfile(zap.sender); });
+    const refresh = () => {
       updateBadges();
       if (selected === "notifications") notificationsPage.refresh();
     };
-    const usePager = (filters) => {
-      notificationPager = createNotificationPager({ pool, getRelays: () => urls, filters, onEvent: receive });
-      for (const e of notifications.values()) notificationPager.remember(e);
+    const receive = (e) => {
+      if (!current()) return;
+      // The person's own events still count towards each filter's limit, so the window sees them too.
+      notificationPager?.remember(e);
+      if (e.pubkey === identity) return;
+      store.put(e);
+      notifications.set(e.id, e);
+      fetchProfile(e.pubkey);
+      if (e.kind === 9735) validateZap(e).then((zap) => { if (zap?.sender) fetchProfile(zap.sender); });
+      refresh();
     };
     const baseFilters = notificationFilters(identity);
-    const subscriptions = [pool.subscribeMany(urls, baseFilters, { onevent: receive })];
+    notificationPager = createNotificationWindow({ pool, getRelays: () => urls, filters: baseFilters, onEvent: receive });
+    const settle = (filters) => {
+      if (!current()) return;
+      notificationPager.settle(filters);
+      refresh();
+    };
+    const subscriptions = [pool.subscribeMany(urls, baseFilters, { onevent: receive, oneose: () => settle(baseFilters) })];
     notificationSub = { close: () => subscriptions.splice(0).forEach((sub) => sub.close()) };
-    usePager(baseFilters);
+    // A relay that never answers must not keep the list provisional forever.
+    setTimeout(() => settle(baseFilters), 15000);
     // Quotes that only carry a `q` tag reach us through the ids of our own recent notes, looked up afterwards so the
     // main stream is not held back by it.
     pool
@@ -3179,8 +3189,9 @@ async function startNotifications() {
         if (!current() || !own.length) return;
         const quoteFilter = notificationFilters(identity, own.map((e) => e.id)).at(-1);
         if (!quoteFilter["#q"]) return;
-        subscriptions.push(pool.subscribeMany(urls, quoteFilter, { onevent: receive }));
-        usePager([...baseFilters, quoteFilter]);
+        notificationPager.addFilter(quoteFilter);
+        subscriptions.push(pool.subscribeMany(urls, quoteFilter, { onevent: receive, oneose: () => settle([quoteFilter]) }));
+        setTimeout(() => settle([quoteFilter]), 15000);
       })
       .catch(() => {});
   } catch {
@@ -3197,6 +3208,11 @@ function notificationItems() {
       (e.kind !== 9735 || !!zapValidator.get(e.id)),
   );
 }
+// Only what the notifications list can show: older events may sit next to holes in other kinds.
+function visibleNotifications() {
+  const horizon = notificationPager?.horizon() ?? 0;
+  return notificationItems().filter((e) => e.created_at >= horizon);
+}
 function updateBadges() {
   const n = document.querySelector("#notifications-badge"),
     m = document.querySelector("#messages-badge"),
@@ -3204,7 +3220,7 @@ function updateBadges() {
   if (h) h.textContent = homePending ? (homePending > 99 ? "99+" : String(homePending)) : "";
   if (n)
     n.textContent = pubkey
-      ? notificationState.count(notificationItems()) || ""
+      ? notificationState.count(visibleNotifications()) || ""
       : "";
   if (m)
     m.textContent = pubkey

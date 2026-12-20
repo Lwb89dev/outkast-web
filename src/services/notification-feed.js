@@ -1,5 +1,3 @@
-import { createPager } from "./pager.js";
-
 // What the notification stream asks relays for. A relay applies `limit` to each filter on its own, so every kind
 // gets its own filter and budget: one filter for every kind with a single limit let the most frequent kind
 // (reactions) fill the whole page and pushed replies, mentions and zaps out of the first load.
@@ -23,29 +21,118 @@ export function notificationFilters(identity, ownNoteIds = []) {
   return filters;
 }
 
-/** One pager per filter behind a single remember/reset/more, so "load older" walks every kind back in time. */
-export function createNotificationPager({ pool, getRelays, filters, onEvent, createPagerImpl = createPager }) {
-  const pagers = filters.map((filter) =>
-    createPagerImpl({ pool, getRelays, filter: { ...filter, limit: undefined }, onEvent, pageSize: filter.limit || 100 }),
-  );
+function matches(filter, event) {
+  if (filter.kinds && !filter.kinds.includes(event.kind)) return false;
+  for (const key in filter) {
+    if (key[0] !== "#" || !Array.isArray(filter[key])) continue;
+    const name = key.slice(1), values = filter[key];
+    if (!event.tags?.some((t) => t[0] === name && values.includes(t[1]))) return false;
+  }
+  return true;
+}
+
+/**
+ * The oldest timestamp down to which `filter` is known to be complete, from the events received for it at or below
+ * `below`. A relay that filled the limit returned its `limit` newest events, all at or after its own oldest one; the
+ * union of every relay then holds at least `limit` events from that point on, so the union's `limit`-th newest event
+ * is never older than any such relay's oldest. Fewer than `limit` events means no relay filled it: complete (0).
+ */
+export function filterHorizon(filter, events, below = Infinity) {
+  const limit = filter.limit || 100;
+  const times = [];
+  for (const e of events) if (e.created_at <= below && matches(filter, e)) times.push(e.created_at);
+  if (times.length < limit) return 0;
+  times.sort((a, b) => b - a);
+  return times[limit - 1];
+}
+
+/**
+ * Per-kind budgets make each kind reach a different depth in time: 200 reactions may cover a day, 300 mentions
+ * months. Shown together, that is a list with holes, where a "load older" page lands in the middle. This window
+ * shows only what is complete for every kind in view: events at or after the newest of their filters' horizons.
+ * "Load older" moves each filter's horizon back with its own `until` cursor, so the list only ever grows downwards.
+ */
+export function createNotificationWindow({ pool, getRelays, filters: initial = [], onEvent = () => {} }) {
+  let filters = [...initial], generation = 0, version = 0, cached = null;
+  const seen = new Map(), fixed = new Map();
+  const live = () => {
+    if (cached?.version !== version) {
+      cached = { version, values: new Map() };
+      const all = [...seen.values()];
+      for (const f of filters) if (!fixed.has(f)) cached.values.set(f, filterHorizon(f, all));
+    }
+    return cached.values;
+  };
+  const horizonOf = (f) => (fixed.has(f) ? fixed.get(f) : live().get(f) ?? 0);
+  const inScope = (f, kinds) => !kinds?.length || f.kinds?.some((k) => kinds.includes(k));
   return {
+    /** Every event a relay sent for these filters, the person's own ones included: they count towards the limits. */
     remember(event) {
-      for (const pager of pagers) pager.remember(event);
+      if (!event?.id || seen.has(event.id)) return false;
+      seen.set(event.id, { id: event.id, kind: event.kind, created_at: event.created_at, tags: event.tags });
+      version++;
+      return true;
+    },
+    addFilter(filter) {
+      if (!filters.includes(filter)) filters.push(filter);
+      version++;
+    },
+    /** Freezes the horizon once a filter's history has arrived (EOSE): later live events must not move it. */
+    settle(only = filters) {
+      const values = live();
+      for (const f of only) if (filters.includes(f) && !fixed.has(f)) fixed.set(f, values.get(f) ?? 0);
+    },
+    settled: () => filters.every((f) => fixed.has(f)),
+    /** Events older than this are hidden: some kind in view may still be missing there. */
+    horizon(kinds) {
+      let h = 0;
+      for (const f of filters) if (inScope(f, kinds)) h = Math.max(h, horizonOf(f));
+      return h;
     },
     reset() {
-      for (const pager of pagers) pager.reset();
+      generation++;
+      seen.clear();
+      fixed.clear();
+      version++;
     },
-    async more() {
-      // Two filters at a time: each one is a REQ on every relay, and relays cap concurrent subscriptions.
-      const results = [];
-      for (let i = 0; i < pagers.length; i += 2)
-        results.push(...(await Promise.all(pagers.slice(i, i + 2).map((pager) => pager.more()))));
-      return {
-        events: results.flatMap((r) => r.events),
-        failures: results.flatMap((r) => r.failures),
-        hasMore: results.some((r) => r.hasMore),
-        boundaryLimited: results.some((r) => r.boundaryLimited),
-      };
+    async more(kinds) {
+      this.settle();
+      const token = generation;
+      const scope = filters.filter((f) => inScope(f, kinds) && fixed.get(f) > 0);
+      const received = [], failures = [];
+      if (!scope.length) return { events: received, failures, hasMore: false };
+      const until = new Map(scope.map((f) => [f, fixed.get(f)]));
+      await Promise.all(
+        [...new Set(getRelays())].map(async (url) => {
+          try {
+            // Two filters at a time: each one is a REQ, and relays cap concurrent subscriptions.
+            for (let i = 0; i < scope.length; i += 2) {
+              const pages = await Promise.all(
+                scope.slice(i, i + 2).map((f) => pool.querySync([url], { ...f, limit: f.limit || 100, until: until.get(f) })),
+              );
+              if (token !== generation) return;
+              for (const e of pages.flat())
+                if (this.remember(e)) {
+                  received.push(e);
+                  onEvent(e);
+                }
+            }
+            if (pool.listConnectionStatus?.().get(url) === false) throw new Error("Relay disconnesso.");
+          } catch (error) {
+            failures.push({ url, error });
+          }
+        }),
+      );
+      if (token !== generation) return { events: [], failures, hasMore: false };
+      const all = [...seen.values()];
+      for (const f of scope) {
+        const below = until.get(f);
+        const next = filterHorizon(f, all, below);
+        // `limit` events sharing the very same second: step past it rather than ask for the same page forever.
+        fixed.set(f, next >= below ? below - 1 : next);
+      }
+      version++;
+      return { events: received, failures, hasMore: scope.some((f) => fixed.get(f) > 0) };
     },
   };
 }

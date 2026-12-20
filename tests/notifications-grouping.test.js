@@ -93,7 +93,7 @@ test("groupNotificationEvents groups reactions, reposts and zaps per target and 
 });
 
 test("notification filters give each kind its own budget and add quotes of own notes", async () => {
-  const { notificationFilters, createNotificationPager } = await import("../src/services/notification-feed.js");
+  const { notificationFilters } = await import("../src/services/notification-feed.js");
   const me = "4".repeat(64);
   const filters = notificationFilters(me);
   // One filter per kind: a relay applies `limit` per filter, so reactions can no longer crowd out replies and zaps.
@@ -108,25 +108,54 @@ test("notification filters give each kind its own budget and add quotes of own n
   const withQuotes = notificationFilters(me, [noteA, noteA, "not-an-id"]);
   assert.deepEqual(withQuotes.at(-1), { kinds: [1, 1111], "#q": [noteA], limit: 100 });
 
-  const made = [];
-  const pager = createNotificationPager({
-    pool: {},
-    getRelays: () => [],
-    filters,
-    onEvent: () => {},
-    createPagerImpl: (options) => {
-      const fake = { options, remembered: [], remember: (e) => fake.remembered.push(e.id), reset() {}, more: async () => ({ events: [{ id: String(made.indexOf(fake)) }], failures: [], hasMore: made.indexOf(fake) === 0, boundaryLimited: false }) };
-      made.push(fake);
-      return fake;
+});
+
+test("the notification window shows one uniform stretch of time and load older only appends", async () => {
+  const { notificationFilters, createNotificationWindow } = await import("../src/services/notification-feed.js");
+  const me = "4".repeat(64);
+  const filters = notificationFilters(me).map((f) => ({ ...f, limit: f.kinds[0] === 7 ? 3 : f.kinds[0] === 1 ? 4 : f.limit }));
+  let n = 0;
+  const ev = (kind, created_at) => ({ id: String(++n).padStart(64, "0"), kind, created_at, pubkey: alice, content: "", tags: [["p", me]] });
+  // The relay: reactions are frequent (t=100..90), mentions rare (t=100, 70, 40, 10, 5).
+  const relayEvents = [
+    ...[100, 98, 96, 94, 92, 90].map((t) => ev(7, t)),
+    ...[100, 70, 40, 10, 5].map((t) => ev(1, t)),
+  ];
+  const queries = [];
+  const pool = {
+    querySync: async (urls, filter) => {
+      queries.push(filter);
+      return relayEvents
+        .filter((e) => filter.kinds.includes(e.kind) && e.created_at <= (filter.until ?? Infinity))
+        .sort((x, y) => y.created_at - x.created_at)
+        .slice(0, filter.limit);
     },
-  });
-  assert.equal(made.length, filters.length);
-  assert.equal(made[0].options.pageSize, 300);
-  pager.remember({ id: "x" });
-  assert.ok(made.every((p) => p.remembered.includes("x")));
-  const page = await pager.more();
-  assert.equal(page.events.length, filters.length);
+  };
+  const delivered = [];
+  const win = createNotificationWindow({ pool, getRelays: () => ["wss://r"], filters, onEvent: (e) => delivered.push(e) });
+  // First load: each filter's own limit, as a relay would answer the live REQ.
+  for (const f of filters) for (const e of await pool.querySync([], f)) win.remember(e);
+  queries.length = 0;
+  assert.equal(win.settled(), false);
+  win.settle();
+  assert.equal(win.settled(), true);
+  // Reactions only reach t=96, so the mixed list stops there instead of showing a lone mention from t=10.
+  assert.equal(win.horizon(), 96);
+  assert.equal(win.horizon([1]), 10);
+  // A live event never moves a settled horizon.
+  win.remember(ev(7, 200));
+  assert.equal(win.horizon(), 96);
+
+  const page = await win.more();
+  assert.ok(queries.some((q) => q.kinds[0] === 7 && q.until === 96));
+  assert.ok(queries.some((q) => q.kinds[0] === 1 && q.until === 10));
+  assert.ok(delivered.every((e) => e.created_at <= 96), "older pages only add older events");
   assert.equal(page.hasMore, true);
+  assert.equal(win.horizon(), 92);
+  // Fewer events than the limit: every kind is complete and nothing more is hidden.
+  const last = await win.more();
+  assert.equal(last.hasMore, false);
+  assert.equal(win.horizon(), 0);
 });
 
 test("unverified zaps are grouped apart from verified ones and never summed with them", () => {
