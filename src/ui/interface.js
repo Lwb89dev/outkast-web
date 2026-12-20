@@ -466,8 +466,15 @@ export function createInterface({ getIdentity, getProfile, getProfileData = () =
       roots.clear();
       observer.disconnect();
       try {
+        // Only the outermost roots: walking up each node's ancestors is linear, where comparing every pair was not
+        // (a list rendered at once adds hundreds of rows).
+        const pending = new Set(batch);
+        const covered = (node) => {
+          for (let parent = node.parentNode; parent; parent = parent.parentNode) if (pending.has(parent)) return true;
+          return false;
+        };
         for (const node of batch)
-          if (!batch.some((parent) => parent !== node && parent.contains(node)))
+          if (!covered(node))
             enhance(node);
       } finally {
         observe();

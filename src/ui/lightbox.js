@@ -5,25 +5,43 @@ import { translate } from "../i18n/index.js";
 import { publicNetworkUrl } from "../lib/safe-url.js";
 
 let trigger = null;
-function syncGallery(shell) {
+function measureGallery(shell) {
   const track = shell?.querySelector?.(".note-gallery");
   const prev = shell?.querySelector?.(".gallery-prev");
   const next = shell?.querySelector?.(".gallery-next");
-  if (!track || !prev || !next) return;
+  if (!track || !prev || !next || !shell.isConnected) return null;
   const max = Math.max(0, track.scrollWidth - track.clientWidth);
-  prev.hidden = max <= 4 || track.scrollLeft <= 2;
-  next.hidden = max <= 4 || track.scrollLeft >= max - 2;
+  return { prev, next, hidePrev: max <= 4 || track.scrollLeft <= 2, hideNext: max <= 4 || track.scrollLeft >= max - 2 };
+}
+function applyGallery(state) {
+  if (!state) return;
+  if (state.prev.hidden !== state.hidePrev) state.prev.hidden = state.hidePrev;
+  if (state.next.hidden !== state.hideNext) state.next.hidden = state.hideNext;
+}
+function syncGallery(shell) {
+  applyGallery(measureGallery(shell));
+}
+// Reading scrollWidth right after a write forces a layout. Rendering a list adds dozens of galleries at once, so their
+// arrows are settled together in the next frame: every read first, then every write, one layout in all.
+const queuedGalleries = new Set();
+function queueGallery(shell) {
+  if (!queuedGalleries.size)
+    (globalThis.requestAnimationFrame || ((fn) => setTimeout(fn, 16)))(() => {
+      const shells = [...queuedGalleries];
+      queuedGalleries.clear();
+      shells.map(measureGallery).forEach(applyGallery);
+    });
+  queuedGalleries.add(shell);
 }
 function bindGalleries(root) {
   if (!root?.querySelectorAll) return;
   const shells = root.matches?.(".gallery-shell") ? [root] : [...root.querySelectorAll(".gallery-shell")];
   for (const shell of shells) {
-    if (shell.dataset.galleryBound) { syncGallery(shell); continue; }
-    shell.dataset.galleryBound = "true";
-    const track = shell.querySelector(".note-gallery");
-    track?.addEventListener("scroll", () => syncGallery(shell), { passive: true });
-    syncGallery(shell);
-    globalThis.requestAnimationFrame?.(() => syncGallery(shell));
+    if (!shell.dataset.galleryBound) {
+      shell.dataset.galleryBound = "true";
+      shell.querySelector(".note-gallery")?.addEventListener("scroll", () => syncGallery(shell), { passive: true });
+    }
+    queueGallery(shell);
   }
 }
 export function initLightbox() {
@@ -33,7 +51,7 @@ export function initLightbox() {
       for (const r of records) for (const node of r.addedNodes) if (node.nodeType === 1) bindGalleries(node);
     }).observe(document.body, { childList: true, subtree: true });
   }
-  window.addEventListener("resize", () => document.querySelectorAll(".gallery-shell").forEach(syncGallery), { passive: true });
+  window.addEventListener("resize", () => document.querySelectorAll(".gallery-shell").forEach(queueGallery), { passive: true });
   document.addEventListener("click", (event) => {
     const nav = event.target.closest(".gallery-nav[data-gallery-dir]");
     if (nav && event.button <= 0) {

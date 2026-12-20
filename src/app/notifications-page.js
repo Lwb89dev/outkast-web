@@ -14,6 +14,9 @@ const FILTERS = { all: "Tutte", mentions: "Menzioni", reactions: "Reazioni", rep
 const BADGES = { 7: "like", 6: "repost", 1: "at", 1111: "messages", 4550: "check", 9735: "zap" };
 const GROUPED_KINDS = new Set([6, 7, 4550, 9735]);
 const MAX_GROUP_AVATARS = 6;
+// Rows mounted at a time. Every kind brings its own page of history, so the list easily holds over a thousand
+// groups: rendering them all made each redraw (one per arriving profile or note) lock the page for seconds.
+const PAGE_ROWS = 60;
 
 function reactionSummary(events) {
   const counts = new Map();
@@ -82,7 +85,9 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
   getTarget, getZap, getNote = () => null, requestNote = () => {}, isRead, markRead, onChange, onOpen, onProfile, more, onError,
   getHorizon = () => 0, isSettled = () => true,
 }) {
-  let filter = "all", unread = false, snapshot = null, frame = null;
+  let filter = "all", unread = false, snapshot = null, frame = null, limit = PAGE_ROWS, hiddenRows = 0, nearEnd = null;
+  // A new list starts from its top page again.
+  const restart = () => { snapshot = null; limit = PAGE_ROWS; };
 
   const verbFor = (group) => {
     const e = group.latest;
@@ -155,7 +160,11 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
       { enabled: getPreferences().groupNotifications, getTarget, getZap },
     );
     const groupMap = new Map(grouped.map((g) => [g.id, g]));
-    const rows = grouped.map((group) => {
+    hiddenRows = Math.max(0, grouped.length - limit);
+    const older = root.querySelector("#notification-older");
+    const olderLabel = hiddenRows ? "Mostra altre" : "Carica precedenti";
+    if (older && older.textContent !== olderLabel) older.textContent = olderLabel;
+    const rows = grouped.slice(0, limit).map((group) => {
       const e = group.latest;
       const actors = group.actors.length ? group.actors : [e.pubkey];
       const person = actors[0];
@@ -239,28 +248,40 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     render() {
       if (!getIdentity()) { container.innerHTML = '<p class="empty">Connetti la tua identità.</p>'; return; }
       if (!container.querySelector("#notifications-view")) {
-        snapshot = null;
+        restart();
         container.innerHTML = `<section id="notifications-view"><div class="notification-toolbar"><div class="feed-mode-tabs" id="notification-filter" role="group" aria-label="Tipo di notifica">${Object.entries(FILTERS).map(([key, label]) => `<button type="button" data-notification-filter="${key}" aria-pressed="${key === filter}">${label}</button>`).join("")}</div><div class="message-controls"><label><input id="notification-unread" type="checkbox" ${unread ? "checked" : ""}> Solo non lette</label><button type="button" id="notification-read-all">Segna tutte come lette</button></div></div><div class="new-notes"><button type="button" id="notification-new" hidden></button></div><div class="notification-list" aria-live="polite"></div><div class="notification-more"><button type="button" id="notification-older">Carica precedenti</button></div></section>`;
         container.querySelector("#notification-filter").onclick = (e) => {
           const button = e.target.closest("[data-notification-filter]");
           if (!button) return;
           filter = button.dataset.notificationFilter;
-          snapshot = null;
+          restart();
           container.querySelectorAll("[data-notification-filter]").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
           draw();
         };
-        container.querySelector("#notification-unread").onchange = (e) => { unread = e.target.checked; snapshot = null; draw(); };
+        container.querySelector("#notification-unread").onchange = (e) => { unread = e.target.checked; restart(); draw(); };
         container.querySelector("#notification-read-all").onclick = () => { markRead(getItems()); onChange(); draw(); };
-        container.querySelector("#notification-new").onclick = () => { snapshot = null; draw(); };
+        container.querySelector("#notification-new").onclick = () => { restart(); draw(); };
         container.querySelector("#notification-older").onclick = async (e) => {
+          // Rows already here come first; only then is the network asked for older ones.
+          if (hiddenRows) { limit += PAGE_ROWS; draw(); return; }
           const button = e.currentTarget; button.disabled = true;
-          try { await more(filter === "all" ? null : kinds[filter]); snapshot = null; draw(); } catch (error) { onError(error.message); }
+          try { await more(filter === "all" ? null : kinds[filter]); snapshot = null; limit += PAGE_ROWS; draw(); } catch (error) { onError(error.message); }
           finally { if (button.isConnected) button.disabled = false; }
         };
+        // Reaching the end of the mounted rows shows the next ones already received, never a network request.
+        nearEnd?.disconnect();
+        nearEnd = globalThis.IntersectionObserver
+          ? new IntersectionObserver((entries) => {
+              if (!hiddenRows || !entries.some((entry) => entry.isIntersecting)) return;
+              limit += PAGE_ROWS;
+              draw();
+            }, { rootMargin: "800px 0px" })
+          : null;
+        nearEnd?.observe(container.querySelector(".notification-more"));
       }
       draw();
     },
     refresh() { if (container.querySelector("#notifications-view") && frame === null) frame = requestAnimationFrame(draw); },
-    reset() { snapshot = null; },
+    reset() { restart(); },
   };
 }

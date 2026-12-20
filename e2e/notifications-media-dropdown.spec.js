@@ -358,3 +358,35 @@ test("YouTube links and paired thumbnail URLs render a single video preview card
   await expect(card.locator("img.note-media")).toHaveAttribute("src", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
   await expect(row.locator("p a:not(.video-card)")).toHaveCount(0);
 });
+
+test("a long notification history mounts one page of rows and reveals the rest without asking the relays", async ({ page }) => {
+  let replies = [];
+  await richClient(page, {
+    port: "",
+    extra: (f) => {
+      const authors = [f.keys.marco, f.keys.sofia, f.keys.contra];
+      // Mentions are never grouped: one row each.
+      replies = Array.from({ length: 150 }, (_, i) =>
+        finalizeEvent({ kind: 1, created_at: now - 100 - i, tags: [["p", f.pub.nadia]], content: `menzione ${i}` }, authors[i % 3]));
+      return replies;
+    },
+  });
+  await page.evaluate(() => location.hash = "#/notifications");
+  await page.locator("#notification-filter [data-notification-filter=mentions]").click();
+  const rows = page.locator(".notification-item");
+  await expect(rows).toHaveCount(60);
+  await expect(rows.first()).toContainText("menzione 0");
+  const olderPages = () => page.evaluate(() => window.__visualRequests.filter((r) => r.filters.some((f) => f["#p"] && f.until)).length);
+  const requests = await olderPages();
+  const older = page.locator("#notification-older");
+  await expect(older).toHaveText("Mostra altre");
+  await older.click();
+  await expect(rows).toHaveCount(120);
+  // Scrolling near the end mounts the next rows already received.
+  await older.scrollIntoViewIfNeeded();
+  // Every mention is mounted now (the fixture adds a couple of its own).
+  await expect(rows.filter({ hasText: "menzione 149" })).toHaveCount(1);
+  expect(await rows.count()).toBeLessThan(180);
+  await expect(older).toHaveText("Carica precedenti");
+  expect(await olderPages()).toBe(requests);
+});
