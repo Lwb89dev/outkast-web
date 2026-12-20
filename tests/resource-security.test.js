@@ -96,6 +96,9 @@ class Socket {
   }
   send() {}
   close(code) {
+    // As in browsers: only 1000 and 3000-4999 are accepted, anything else throws and leaves the socket open.
+    if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999))
+      throw new DOMException("invalid close code", "InvalidAccessError");
     this.code = code;
     this.readyState = 3;
     this.onclose?.({ code });
@@ -112,7 +115,7 @@ test("socket guards preserve protocol order, close oversized queues and enforce 
   assert.deepEqual(received, ["EVENT", "EOSE"]);
   Socket.last.onmessage({ data: "x".repeat(33) });
   assert.equal(socket.readyState, 3);
-  assert.equal(Socket.last.code, 1009);
+  assert.equal(Socket.last.code, 4009);
   assert.equal(socket.bytes, 0);
   assert.throws(() => new Guard("wss://relay.example"), /sospeso/);
   const noisy = new Guard("wss://other.example");

@@ -1,6 +1,9 @@
 // Protect the UI before nostr-tools parses/verifies relay messages. Preserve
 // protocol ordering (including EOSE/OK); an overflow closes the connection
 // instead of silently losing events or publication acknowledgements.
+// Browsers accept only 1000 or 3000-4999 in WebSocket.close(): 1009 (message too big) threw, so the guard left the
+// relay connected and every further frame threw again. 4009 is the application-range equivalent.
+export const CLOSE_RESOURCE_LIMIT = 4009;
 export function guardedWebSocket(
   Native = globalThis.WebSocket,
   {
@@ -31,7 +34,7 @@ export function guardedWebSocket(
       this.window = Date.now();
       const reject = () => {
         blocked.set(address, Date.now() + cooldownMs);
-        this.close(1009, "Client resource limit");
+        this.close(CLOSE_RESOURCE_LIMIT, "Client resource limit");
       };
       this.socket.onopen = (e) => this.onopen?.(e);
       this.socket.onerror = (e) => this.onerror?.(e);
@@ -98,7 +101,12 @@ export function guardedWebSocket(
     }
     close(code, reason) {
       this.clear();
-      return this.socket.close(code, reason);
+      try {
+        return this.socket.close(code, reason);
+      } catch {
+        // An invalid code or reason must never leave the socket open: close it with the plain code instead.
+        return this.socket.close();
+      }
     }
   };
 }

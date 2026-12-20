@@ -390,3 +390,24 @@ test("a long notification history mounts one page of rows and reveals the rest w
   await expect(older).toHaveText("Carica precedenti");
   expect(await olderPages()).toBe(requests);
 });
+
+test("history a slow relay delivers late takes its place in time; only newer arrivals wait behind the button", async ({ page }) => {
+  const f = await richClient(page, { port: "" });
+  await page.evaluate(() => location.hash = "#/notifications");
+  await page.locator("#notification-filter [data-notification-filter=mentions]").click();
+  const rows = page.locator(".notification-item");
+  await expect(rows.first()).toBeVisible();
+  await page.waitForTimeout(300);
+  const fresh = page.locator("#notification-new");
+  await expect(fresh).toBeHidden();
+  const late = finalizeEvent({ kind: 1, created_at: now - 86400 * 3, tags: [["p", f.pub.nadia]], content: "storico in ritardo" }, f.keys.marco);
+  await page.evaluate((batch) => window.__visualDeliver(batch), [late]);
+  await expect(rows.filter({ hasText: "storico in ritardo" })).toHaveCount(1);
+  await expect(fresh).toBeHidden();
+  const newer = finalizeEvent({ kind: 1, created_at: now + 60, tags: [["p", f.pub.nadia]], content: "davvero nuova" }, f.keys.sofia);
+  await page.evaluate((batch) => window.__visualDeliver(batch), [newer]);
+  await expect(fresh).toHaveText("Mostra 1 nuove notifiche");
+  await expect(rows.filter({ hasText: "davvero nuova" })).toHaveCount(0);
+  await fresh.click();
+  await expect(rows.first()).toContainText("davvero nuova");
+});

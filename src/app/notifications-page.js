@@ -145,9 +145,11 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
     const all = getItems().filter((e) => e.created_at >= horizon && (filter === "all" || kinds[filter]?.includes(e.kind)) && (!unread || !isRead(e.id)))
       .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id));
     // While the history is still arriving it is not "new": keep following it instead of piling it behind the button.
-    if (!snapshot?.length || !isSettled()) snapshot = all.map((e) => e.id);
-    const allowed = new Set(snapshot), pending = all.filter((e) => !allowed.has(e.id));
-    // Arrivals wait behind a button: the list under the reader's eyes never reorders.
+    if (!snapshot?.ids.size || !isSettled()) snapshot = { ids: new Set(all.map((e) => e.id)), newest: all[0]?.created_at ?? -Infinity };
+    // Only what is newer than the top of the list waits behind the button. History a slow relay delivers late is no
+    // news: it takes its place in time (scroll anchoring keeps the rows being read in place).
+    const shown = (e) => snapshot.ids.has(e.id) || e.created_at <= snapshot.newest;
+    const pending = all.filter((e) => !shown(e));
     const fresh = root.querySelector("#notification-new");
     const hide = !pending.length;
     if (fresh.hidden !== hide) fresh.hidden = hide;
@@ -156,7 +158,7 @@ export function createNotificationsPage({ container, getIdentity, getItems, getP
       if (fresh.textContent !== pendingLabel) fresh.textContent = pendingLabel;
     }
     const grouped = groupNotificationEvents(
-      all.filter((e) => allowed.has(e.id)),
+      all.filter(shown),
       { enabled: getPreferences().groupNotifications, getTarget, getZap },
     );
     const groupMap = new Map(grouped.map((g) => [g.id, g]));

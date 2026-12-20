@@ -134,7 +134,7 @@ test("oversized relay frames disconnect safely while local navigation still work
   await expect
     .poll(() =>
       page.evaluate(
-        () => window.__testSocketClosures.filter((e) => e.code === 1009).length,
+        () => window.__testSocketClosures.filter((e) => e.code === 4009).length,
       ),
     )
     .toBeGreaterThan(0);

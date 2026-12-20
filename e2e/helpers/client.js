@@ -262,6 +262,9 @@ export async function isolatedClient(page, options = {}) {
           }
         }
         close(code, reason) {
+          // As in browsers: any other code throws and the socket stays open.
+          if (code !== undefined && code !== 1000 && (code < 3000 || code > 4999))
+            throw new DOMException("invalid close code", "InvalidAccessError");
           window.__testSocketClosures.push({ code, reason });
           this.subscriptions.clear();
           this.readyState = 3;
