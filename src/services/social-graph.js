@@ -1,6 +1,18 @@
 import { BoundedMap } from "../lib/bounded-collections.js";
 import { verifyNostrEvent as verifyEvent } from "../lib/event-verification.js";
 import { bulkRelays } from "../lib/safe-url.js";
+import { relayBusy } from "./guarded-socket.js";
+// Contact lists are the heaviest thing the app downloads (often 50-200 kB each, a thousand of them per ring). Every
+// relay returns the same replaceable lists, so asking six of them only multiplied the bytes: measured on a real
+// account, 250 MB in the first 30 s, which locked the browser and spent damus' per-IP budget before notifications.
+export const GRAPH_RELAYS = 3;
+const RING_CONCURRENCY = 2;
+// At most GRAPH_RELAYS relays, leaving out those that asked us to slow down (unless every one did).
+export function graphRelays(list) {
+  const candidates = bulkRelays(list);
+  const calm = candidates.filter((url) => !relayBusy(url));
+  return (calm.length ? calm : candidates).slice(0, GRAPH_RELAYS);
+}
 export const contactKeys = (event) => [
   ...new Set(
     (event?.tags || [])
@@ -63,7 +75,10 @@ function assembleTrust(owner, follows, latest, minimum) {
 // their own, stricter treatment (feed filters); level 3 only widens what Orbit may call "traction".
 // Everything is bounded: only the best-endorsed level-2 authors are read, each list is read once and
 // discarded after counting, and the result is capped.
-export const WIDE_AUTHORS = 2000; // level-2 contact lists fetched
+// Contact lists read for each ring. They average about 75 kB, so these caps are the graph's bandwidth: 1000 + 2000
+// lists measured at over 200 MB per relay on a real account, enough to lock the browser.
+export const FIRST_RING_AUTHORS = 500; // contact lists of the people one follows
+export const WIDE_AUTHORS = 500; // level-2 contact lists fetched
 export const WIDE_MEMBERS = 40000; // level-3 accounts kept
 const WIDE_COUNTED = 120000; // distinct accounts counted while loading
 const WIDE_PER_LIST = 3000; // follows read from one list
@@ -120,7 +135,7 @@ export function buildWide(graph, owner, events, minimum = 1) {
 export const withinWeb = (graph, key) =>
   graph.trusted.has(key) || !!graph.third?.has(key);
 
-export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide = () => {} }) {
+export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide = () => {}, ready = () => Promise.resolve() }) {
   let owner = null,
     follows = [],
     minimum = 1,
@@ -132,7 +147,8 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
     chunks = 0,
     timeout,
     refreshTimer,
-    eventChars = 0;
+    eventChars = 0,
+    startedWith = null;
   let wide = null,
     wideSubs = [],
     wideTimer = null,
@@ -192,7 +208,7 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
         next();
       };
       const sub = pool.subscribeMany(
-        bulkRelays(getRelays()),
+        graphRelays(getRelays()),
         { kinds: [3], authors: batch, limit: batch.length * 2 },
         {
           onevent(e) {
@@ -242,11 +258,16 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
       return {
         loaded: events.size,
         total: follows.length,
-        limited: follows.length > 1000,
+        limited: follows.length > FIRST_RING_AUTHORS,
       };
     },
     start(identity, direct, threshold = 1) {
+      // The same person, follows and threshold: what is loading or loaded stays. Callers ask again on every contact
+      // list event and again at EOSE; restarting each time downloaded every ring from the beginning.
+      const signature = JSON.stringify([identity, [...direct].sort(), threshold]);
+      if (signature === startedWith && owner) return;
       this.stop();
+      startedWith = signature;
       owner = identity;
       follows = [...direct];
       minimum = threshold;
@@ -255,10 +276,10 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
       if (!owner || !follows.length) return;
       loading = true;
       completed = 0;
-      chunks = Math.ceil(Math.min(follows.length, 1000) / 100);
+      chunks = Math.ceil(Math.min(follows.length, FIRST_RING_AUTHORS) / 100);
       onChange();
       const finish = () => {
-        if (token !== epoch) return;
+        if (token !== epoch || !loading) return;
         loading = false;
         clearTimeout(timeout);
         if (refreshTimer) {
@@ -272,49 +293,71 @@ export function createTrustGraph({ pool, getRelays, onChange = () => {}, onWide 
         const later = setTimeout(() => loadWide(token), 120);
         later.unref?.();
       };
-      timeout = setTimeout(finish, 8000);
-      timeout.unref?.();
-      for (let i = 0; i < Math.min(follows.length, 1000); i += 100) {
-        const authors = follows.slice(i, i + 100);
-        subs.push(
-          pool.subscribeMany(
-            bulkRelays(getRelays()),
-            { kinds: [3], authors, limit: authors.length * 2 },
-            {
-              onevent(e) {
-                if (
-                  token !== epoch ||
-                  !authors.includes(e.pubkey) ||
-                  !verifyEvent(e) ||
-                  e.created_at > Date.now() / 1000 + 300
-                )
-                  return;
-                const old = events.get(e.pubkey);
-                if (
-                  !old ||
-                  e.created_at > old.created_at ||
-                  (e.created_at === old.created_at && e.id < old.id)
-                ) {
-                  const nextChars =
-                    eventChars -
-                    (old ? JSON.stringify(old).length : 0) +
-                    JSON.stringify(e).length;
-                  if (nextChars > 8 * 1024 * 1024) return;
-                  eventChars = nextChars;
-                  events.set(e.pubkey, e);
-                  scheduleRefresh();
-                }
-              },
-              oneose() {
-                if (++completed >= chunks) finish();
-              },
+      const queue = [];
+      for (let i = 0; i < Math.min(follows.length, FIRST_RING_AUTHORS); i += 100) queue.push(follows.slice(i, i + 100));
+      // A few blocks at a time, each closed at EOSE: ten open subscriptions per relay is what relays refuse
+      // ("too many subscriptions"), and the lists of people one follows need no live updates.
+      const next = () => {
+        if (token !== epoch) return;
+        const authors = queue.shift();
+        if (!authors) return;
+        const wanted = new Set(authors);
+        let settled = false, sub = null;
+        const done = () => {
+          if (settled || token !== epoch) return;
+          settled = true;
+          // Closed before the next block opens; deferred only if EOSE came back synchronously.
+          if (sub) sub.close();
+          else queueMicrotask(() => sub?.close());
+          if (++completed >= chunks) finish();
+          next();
+        };
+        sub = pool.subscribeMany(
+          graphRelays(getRelays()),
+          { kinds: [3], authors, limit: authors.length * 2 },
+          {
+            onevent(e) {
+              if (
+                token !== epoch ||
+                !wanted.has(e.pubkey) ||
+                !verifyEvent(e) ||
+                e.created_at > Date.now() / 1000 + 300
+              )
+                return;
+              const old = events.get(e.pubkey);
+              if (
+                !old ||
+                e.created_at > old.created_at ||
+                (e.created_at === old.created_at && e.id < old.id)
+              ) {
+                const nextChars =
+                  eventChars -
+                  (old ? JSON.stringify(old).length : 0) +
+                  JSON.stringify(e).length;
+                if (nextChars > 8 * 1024 * 1024) return;
+                eventChars = nextChars;
+                events.set(e.pubkey, e);
+                scheduleRefresh();
+              }
             },
-          ),
+            oneose: done,
+          },
         );
-      }
+        subs.push(sub);
+        const guard = setTimeout(done, 10000);
+        guard.unref?.();
+      };
+      // What the reader is waiting for (notifications) gets the relays' bandwidth first.
+      Promise.resolve(ready()).catch(() => {}).then(() => {
+        if (token !== epoch) return;
+        timeout = setTimeout(finish, 30000);
+        timeout.unref?.();
+        for (let i = 0; i < RING_CONCURRENCY; i++) next();
+      });
     },
     stop() {
       epoch++;
+      startedWith = null;
       clearTimeout(timeout);
       clearTimeout(refreshTimer);
       refreshTimer = null;
@@ -400,7 +443,7 @@ export function createProfileGraph({ pool, getRelays, onChange = () => {} }) {
         for (let i = 0; i < authors.length; i += 100)
           subs.push(
             pool.subscribeMany(
-              bulkRelays(getRelays()),
+              graphRelays(getRelays()),
               { kinds: [3], authors: authors.slice(i, i + 100), limit: 200 },
               { onevent: ingest },
             ),
@@ -408,14 +451,14 @@ export function createProfileGraph({ pool, getRelays, onChange = () => {} }) {
       };
       subs.push(
         pool.subscribeMany(
-          bulkRelays(getRelays()),
+          graphRelays(getRelays()),
           { kinds: [3], authors: [key], limit: 1 },
           { onevent: ingest },
         ),
       );
       if (followers) subs.push(
         pool.subscribeMany(
-          bulkRelays(getRelays()),
+          graphRelays(getRelays()),
           { kinds: [3], "#p": [key], limit },
           {
             onevent(e) {

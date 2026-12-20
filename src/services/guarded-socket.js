@@ -1,16 +1,36 @@
 // Protect the UI before nostr-tools parses/verifies relay messages. Preserve
-// protocol ordering (including EOSE/OK); an overflow closes the connection
-// instead of silently losing events or publication acknowledgements.
+// protocol ordering (including EOSE/OK); a flood (queue, memory or rate) closes the
+// connection instead of silently losing events or publication acknowledgements.
+// A single oversized frame is only dropped: it is one event we refuse to parse (EOSE,
+// OK and CLOSED are tiny), and closing for it took every other subscription on that
+// relay down with it, e.g. a large contact list ended the notification stream.
 // Browsers accept only 1000 or 3000-4999 in WebSocket.close(): 1009 (message too big) threw, so the guard left the
 // relay connected and every further frame threw again. 4009 is the application-range equivalent.
 export const CLOSE_RESOURCE_LIMIT = 4009;
+// Relays that told us to slow down ("rate-limited", "too many concurrent REQs", "too many subscriptions"). Bulk
+// downloads such as contact lists skip them for a while, so a relay's per-IP budget stays for what the reader
+// is looking at: damus, for one, allows 1 MB a minute per IP and closed the notification stream once contact
+// lists had spent it.
+const BUSY_MS = 10 * 60 * 1000;
+const busy = new Map();
+const relayKey = (url) => String(url).replace(/\/+$/, "");
+export const relayBusy = (url, now = Date.now()) => (busy.get(relayKey(url)) || 0) > now;
+export function markRelayBusy(url, now = Date.now()) {
+  if (busy.size > 64) busy.delete(busy.keys().next().value);
+  busy.set(relayKey(url), now + BUSY_MS);
+}
+const SLOW_DOWN = /rate.?limit|too many (concurrent|subscriptions|req)/i;
 export function guardedWebSocket(
   Native = globalThis.WebSocket,
   {
     maxFrame = 256 * 1024,
-    maxQueued = 1024,
-    maxBuffered = 4 * 1024 * 1024,
-    maxPerSecond = 2000,
+    // Sized for a full history download: the notification stream alone asks a relay
+    // for about a thousand events at once, on top of the feed and profiles, and a
+    // repost carries the whole reposted note (one measured at 121k characters). A
+    // real account's burst reached 16 MB of queued text before being parsed.
+    maxQueued = 10000,
+    maxBuffered = 64 * 1024 * 1024,
+    maxPerSecond = 5000,
     sliceMs = 6,
     cooldownMs = 30000,
   } = {},
@@ -32,9 +52,9 @@ export function guardedWebSocket(
       this.bytes = 0;
       this.count = 0;
       this.window = Date.now();
-      const reject = () => {
+      const reject = (limit) => {
         blocked.set(address, Date.now() + cooldownMs);
-        this.close(CLOSE_RESOURCE_LIMIT, "Client resource limit");
+        this.close(CLOSE_RESOURCE_LIMIT, "Client resource limit: " + limit);
       };
       this.socket.onopen = (e) => this.onopen?.(e);
       this.socket.onerror = (e) => this.onerror?.(e);
@@ -51,14 +71,18 @@ export function guardedWebSocket(
         }
         // UTF-16 storage is bounded conservatively, without allocating a second
         // encoded copy of every untrusted frame.
-        if (
-          typeof data !== "string" ||
-          data.length > maxFrame ||
-          this.queue.length >= maxQueued ||
-          this.bytes + data.length * 2 > maxBuffered ||
-          ++this.count > maxPerSecond
-        )
-          return reject();
+        // Relay status lines are short and rare; events are checked by their first bytes only.
+        if (typeof data === "string" && data.length < 1024 && (data.startsWith('["CLOSED"') || data.startsWith('["NOTICE"')) && SLOW_DOWN.test(data))
+          markRelayBusy(address);
+        if (typeof data !== "string" || data.length > maxFrame) {
+          this.dropped = (this.dropped || 0) + 1;
+          return;
+        }
+        const exceeded =
+          this.queue.length >= maxQueued ? "queue" :
+          this.bytes + data.length * 2 > maxBuffered ? "buffer" :
+          ++this.count > maxPerSecond ? "rate" : "";
+        if (exceeded) return reject(exceeded);
         this.queue.push(data);
         this.bytes += data.length * 2;
         if (!this.timer) this.timer = setTimeout(() => this.drain(), 0);

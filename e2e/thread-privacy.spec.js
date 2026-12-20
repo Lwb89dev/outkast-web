@@ -126,18 +126,14 @@ test("profile pictures load by default and the Privacy setting switches them off
   expect(errors).toEqual([]);
 });
 
-test("oversized relay frames disconnect safely while local navigation still works", async ({
+test("an oversized relay frame is dropped without disconnecting the relay, and navigation still works", async ({
   page,
 }) => {
   const { errors } = await isolatedClient(page);
   await page.evaluate(() => window.__testRawFrames("x".repeat(300 * 1024)));
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () => window.__testSocketClosures.filter((e) => e.code === 4009).length,
-      ),
-    )
-    .toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  // One frame we refuse to parse must not take down every other subscription on that relay.
+  expect(await page.evaluate(() => window.__testSocketClosures.filter((e) => e.code === 4009).length)).toBe(0);
   await goTo(page, "settings");
   await expect(page.locator("#page-title")).toHaveText("Impostazioni");
   expect(errors).toEqual([]);

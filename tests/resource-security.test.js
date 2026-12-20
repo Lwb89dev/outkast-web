@@ -113,7 +113,15 @@ test("socket guards preserve protocol order, close oversized queues and enforce 
   Socket.last.onmessage({ data: "EOSE" });
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(received, ["EVENT", "EOSE"]);
+  // One oversized frame is dropped; the relay stays connected for every other subscription.
   Socket.last.onmessage({ data: "x".repeat(33) });
+  assert.equal(socket.readyState, 1);
+  assert.equal(socket.dropped, 1);
+  Socket.last.onmessage({ data: "EVENT" });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(received, ["EVENT", "EOSE", "EVENT"]);
+  // A flood closes it, with a code browsers accept.
+  for (let i = 0; i < 3; i++) Socket.last.onmessage({ data: "EVENT" });
   assert.equal(socket.readyState, 3);
   assert.equal(Socket.last.code, 4009);
   assert.equal(socket.bytes, 0);

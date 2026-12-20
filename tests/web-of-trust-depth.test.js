@@ -141,3 +141,39 @@ test("a note that lists a dozen hashtags is not allowed to make them trend", () 
   assert.equal(entries.length, 0, "flagged as spam by the existing policy");
   assert.deepEqual(hashtagsOf({ tags: [["t", "Nostr"]], content: "#Nostr e #altro" }).sort(), ["altro", "nostr"]);
 });
+
+test("contact lists load from a few calm relays, a couple of blocks at a time, once, after notifications", async () => {
+  const { graphRelays, GRAPH_RELAYS } = await import("../src/services/social-graph.js");
+  const { markRelayBusy } = await import("../src/services/guarded-socket.js");
+  const relays = ["wss://a.example", "wss://b.example", "wss://busy.example", "wss://c.example", "wss://d.example", "wss://e.example"];
+  markRelayBusy("wss://busy.example/");
+  const chosen = graphRelays(relays);
+  assert.equal(chosen.length, GRAPH_RELAYS);
+  assert.ok(!chosen.includes("wss://busy.example"), "a relay that asked us to slow down is skipped");
+
+  const people = Array.from({ length: 450 }, () => person().pub);
+  let open = 0, peak = 0, opened = 0;
+  const pool = {
+    subscribeMany(urls, filter, handlers) {
+      assert.ok(urls.length <= GRAPH_RELAYS);
+      opened++;
+      open++;
+      peak = Math.max(peak, open);
+      setTimeout(() => handlers.oneose(), 5);
+      return { close() { open--; } };
+    },
+  };
+  let release;
+  const ready = new Promise((resolve) => (release = resolve));
+  const trust = createTrustGraph({ pool, getRelays: () => relays, ready: () => ready });
+  trust.start(me.pub, people, 1);
+  // Asked again with the same follows (every contact-list event and EOSE do): nothing restarts.
+  trust.start(me.pub, [...people].reverse(), 1);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(opened, 0, "nothing is downloaded before notifications are in");
+  release();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(opened >= 5, true, "all five blocks of the first ring were asked for");
+  assert.ok(peak <= 2, `at most two blocks at a time (saw ${peak})`);
+  trust.stop();
+});

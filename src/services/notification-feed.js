@@ -16,6 +16,10 @@ export const QUOTE_LOOKBACK = 60;
 // The person's own notes looked up at sign-in: the newest QUOTE_LOOKBACK feed the quote filter, and all of them
 // tell a reply to one of the person's notes from a reply that only inherited their p tag in someone else's thread.
 export const OWN_NOTES_LOOKUP = 200;
+// Zap receipts are published where the zapper's wallet chooses, often not on the recipient's relays: they are also
+// asked here, for kind 9735 only. Picked by measurement on a real account (December 2026): primal held 28 of its 30
+// receipts from the last month, nostr.oxtr.dev older ones; wellorder and mostr, which nostrich lists, did not connect.
+export const ZAP_RELAYS = Object.freeze(["wss://relay.primal.net", "wss://nostr.oxtr.dev"]);
 
 export function notificationFilters(identity, ownNoteIds = []) {
   const filters = BUDGETS.map(({ kinds, limit }) => ({ kinds, "#p": [identity], limit }));

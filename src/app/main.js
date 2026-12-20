@@ -321,9 +321,13 @@ const resolvePerson = createPersonResolver({ getProfiles: () => profiles, discov
   ingest: ({ pubkey, profile }) => profiles.set(pubkey, cleanProfile(profile)),
 });
 let trustTimer, feedRefreshTimer;
+// Resolved once the notification history has arrived (or after 8 s): the contact-list download waits for it, so a
+// relay's per-IP budget goes to notifications first.
+let notificationsReady = Promise.resolve(), markNotificationsReady = () => {};
 const trust = createTrustGraph({
   pool,
   getRelays: () => relays,
+  ready: () => notificationsReady,
   onChange: () => {
     clearTimeout(trustTimer);
     trustTimer = setTimeout(() => {
@@ -3149,13 +3153,17 @@ function loadBookmarks() {
 let notificationRun = 0;
 async function startNotifications() {
   const run = ++notificationRun;
+  notificationsReady = new Promise((resolve) => {
+    markNotificationsReady = resolve;
+    setTimeout(resolve, 8000);
+  });
   notificationSub?.close();
   notificationPager?.reset();
   notificationState.load();
   const identity = pubkey,
     epoch = signerEpoch;
   try {
-    const [{ notificationFilters, createNotificationWindow, OWN_NOTES_LOOKUP }] = await Promise.all([
+    const [{ notificationFilters, createNotificationWindow, OWN_NOTES_LOOKUP, ZAP_RELAYS }] = await Promise.all([
       import("../services/notification-feed.js"),
       directory.load([identity]),
     ]);
@@ -3184,10 +3192,18 @@ async function startNotifications() {
     const settle = (filters) => {
       if (!current()) return;
       notificationPager.settle(filters);
+      if (filters === baseFilters) markNotificationsReady();
       refresh();
     };
     const subscriptions = [pool.subscribeMany(urls, baseFilters, { onevent: receive, oneose: () => settle(baseFilters) })];
     notificationSub = { close: () => subscriptions.splice(0).forEach((sub) => sub.close()) };
+    // Zap receipts also from the relays that tend to carry them, when they are not already among the person's own.
+    const zapFilter = baseFilters.find((f) => f.kinds.includes(9735));
+    const zapExtras = ZAP_RELAYS.filter((url) => !urls.some((u) => u.replace(/\/+$/, "") === url));
+    if (zapFilter && zapExtras.length)
+      try {
+        subscriptions.push(messagingPool.subscribeMany(zapExtras, zapFilter, { onevent: receive }));
+      } catch {}
     // A relay that never answers must not keep the list provisional forever.
     setTimeout(() => settle(baseFilters), 15000);
     // Quotes that only carry a `q` tag reach us through the ids of our own recent notes, looked up afterwards so the
